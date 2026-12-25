@@ -372,8 +372,8 @@ func startInterrupted(cause, err error) error {
 func (i *Interpreter) callAuditHook(ts *vm.ThreadState, event string, args vm.Value) int {
 	thread := &Thread{interp: i, ts: ts}
 	thread.active.Store(true)
-	defer thread.active.Store(false)
 	i.enterGreenlet(vm.PyThreadState_GreenletHost(ts), thread)
+	defer thread.leave()
 	n := vm.PyTuple_Size(ts, args)
 	if n < 0 {
 		return -1
@@ -853,7 +853,7 @@ func (i *Interpreter) guardRun(ts *vm.ThreadState, fn func() error, done func())
 						panic(other)
 					}
 				}()
-				if r == nil || vm.PyThreadState_HostPanicked(ts) {
+				if r == nil || vm.PyThreadState_HostPanicked(ts, old) {
 					done()
 				}
 			}()
@@ -909,7 +909,7 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {
 			if cause := cancel.Interrupted(); cause != nil {
 				err = &interruptedError{cause: cause, err: err}
-				if !thread.keepGreenlets {
+				if thread.rest == nil || !thread.rest.keepGreenlets {
 					vm.PyThreadState_FinishGreenlets(ts)
 					vm.PyThreadState_EndGreenlets(ts)
 				}
@@ -981,7 +981,7 @@ func (i *Interpreter) enterRun(gid uint64, thread *Thread) error {
 		if outer.ts == nil || vm.PyThreadState_IsAttached(outer.ts) {
 			return fmt.Errorf("orochi: nested Run on the same goroutine; use the *Thread passed to the host function or Run callback")
 		}
-		thread.parent = outer
+		thread.more().parent = outer
 	}
 	i.active[gid] = thread
 	i.runs++
@@ -1008,8 +1008,8 @@ func (i *Interpreter) enterGreenlet(host *vm.GreenletHost, thread *Thread) {
 
 func (i *Interpreter) leaveRun(gid uint64, thread *Thread) {
 	i.stateMu.Lock()
-	if thread.parent != nil {
-		i.active[gid] = thread.parent
+	if thread.rest != nil && thread.rest.parent != nil {
+		i.active[gid] = thread.rest.parent
 	} else {
 		delete(i.active, gid)
 	}

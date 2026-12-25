@@ -199,6 +199,7 @@ type greenletRegs struct {
 	blocked                         *cancelBlocked
 	sqliteCalls                     []cancelUnblocker
 	sqliteCallbacks, sqliteCompiles []uintptr
+	hostMarks                       []HostMark
 
 	// whatFrame and whatEvent are the event of a callback that the greenlet is
 	// in (reportedEvent). orochi: C leaves what_event to the thread, and takes
@@ -228,6 +229,7 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 	r.recursionHeadroom = ts.recursionHeadroom
 	r.aotRec, r.aotRefused = ts.aotRec, ts.aotRefused
 	r.heldDepth = ts.heldDepth
+	r.hostMarks = ts.hostMarks
 	r.whatFrame, r.whatEvent = ts.whatFrame, ts.whatEvent
 	r.stackUsed = goroutine_stack_used()
 	if ts.sqliteTLS != nil {
@@ -276,6 +278,7 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	ts.contextState.contextVer++ // the cached values of context variables
 	ts.aotRec, ts.aotRefused = r.aotRec, r.aotRefused
 	ts.heldDepth = r.heldDepth
+	ts.hostMarks = r.hostMarks
 	ts.finalizers, ts.finalizing, ts.finalizerPass = r.finalizers, r.finalizing, r.finalizerPass
 	ts.lateFrame = r.lateFrame
 	if r.finalizers != 0 && _PyThreadState_IsAttached(ts) {
@@ -862,6 +865,9 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 	sig := greenletSignal{why: greenletExits}
 	if r != nil {
 		sig = greenletSignal{why: greenletPanics, panicked: greenlet_panicked(ts, r)}
+		if p, ok := sig.panicked.(*GreenletPanic); ok && p.origin == panicOfHost && !s.ends && _PyThreadState_IsAttached(ts) {
+			frames_unwind(ts, nil) // the frames of the main greenlet: PyThreadState_HostPanicked
+		}
 	}
 	if s.ends {
 		s.ended <- sig.panicked
@@ -984,7 +990,11 @@ const _PY_UNWIND_BIT = 1 << 13
 // greenlet_unwind raises the exception with which a greenlet is unwound. The
 // program can have given GreenletExit methods of its own, so it is not called.
 func greenlet_unwind(ts *ThreadState) {
-	PyErr_SetRaisedException(ts, BaseException_new(ts, greenletModuleStateOf(ts).greenletExit, nil, nil))
+	exit := PyExc_GeneratorExit // the program does not use the module (frames_unwind)
+	if st := greenletModuleStateOf(ts); st != nil {
+		exit = st.greenletExit
+	}
+	PyErr_SetRaisedException(ts, BaseException_new(ts, exit, nil, nil))
 }
 
 /////////////////////////// The end of a dropped greenlet

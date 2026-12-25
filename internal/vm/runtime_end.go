@@ -148,6 +148,9 @@ type runThread struct {
 	// panicked is the panic that waits for the return of the call of SQLite in which
 	// it came (panic_waits), or nil. Only the thread uses it.
 	panicked *waitingPanic
+	// session is the innermost session of the thread in an interpreter
+	// (_enter_session). Only the thread uses it.
+	session *_PyXI_session
 	// gone is set while no goroutine runs the thread: the Run is over, or
 	// the thread has ended.
 	gone atomic.Bool
@@ -579,16 +582,6 @@ func run_end(rt *_PyRuntimeState) {
 //go:noinline
 func copyBuffer(dst, src []byte) { copy(dst, src) }
 
-// PyThreadState_EnterRun begins the use of ts by a Run on the calling
-// goroutine, the host's. It returns the goroutine's setting of
-// debug.SetPanicOnFault, for PyThreadState_LeaveRun.
-func PyThreadState_EnterRun(ts *ThreadState) (panicOnFault bool) {
-	ts.thread.host = true
-	ts.thread.gone.Store(false)
-	ts.thread.panicOnFault = debug.SetPanicOnFault(ts.interp.runtime.end.ch != nil)
-	return ts.thread.panicOnFault
-}
-
 // PyThreadState_RunEnded is called by the deferred function of a Run with
 // the value r that it recovered: it reports whether the run of ts has
 // ended, by the fault that r is or before. The Run is then over: ts
@@ -692,8 +685,15 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 				mistake = pkg == "runtime" || strings.HasPrefix(pkg, "internal/runtime/")
 			}
 			first = false
-			if function == "panic_goes_on" || function == "panic_again" {
+			switch function {
+			case "panic_goes_on", "panic_again":
 				return panicOfHost, frame // raised again
+			case "PyThreadState_PanicPasses":
+				panicked = false // the panic that it has raised again is next
+				continue
+			}
+			if strings.HasSuffix(pkg, "_test") {
+				return panicOfHost, frame // tests that use orochi as a host does
 			}
 			if name, ok := strings.CutPrefix(pkg, orochiModule); ok && (name == "" || name[0] == '/') {
 				if name == "" {
@@ -778,13 +778,6 @@ var plainModules = sync.OnceValue(func() (paths []string) {
 	}
 	return paths
 })
-
-// PyThreadState_LeaveRun ends the use of ts by a Run, and gives the
-// goroutine its setting back.
-func PyThreadState_LeaveRun(ts *ThreadState, panicOnFault bool) {
-	ts.thread.gone.Store(true)
-	debug.SetPanicOnFault(panicOnFault)
-}
 
 // run_thread calls f on a goroutine of orochi's own, one that neither the host
 // nor Python code started, with ts, a thread state that f attaches and
@@ -945,22 +938,6 @@ func PyThreadState_HostUse(ts *ThreadState) {
 		}
 	}
 	PyThreadState_HostReturn(ts)
-}
-
-// PyThreadState_HostPanicked reports, after a panic of the host's Go code,
-// whether ts has the GIL, so that it can end as after any Run. The panic can
-// have come through a call that had released the GIL, as one of SQLite that
-// calls a host function, or from a subinterpreter: ts then stays as it is, and
-// the thread holds no GIL.
-func PyThreadState_HostPanicked(ts *ThreadState) bool {
-	if _PyThreadState_IsAttached(ts) {
-		return true
-	}
-	if t := ts.thread.attached; t != nil {
-		_PyThreadState_Detach(t)
-	}
-	run_abandon_cancel(ts)
-	return false
 }
 
 // PyThreadState_HostRelease is PyEval_SaveThread for the host.

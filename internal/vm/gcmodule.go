@@ -426,6 +426,12 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 		return 0
 	}
 	gcstate.collecting = 1
+	returned := false
+	defer func() {
+		if !returned { // a panic of the host's, in a callback or a finalizer
+			gcstate.collecting = 0
+		}
+	}()
 
 	if generation == GENERATION_AUTO {
 		// Select the oldest generation that needs collecting. We will collect
@@ -434,6 +440,7 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 		if generation < 0 {
 			// No generation needs to be collected.
 			gcstate.collecting = 0
+			returned = true
 			return 0
 		}
 	}
@@ -517,6 +524,7 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 	}
 
 	gcstate.collecting = 0
+	returned = true
 	return n + m
 }
 

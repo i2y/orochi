@@ -762,6 +762,11 @@ type ThreadState struct {
 	// PyThreadState_EndHostScope end it.
 	hostScope *HostScope
 
+	// hostMarks are the marks of the functions of the host that run on the thread,
+	// and hostCall counts them (runtime_unwind.go).
+	hostMarks []HostMark
+	hostCall  uint32
+
 	// aotRec is the deopt buffer of the frameless compiled code that runs on
 	// the thread (aot_fast.go), nil until its first record.
 	aotRec *AOTRec

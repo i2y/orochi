@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -19,11 +20,22 @@ import (
 // recovered runs code and returns the panic that leaves the Run, or its error.
 func recovered(t *testing.T, it *testInterpreter, code string) (r any, err error) {
 	t.Helper()
+	return recoveredIn(t, it.Exec, code)
+}
+
+// runOnMain is Exec on the main thread state, as the Execute of an Executor has it.
+func (it *testInterpreter) runOnMain(ctx context.Context, code string) error {
+	err, _ := it.runMain(ctx, 0, 0, false, func(th *Thread) error { return th.Exec(code) })
+	return err
+}
+
+func recoveredIn(t *testing.T, exec func(context.Context, string) error, code string) (r any, err error) {
+	t.Helper()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		defer func() { r = recover() }()
-		err = it.Exec(context.Background(), code)
+		err = exec(context.Background(), code)
 	}()
 	select {
 	case <-done:
@@ -33,11 +45,35 @@ func recovered(t *testing.T, it *testInterpreter, code string) (r any, err error
 	return r, err
 }
 
+// mineWriter is a Writer of the host's that panics with "mine" once when it is
+// armed (arm_out of panicModuleOf).
+type mineWriter struct{ armed bool }
+
+func (w *mineWriter) Write(p []byte) (int, error) {
+	if w.armed {
+		w.armed = false
+		panic("mine")
+	}
+	return len(p), nil
+}
+
 // panicModule is a module host whose panic function panics with "mine" at the
 // call with the number that arm got, counted from 1.
-func panicModule() *Module {
+func panicModule() *Module { return panicModuleOf(new(mineWriter)) }
+
+func panicModuleOf(w *mineWriter) *Module {
 	at := 0
 	return NewModule("host", Members{
+		"arm_out": FuncOf("arm_out", func() { w.armed = true }),
+		// guarded calls its argument, and recovers a panic.
+		"guarded": Func("guarded", func(th *Thread, args Args) (obj Object, err error) {
+			defer func() {
+				if recover() != nil {
+					obj, err = th.NewStr("recovered"), nil
+				}
+			}()
+			return th.Call(args.Arg(0))
+		}),
 		"arm": FuncOf("arm", func(n int) { at = n }),
 		"panic": Func("panic", func(th *Thread, args Args) (Object, error) {
 			if at--; at == 0 {
@@ -229,4 +265,345 @@ _mistake.fatal() # it is not called as often
 			closeSoon(t, it)
 		}
 	}
+}
+
+// TestHostPanicUnwinds checks what is left of the code that a panic of the host leaves:
+// the main thread of an Executor and a Run on a thread of its own go on as after an
+// exception, 300 times.
+func TestHostPanicUnwinds(t *testing.T) {
+	const after = `
+import sys, gc, asyncio, threading, warnings, contextvars, io
+def check():
+    assert sys._getframe(1).f_back is None, 'frames are left'
+    assert sys.exception() is None
+    assert sys.getprofile() is None and sys.gettrace() is None
+    r = []
+    class E:
+        def __del__(self): r.append(1)
+    E(); gc.collect()
+    assert r == [1], 'finalizers do not run'
+    async def two():
+        async def g(): yield 2
+        async for x in g(): await asyncio.sleep(0)
+        return x
+    assert asyncio.run(two()) == 2
+    sys.setprofile(lambda *a: r.append(a)); len(''); sys.setprofile(None)
+    assert len(r) > 1, 'nothing is profiled'
+    with warnings.catch_warnings(): warnings.simplefilter('ignore'); warnings.warn('x')
+    def deep(n): return n and deep(n - 1)
+    deep(sys.getrecursionlimit() - 50)
+    t = threading.Thread(target=lambda: r.append('thread')); t.start(); t.join()
+    assert r[-1] == 'thread'
+check()
+`
+	for _, tt := range []struct{ name, code, after string }{
+		{"function", "def f(): host.panic()\nf()", ""},
+		{"deep", "def f(n): f(n - 1) if n else host.panic()\nf(500)", ""},
+		{"finally", "try: host.panic()\nexcept BaseException as e: bad = e\nfinally: bad = 1", "assert 'bad' not in globals()"},
+		{"loop", "import asyncio\nasync def f(): host.panic()\nasyncio.run(f())", ""},
+		{"kept loop", "import asyncio\nloop = globals().get('loop') or asyncio.new_event_loop()\nasync def f(): host.panic()\nloop.run_until_complete(f())",
+			"async def one(): return 1\nassert loop.run_until_complete(one()) == 1"},
+		{"context", "import contextvars\nv = contextvars.ContextVar('v', default=0)\nctx = contextvars.copy_context()\ndef f(): v.set(1); contextvars.copy_context().run(host.panic)\nctx.run(f)",
+			"assert v.get() == 0; assert ctx.run(v.get) == 1"},
+		{"handler", "def f():\n  try: 1/0\n  except ZeroDivisionError: host.panic()\nf()", ""},
+		{"finalizer", "import gc\nclass D:\n  def __del__(self): host.panic()\nD(); gc.collect()", ""},
+		{"weakref callback", "import weakref, gc\nclass D: pass\nd = D(); w = weakref.ref(d, lambda w: host.panic()); del d; gc.collect()", ""},
+		{"profile", "import sys\nsys.setprofile(lambda *a: host.panic())\nlen('')", ""},
+		{"trace", "import sys\ndef tr(*a): host.panic()\nsys.settrace(tr)\ndef f(): pass\nf()", ""},
+		{"repr", "class R:\n  def __repr__(self): host.panic()\nl = [0]\nl.append([R(), l])\nrepr(l)", "l[1][0] = 1; assert repr(l) == '[0, [1, [...]]]', repr(l)"},
+		{"generator", "def g():\n  try: yield host.panic()\n  finally: bad = 1\nx = g()\ndef f(): yield from x\ny = f(); next(y)",
+			"assert not x.gi_running and x.gi_frame is None and y.gi_frame is None; assert list(x) == []"},
+		{"frame", "import sys\ndef f(a): global fr; fr = sys._getframe(); b = 2; host.panic()\nf(1)", "assert fr.f_locals['b'] == 2, fr.f_locals; fr.clear()"},
+		{"sort key", "l = [3, 1, 2]\nl2 = sorted(l, key=lambda x: host.panic())", "assert sorted(l) == [1, 2, 3]"},
+		{"sort", "class K:\n  def __init__(self, n): self.n = n\n  def __lt__(self, o): host.panic(); return self.n < o.n\nwas = [K(i * 7919 % 1000) for i in range(1000)]\nl = was[:]\nhost.arm(1 + (globals().get('turn', 0) * 37) % 8000); turn = globals().get('turn', 0) + 1\nl.sort()",
+			"assert len(l) == 1000 and set(map(id, l)) == set(map(id, was)); l.sort(); assert [x.n for x in l] == list(range(1000))"},
+		{"sort tuples", "class K(int):\n  def __lt__(self, o): host.panic(); return int(self) < int(o)\nwas = [(K(i * 7919 % 1000), i) for i in range(1000)]\nl = was[:]\nhost.arm(1 + (globals().get('turn', 0) * 37) % 5000); turn = globals().get('turn', 0) + 1\nl.sort(reverse=True)",
+			"assert len(l) == 1000 and set(map(id, l)) == set(map(id, was))"},
+		{"callback of the collector", "import gc\ndef cb(*a): host.panic()\ngc.callbacks.append(cb)\ngc.collect()", "gc.callbacks.clear()"},
+		{"update", "def g(): yield 'a', 1; host.panic()\nd = {}\nd.update(g())", "assert d == {'a': 1}; d.update(b=2)"},
+		{"buffered file", "import io\nclass R(io.RawIOBase):\n  def writable(self): return True\n  def write(self, b): host.panic(); return len(b)\nr = R(); w = io.BufferedWriter(r); w.write(b'x'); w.flush()",
+			"w.flush(); w.close()"},
+		{"import", "import sys, os, tempfile\nd = tempfile.mkdtemp(); open(d + '/pm.py', 'w').write('import host\\nhost.panic()'); sys.path.insert(0, d)\nimport pm",
+			"assert 'pm' not in sys.modules; import pm; sys.path.remove(d); del sys.modules['pm']"},
+		{"finder", "import sys\nclass F:\n  def find_spec(self, *a): host.panic()\nsys.meta_path.insert(0, F())\nimport nosuch", "del sys.meta_path[0]\ntry: import nosuch\nexcept ImportError: pass"},
+		{"warnings", "import warnings\nwarnings.showwarning = lambda *a, **k: host.panic()\nwith warnings.catch_warnings(): warnings.simplefilter('always'); warnings.showwarning = lambda *a, **k: host.panic(); warnings.warn('x')",
+			"import importlib; warnings.resetwarnings(); importlib.reload(warnings)"},
+		{"tls callback", "import test.certdata, os; CERT = os.path.join(os.path.dirname(test.certdata.__file__) if test.certdata.__file__ else test.certdata.__path__[0], 'keycert.pem')\n" + tlsPair + "sctx.sni_callback = lambda *a: host.panic()\nshake()", "try: s.do_handshake()\nexcept ssl.SSLError: pass"},
+		{"stdout", "host.arm_out(); print('x', flush=True)", "print('x', flush=True)"},
+		{"subinterpreter", "from concurrent import interpreters\nip = interpreters.create()\nhost.arm_out(); ip.exec('def f(n): return f(n - 1) if n else print(1, flush=True)\\nf(50)')", "ip.exec('x = 1'); ip.close()"},
+		{"locks", "import threading\nk, j = threading.RLock(), threading.Lock()\ndef f():\n  with k: host.panic()\nwith j, k:\n  try: f()\n  finally: pass",
+			"assert not j.locked(); r = []; t = threading.Thread(target=lambda: (k.acquire(timeout=30) and (k.release(), r.append(1)))); t.start(); t.join(); assert r"},
+		{"logging", "import logging, sys\nlogging.basicConfig(stream=sys.stdout, force=True); host.arm_out(); logging.error('x')",
+			"import threading; t = threading.Thread(target=logging.error, args=('x',)); t.start(); t.join()"},
+		{"compiled call", "def f(x):\n  t = 0\n  for i in range(3000): t += i\n  if x: host.panic()\n  return t\nfor i in range(200): f(0)\nf(1)", ""},
+		{"backup", "import sqlite3\na, b = (sqlite3.connect(':memory:', check_same_thread=False) for _ in 'ab')\na.executescript('create table t(a); insert into t values (zeroblob(100000))')\na.backup(b, pages=1, progress=lambda *x: host.panic())",
+			"a.execute('insert into t values (1)'); a.commit(); a.backup(b); assert b.execute('select count(*) from t').fetchall() == [(2,)]; a.close(); b.close()"},
+		{"thread", "import threading\ndef f(): pass\nt = threading.Thread(target=f); t.start(); t.join()\nhost.panic()", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := new(mineWriter)
+			it := startTestInterpreter(t, func(o *Options) { o.Stdlib, o.Stdout, o.Modules = stdlib.FS, w, []*Module{panicModuleOf(w)} })
+			defer closeSoon(t, it)
+			for _, run := range []func(string) (any, error){
+				func(code string) (any, error) { return recoveredIn(t, it.runOnMain, code) },
+				func(code string) (any, error) { return recovered(t, it, code) },
+			} {
+				for n := 0; n < 300; n++ {
+					if r, err := run("import host\nhost.arm(1)\n" + tt.code); r != "mine" {
+						t.Fatalf("%d: panic %v, error %v", n, r, err)
+					}
+					if n%100 != 0 && tt.after == "" {
+						continue
+					}
+					code := tt.after
+					if n%100 == 0 {
+						code += after
+					}
+					if r, err := run("host.arm(0)\n" + code); r != nil || err != nil {
+						t.Fatalf("%d, afterwards: panic %v, error %v", n, r, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestHostPanicOfTool checks the session of an Executor after a panic of a tool.
+func TestHostPanicOfTool(t *testing.T) {
+	boom := func(ctx context.Context, args string) (string, error) { panic("mine") }
+	e := newTestExecutor(t, ExecOptions{Tools: []Tool{{Name: "a", Async: true, Call: boom}, {Name: "s", Call: boom}}})
+	run := func(code string) (r any) {
+		defer func() { r = recover() }()
+		if res := execute(t, e, code); res.Exception != nil {
+			t.Errorf("%s: %s", code, res.Exception.Traceback)
+		}
+		return nil
+	}
+	for _, code := range []string{
+		"import tools\ntools.s()",
+		"import tools, asyncio\nasyncio.run(tools.a())",
+		"import tools\nawait tools.a()",
+		"import tools\nasync def f(): tools.s()\nawait f()",
+	} {
+		for range 200 {
+			r := run(code)
+			if p, ok := r.(*vm.HostPanic); ok {
+				r = p.Value
+			}
+			if r != "mine" {
+				t.Fatalf("%q: panic %v", code, r)
+			}
+		}
+		for _, after := range []string{
+			"import sys\nassert sys._getframe().f_back is None",
+			"import asyncio\nassert asyncio.run(asyncio.sleep(0, 1)) == 1",
+			"import asyncio\nassert await asyncio.sleep(0, 2) == 2",
+		} {
+			if r := run(after); r != nil {
+				t.Errorf("%q, then %q: panic %v", code, after, r)
+			}
+		}
+	}
+}
+
+// TestHostRecoversHostPanic calls Python code from a function of the host that recovers
+// the panic of another one: the code around the call goes on as it was.
+func TestHostRecoversHostPanic(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) { o.Stdlib, o.Modules = stdlib.FS, []*Module{panicModule()} })
+	defer closeSoon(t, it)
+	const code = `
+import asyncio, contextvars, gc, host, io, sys, threading, warnings
+v = contextvars.ContextVar('v', default=0)
+def fall(n):
+    if n: return fall(n - 1)
+    v.set(5)
+    try: 1 / 0
+    except ZeroDivisionError: host.arm(1); host.panic()
+def g(): yield contextvars.copy_context().run(fall, 20)
+def depth():
+    f, n = sys._getframe(), 0
+    while f: f, n = f.f_back, n + 1
+    return n
+def deep(n): return n and deep(n - 1)
+async def main():
+    v.set(1)
+    for i in range(300):
+        was, x = depth(), g()
+        try: raise KeyError(i)
+        except KeyError as e:
+            assert host.guarded(lambda: next(x)) == 'recovered'
+            assert sys.exception() is e
+        assert v.get() == 1 and depth() == was and x.gi_frame is None
+        await asyncio.sleep(0)
+    deep(sys.getrecursionlimit() - 100)
+    return 'done'
+assert asyncio.run(main()) == 'done'
+
+# The locks of files: the one taken within the call is free, the one around it is not.
+class Raw(io.RawIOBase):
+    def __init__(self, f): self.f, self.got = f, b''
+    def writable(self): return True
+    def write(self, b): self.f(); self.got += bytes(b); return len(b)
+def fail():
+    if armed: host.arm(1); host.panic()
+inner = io.BufferedWriter(Raw(fail))
+def outer_write():
+    assert host.guarded(inner.flush) == 'recovered'
+    try: outer.write(b'z')
+    except RuntimeError as e: assert 'reentrant' in str(e), e
+    else: assert 0, 'the lock is free'
+outer = io.BufferedWriter(Raw(outer_write))
+for _ in range(100):
+    armed = True
+    inner.write(b'x'); outer.write(b'y'); outer.flush()
+    armed = False
+    t = threading.Thread(target=inner.flush); t.start(); t.join()
+assert inner.raw.got == b'x' * 100 and outer.raw.got == b'y' * 100
+
+# A finalizer, a collection, a repr and a warning go on around the call.
+class D:
+    def __del__(self): r.append(host.guarded(lambda: fall(3)))
+r = []; D(); gc.collect(); D(); gc.collect()
+assert r == ['recovered'] * 2, r
+class R:
+    def __repr__(self): host.guarded(lambda: repr(l)); return host.guarded(lambda: fall(3))
+l = [R()]; l.append(l)
+assert repr(l) == '[recovered, [...]]', repr(l)
+l.sort(key=lambda x: host.guarded(lambda: fall(3)))
+assert len(l) == 2
+`
+	if r, err := recovered(t, it, code); r != nil || err != nil {
+		t.Errorf("panic %v, error %v", r, err)
+	}
+	// In the function of a Run itself.
+	err := it.Run(context.Background(), func(th *Thread) error {
+		f, err := th.Eval("lambda: fall(200)")
+		if err != nil {
+			return err
+		}
+		for range 300 {
+			func() {
+				defer func() {
+					if r := recover(); r != "mine" {
+						t.Errorf("panic %v", r)
+					}
+				}()
+				th.Call(f)
+			}()
+		}
+		return th.Exec("assert depth() == 2, depth()\ndeep(sys.getrecursionlimit() - 100)")
+	})
+	if err != nil {
+		t.Error(err)
+	}
+}
+
+// TestHostRecoversInternalError makes a mistake in what the methods of Thread run, and
+// recovers it: the interpreter ends all the same, where the function returns or uses the
+// Thread again.
+func TestHostRecoversInternalError(t *testing.T) {
+	methods := map[string]func(th *Thread, x Object) error{
+		"Attr":       func(th *Thread, x Object) error { _, err := th.Attr(x, "a"); return err },
+		"SetAttr":    func(th *Thread, x Object) error { return th.SetAttr(x, "a", None) },
+		"DelAttr":    func(th *Thread, x Object) error { return th.DelAttr(x, "a") },
+		"HasAttr":    func(th *Thread, x Object) error { _, err := th.HasAttr(x, "a"); return err },
+		"Call":       func(th *Thread, x Object) error { _, err := th.Call(x); return err },
+		"CallKw":     func(th *Thread, x Object) error { _, err := th.CallKw(x, nil, nil); return err },
+		"CallMethod": func(th *Thread, x Object) error { _, err := th.CallMethod(x, "__call__"); return err },
+		"Item":       func(th *Thread, x Object) error { _, err := th.Item(x, x); return err },
+		"SetItem":    func(th *Thread, x Object) error { return th.SetItem(x, x, x) },
+		"DelItem":    func(th *Thread, x Object) error { return th.DelItem(x, x) },
+		"Len":        func(th *Thread, x Object) error { _, err := th.Len(x); return err },
+		"Contains":   func(th *Thread, x Object) error { _, err := th.Contains(x, None); return err },
+		"Iter":       func(th *Thread, x Object) error { return th.Iter(x, func(Object) error { return nil }) },
+		"Repr":       func(th *Thread, x Object) error { _, err := th.Repr(x); return err },
+		"Str":        func(th *Thread, x Object) error { _, err := th.Str(x); return err },
+		"Truth":      func(th *Thread, x Object) error { _, err := th.Truth(x); return err },
+		"Compare":    func(th *Thread, x Object) error { _, err := th.Compare(x, LT, x); return err },
+		"Int":        func(th *Thread, x Object) error { _, err := th.Int(x); return err },
+		"BigInt":     func(th *Thread, x Object) error { _, err := th.BigInt(x); return err },
+		"Float":      func(th *Thread, x Object) error { _, err := th.Float(x); return err },
+		"Exec":       func(th *Thread, x Object) error { return th.Exec("x()") },
+		"Eval":       func(th *Thread, x Object) error { _, err := th.Eval("x()"); return err },
+	}
+	const code = `
+import _mistake
+def f(*args): _mistake.pointer()
+class X:
+    __call__ = __getitem__ = __setitem__ = __delitem__ = __len__ = __contains__ = __iter__ = __repr__ = f
+    __str__ = __lt__ = __index__ = __float__ = __hash__ = f
+    a = property(f, f, f)
+class T(X): __bool__ = f
+x = T()
+`
+	for name, call := range methods {
+		for _, how := range []string{"returns", "uses", "panics", "in the Run"} {
+			t.Run(name+" "+how, func(t *testing.T) {
+				guarded := func(th *Thread, x Object) (err error) {
+					defer func() {
+						if recover() == nil {
+							t.Error("no panic")
+						}
+						switch how {
+						case "uses":
+							th.Exec("import sys")
+							t.Error("the Thread goes on")
+						case "panics":
+							panic("mine")
+						}
+					}()
+					return call(th, x)
+				}
+				mod := NewModule("host", Members{"call": Func("call", func(th *Thread, args Args) (Object, error) {
+					return None, guarded(th, args.Arg(0))
+				})})
+				it := startTestInterpreter(t, func(o *Options) { o.Stdlib, o.Modules = stdlib.FS, []*Module{mod} })
+				r, err := recoveredIn(t, func(ctx context.Context, code string) error {
+					return it.Run(ctx, func(th *Thread) error {
+						if err := th.Exec(code); err != nil || how != "in the Run" {
+							return err
+						}
+						x, err := th.Eval("x")
+						if err != nil {
+							return err
+						}
+						return guarded(th, x)
+					})
+				}, map[bool]string{true: code, false: code + "import host\nhost.call(x)\nprint('goes on', flush=True)"}[how == "in the Run"])
+				if want := map[bool]any{true: "mine", false: nil}[how == "panics"]; r != want {
+					t.Errorf("panic %v", r)
+				}
+				if r != nil {
+					err = it.Exec(context.Background(), "pass")
+				}
+				var mistake *InternalError
+				if !errors.As(err, &mistake) || !strings.Contains(err.Error(), "nil pointer") || !strings.Contains(string(mistake.Stack), "internal/vm.") {
+					t.Errorf("error %v", err)
+				}
+				if it.stdout.Len() != 0 {
+					t.Error(it.stdout.String())
+				}
+				closeSoon(t, it)
+			})
+		}
+	}
+}
+
+// TestNestedRunInternalError makes the mistake in a Run in the function of Detach, whose
+// error the host drops: the Run around it ends too.
+func TestNestedRunInternalError(t *testing.T) {
+	var it *testInterpreter
+	var inner error
+	mod := NewModule("host", Members{"nested": Func("nested", func(th *Thread, args Args) (Object, error) {
+		th.Detach(func() { inner = it.Exec(context.Background(), "import _mistake; _mistake.pointer()") })
+		t.Error("the function goes on")
+		return None, nil
+	})})
+	it = startTestInterpreter(t, func(o *Options) { o.Stdlib, o.Modules = stdlib.FS, []*Module{mod} })
+	_, err := recovered(t, it, "import host\nhost.nested()")
+	var mistake *InternalError
+	if !errors.As(inner, &mistake) || !errors.As(err, &mistake) {
+		t.Errorf("the Run in Detach: %v, the one around it: %v", inner, err)
+	}
+	closeSoon(t, it)
 }

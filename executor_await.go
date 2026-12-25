@@ -466,7 +466,10 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 		// that has an event loop of its own, and ends with the await too.
 		ctx, cancel := context.WithCancel(x.ctx)
 		var run func() (string, error)
-		t.Detach(func() { run, t.onCancel, err = e.beginCall(x.ctx, ctx, t.loop, tool, argsJSON) })
+		t.Detach(func() {
+			more := t.more()
+			run, more.onCancel, err = e.beginCall(x.ctx, ctx, more.loop, tool, argsJSON)
+		})
 		x.toolCallsMade.Add(1)
 		if err != nil {
 			cancel()

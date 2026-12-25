@@ -89,7 +89,7 @@ func AsyncFuncOf(name string, goFunc any) *HostFunction {
 		}
 	}
 	return AsyncFunc(name, func(t *Thread, args Args) (AsyncWork, error) {
-		t.goValues = true
+		t.more().goValues = true
 		in, err := fn.arguments(t, name, args, make([]reflect.Value, 0, typ.NumIn()))
 		if err != nil {
 			return nil, err
@@ -201,12 +201,12 @@ func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, loop int6
 		}
 	}
 	t := i.callbackThread(ts, parent)
-	defer t.active.Store(false)
+	defer t.leave()
 	a := tupleDictArgs(t, args, kwargs)
 	if f.method != nil {
 		a.values = a.values[1:]
 	}
-	t.loop = loop
+	t.more().loop = loop
 	work, err := start(t, a)
 	vm.PyThreadState_HostReturn(ts)
 	if err != nil {
@@ -223,7 +223,7 @@ func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, loop int6
 	return vm.HostWork{
 		Run:    func(ctx context.Context) { out.result, out.err = work(ctx) },
 		Finish: func(ts *vm.ThreadState) (vm.Value, bool) { return i.finishAsync(ts, f, parent, out) },
-		Cancel: t.onCancel,
+		Cancel: t.more().onCancel,
 	}, true
 }
 
@@ -231,7 +231,7 @@ func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, loop int6
 // with an exception set, and whether it can still need the context of the work.
 func (i *Interpreter) finishAsync(ts *vm.ThreadState, f *asyncFunction, parent *binding, out *asyncOutcome) (_ vm.Value, lingers bool) {
 	t := i.callbackThread(ts, parent)
-	defer t.active.Store(false)
+	defer t.leave()
 	if out.err != nil {
 		f.raiseError(t, out.err)
 		return vm.NULL, false

@@ -273,6 +273,10 @@ func _PyEval_SetTrace(ts *ThreadState, function Value) int {
 	if _PySys_Audit(ts, "sys.settrace") < 0 {
 		return -1
 	}
+	return trace_set(ts, function)
+}
+
+func trace_set(ts *ThreadState, function Value) int {
 	had := !ts.traceObj.IsNULL()
 	has := !function.IsNULL()
 	ts.traceObj = function
@@ -302,6 +306,10 @@ func _PyEval_SetProfile(ts *ThreadState, function Value) int {
 	if _PySys_Audit(ts, "sys.setprofile") < 0 {
 		return -1
 	}
+	return profile_set(ts, function)
+}
+
+func profile_set(ts *ThreadState, function Value) int {
 	had := !ts.profileObj.IsNULL()
 	has := !function.IsNULL()
 	ts.profileObj = function

@@ -339,6 +339,10 @@ type _PyXI_session struct {
 	// once the session exits.  Do not access this directly; use
 	// _PyXI_Preserve() and _PyXI_GetPreserved() instead;
 	_preserved Value
+
+	// outer is the session of the thread around this one, or nil (orochi's:
+	// runThread.session).
+	outer *_PyXI_session
 }
 
 // _PyXI_session_result is what a session passes back to the caller.
@@ -385,12 +389,15 @@ func _enter_session(ts *ThreadState, session *_PyXI_session, interp *Interpreter
 		init_tstate:     tstate,
 		prev_tstate:     prev,
 		own_init_tstate: !same_interp,
+		outer:           tstate.thread.session,
 	}
+	tstate.thread.session = session
 	return 0
 }
 
 func _exit_session(session *_PyXI_session) {
 	tstate := session.init_tstate
+	tstate.thread.session = session.outer
 	if session.prev_tstate != tstate {
 		PyThreadState_FinishGreenlets(tstate) // orochi: greenletobject.go
 	}

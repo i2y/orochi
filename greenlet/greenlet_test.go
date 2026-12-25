@@ -421,8 +421,7 @@ func TestHostPanicInGreenlet(t *testing.T) {
 	before := runtime.NumGoroutine()
 	r := func() (r any) {
 		defer func() { r = recover() }()
-		h.it.Exec(context.Background(), waiting+"greenlet.greenlet(lambda: greenlet.greenlet(host.panics).switch()).switch()")
-		return nil
+		return h.it.Exec(context.Background(), waiting+"greenlet.greenlet(lambda: greenlet.greenlet(host.panics).switch()).switch()")
 	}()
 	p, ok := r.(*greenlet.Panic)
 	if !ok {
@@ -439,6 +438,45 @@ func TestHostPanicInGreenlet(t *testing.T) {
 	}
 	waitGoroutines(t, before)
 	if err := h.it.Exec(context.Background(), waiting); err != nil {
+		t.Error(err)
+	}
+	// The frames of the greenlet have ended.
+	func() {
+		defer func() { recover() }()
+		h.it.Exec(context.Background(), "def g(): yield host.panics()\nx = g()\ngreenlet.greenlet(lambda: next(x)).switch()")
+	}()
+	if err := h.it.Exec(context.Background(), "assert not x.gi_running and x.gi_frame is None and list(x) == []"); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestHostPanicInSQLiteOfGreenlet: the panic of a function that SQLite calls for a greenlet
+// leaves that greenlet, while SQLite waits in a function of another one, which ends then.
+func TestHostPanicInSQLiteOfGreenlet(t *testing.T) {
+	h := newHost(t, orochi.Options{})
+	defer h.it.Close()
+	r := func() (r any) {
+		defer func() { r = recover() }()
+		return h.it.Exec(context.Background(), `
+import greenlet, host, sqlite3
+main = greenlet.getcurrent()
+a, b = (sqlite3.connect(':memory:', check_same_thread=False) for _ in 'ab')
+a.create_function('f', 0, main.switch)
+b.create_function('f', 0, host.panics)
+ga = greenlet.greenlet(lambda: a.execute('select f()').fetchall()); ga.switch()
+greenlet.greenlet(lambda: b.execute('select f()').fetchall()).switch()
+`)
+	}()
+	if p, ok := r.(*greenlet.Panic); !ok || p.Value != errHost {
+		t.Fatalf("the panic is %v", r)
+	}
+	if err := h.it.Exec(context.Background(), `
+assert ga.dead
+for c in a, b:
+    c.executescript("create table t(x); insert into t values (1)")
+    assert c.execute("select * from t").fetchall() == [(1,)]
+    c.close()
+`); err != nil {
 		t.Error(err)
 	}
 }

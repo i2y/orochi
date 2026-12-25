@@ -21,18 +21,30 @@ import (
 type Thread struct {
 	interp *Interpreter
 	ts     *vm.ThreadState
-	active atomic.Bool
-
-	// detached is set while the function of Detach runs.
-	detached atomic.Bool
-	// parent is the Thread of the Run that was active on this goroutine
-	// when this Thread's Run began. That is possible only while the
-	// parent's thread state is detached (see Interpreter.enterRun).
-	parent *Thread
 	// bindParent is the binding of the instance whose class function
 	// received this Thread (callbackThread), nil for every other Thread: a
 	// Bind with the Thread binds the new instance to that instance.
 	bindParent *binding
+	// rest is nil for nearly every Thread: each call of a host function makes one,
+	// whose size is a good part of the time of the call.
+	rest *threadRest
+
+	active atomic.Bool
+	// detached is set while the function of Detach runs.
+	detached atomic.Bool
+	// items counts the items of containers that the current ToGo, or the
+	// current argument of a host function, has converted (checkItem).
+	items uint32
+	// mark is that of vm.PyThreadState_MarkHost for the function that got this
+	// Thread, or 0 (begins).
+	mark int32
+}
+
+type threadRest struct {
+	// parent is the Thread of the Run that was active on this goroutine
+	// when this Thread's Run began. That is possible only while the
+	// parent's thread state is detached (see Interpreter.enterRun).
+	parent *Thread
 	// keepGreenlets is set in a call of runMain that leaves the greenlets that
 	// wait when it is interrupted, as they are not of its code.
 	keepGreenlets bool
@@ -45,9 +57,14 @@ type Thread struct {
 	// of the work.
 	loop     int64
 	onCancel func() (passed func())
-	// items counts the items of containers that the current ToGo, or the
-	// current argument of a host function, has converted (checkItem).
-	items int
+}
+
+// more returns the rest of t to be changed.
+func (t *Thread) more() *threadRest {
+	if t.rest == nil {
+		t.rest = new(threadRest)
+	}
+	return t.rest
 }
 
 func (t *Thread) check() {
@@ -64,6 +81,31 @@ func (t *Thread) check() {
 		// The host can have recovered the panic that ends the interpreter.
 		vm.PyThreadState_HostUse(t.ts)
 		panic("orochi: Thread used while it does not hold the GIL (for example, inside the function of Thread.Detach)")
+	}
+}
+
+// begins is called by the methods that can run Python code, before they defer passes.
+func (t *Thread) begins() {
+	if t.mark == 0 {
+		t.mark = vm.PyThreadState_MarkHost(t.ts)
+	}
+}
+
+// passes is deferred by these methods, for a panic that goes through them to a function
+// of the host, which may recover it: what the panic leaves in the thread state is ended
+// there, and a mistake of orochi's ends the interpreter.
+func (t *Thread) passes() {
+	if r := recover(); r != nil {
+		vm.PyThreadState_PanicPasses(t.ts, t.mark, r)
+	}
+}
+
+// leave ends the call of the function of the host that got t, also when it panics.
+func (t *Thread) leave() {
+	t.active.Store(false)
+	if t.mark != 0 {
+		vm.PyThreadState_UnmarkHost(t.ts, t.mark)
+		t.mark = 0
 	}
 }
 
@@ -367,6 +409,8 @@ func formatExceptionFallback(ts *vm.ThreadState, exc vm.Value) string {
 // code, and the Run formats e again when it returns it.
 func (t *Thread) Traceback(e *Exception) string {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if e == nil || !e.Object.valid() ||
 		(e.Object.owner != nil && e.Object.owner != t.interp) ||
 		!vm.PyExceptionInstance_Check(e.Object.value) {
@@ -443,6 +487,8 @@ func (t *Thread) setException(typeObject vm.Value, msg string) {
 // Main makes a fresh module, as PyImport_AddModule does.
 func (t *Thread) Main() Object {
 	t.check()
+	t.begins()
+	defer t.passes()
 	m := vm.PyImport_AddModuleRef(t.ts, "__main__")
 	if m.IsNULL() {
 		panic("orochi: interpreter has no usable sys.modules")
@@ -462,6 +508,8 @@ func (t *Thread) mainDict() (vm.Value, error) {
 // Exec runs src as Python statements in __main__.
 func (t *Thread) Exec(src string) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	globals, err := t.mainDict()
 	if err != nil {
 		return err
@@ -475,6 +523,8 @@ func (t *Thread) Exec(src string) error {
 // Eval evaluates the Python expression expr in __main__ and returns its value.
 func (t *Thread) Eval(expr string) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	globals, err := t.mainDict()
 	if err != nil {
 		return Object{}, err
@@ -490,6 +540,8 @@ func (t *Thread) Eval(expr string) (Object, error) {
 // "single"; filename is the name tracebacks and SyntaxError objects show.
 func (t *Thread) Compile(src, filename, mode string) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	var start int
 	switch mode {
 	case "exec":
@@ -511,6 +563,8 @@ func (t *Thread) Compile(src, filename, mode string) (Object, error) {
 // Import imports the module name as the import statement does and returns it.
 func (t *Thread) Import(name string) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	m := vm.PyImport_ImportModule(t.ts, name)
 	if m.IsNULL() {
 		return Object{}, t.pyError()
@@ -521,6 +575,8 @@ func (t *Thread) Import(name string) (Object, error) {
 // Attr returns obj.name, following Python's attribute lookup.
 func (t *Thread) Attr(obj Object, name string) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return Object{}, err
 	}
@@ -534,6 +590,8 @@ func (t *Thread) Attr(obj Object, name string) (Object, error) {
 // SetAttr sets obj.name to value, as Python attribute assignment does.
 func (t *Thread) SetAttr(obj Object, name string, value Object) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}
@@ -549,6 +607,8 @@ func (t *Thread) SetAttr(obj Object, name string, value Object) error {
 // DelAttr deletes obj.name, as Python attribute deletion does.
 func (t *Thread) DelAttr(obj Object, name string) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}
@@ -563,6 +623,8 @@ func (t *Thread) DelAttr(obj Object, name string) error {
 // attribute is absent.
 func (t *Thread) HasAttr(obj Object, name string) (bool, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return false, err
 	}
@@ -577,6 +639,8 @@ func (t *Thread) HasAttr(obj Object, name string) (bool, error) {
 // Call calls fn with positional arguments.
 func (t *Thread) Call(fn Object, args ...Object) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(fn); err != nil {
 		return Object{}, err
 	}
@@ -595,6 +659,8 @@ func (t *Thread) Call(fn Object, args ...Object) (Object, error) {
 // order. Duplicate names are impossible, as in a Python call.
 func (t *Thread) CallKw(fn Object, args []Object, kwargs map[string]Object) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(fn); err != nil {
 		return Object{}, err
 	}
@@ -640,6 +706,8 @@ func (t *Thread) CallMethod(obj Object, name string, args ...Object) (Object, er
 // Item returns obj[key].
 func (t *Thread) Item(obj, key Object) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return Object{}, err
 	}
@@ -656,6 +724,8 @@ func (t *Thread) Item(obj, key Object) (Object, error) {
 // SetItem sets obj[key] to value.
 func (t *Thread) SetItem(obj, key, value Object) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	for _, x := range []Object{obj, key, value} {
 		if err := t.checkObject(x); err != nil {
 			return err
@@ -670,6 +740,8 @@ func (t *Thread) SetItem(obj, key, value Object) error {
 // DelItem deletes obj[key].
 func (t *Thread) DelItem(obj, key Object) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}
@@ -688,6 +760,10 @@ func (t *Thread) Len(obj Object) (int, error) {
 	if err := t.checkObject(obj); err != nil {
 		return 0, err
 	}
+	if !vm.PyObject_IsPlain(obj.value) {
+		t.begins()
+		defer t.passes()
+	}
 	n := vm.PyObject_Length(t.ts, obj.value)
 	if n < 0 {
 		return 0, t.pyError()
@@ -698,6 +774,8 @@ func (t *Thread) Len(obj Object) (int, error) {
 // Contains reports whether key is in obj, Python's "key in obj".
 func (t *Thread) Contains(obj, key Object) (bool, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return false, err
 	}
@@ -715,6 +793,8 @@ func (t *Thread) Contains(obj, key Object) (bool, error) {
 // stops when fn returns an error, which Iter returns unchanged.
 func (t *Thread) Iter(obj Object, fn func(Object) error) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if fn == nil {
 		return fmt.Errorf("orochi: nil iteration function")
 	}
@@ -745,6 +825,8 @@ func (t *Thread) Iter(obj Object, fn func(Object) error) error {
 // Repr returns repr(obj).
 func (t *Thread) Repr(obj Object) (string, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return "", err
 	}
@@ -762,6 +844,10 @@ func (t *Thread) Str(obj Object) (string, error) {
 	if err := t.checkObject(obj); err != nil {
 		return "", err
 	}
+	if !vm.PyUnicode_CheckExact(obj.value) {
+		t.begins()
+		defer t.passes()
+	}
 	v := vm.PyObject_Str(t.ts, obj.value)
 	if v.IsNULL() {
 		return "", t.pyError()
@@ -776,6 +862,10 @@ func (t *Thread) Truth(obj Object) (bool, error) {
 	if err := t.checkObject(obj); err != nil {
 		return false, err
 	}
+	if !vm.PyObject_IsPlain(obj.value) {
+		t.begins()
+		defer t.passes()
+	}
 	res := vm.PyObject_IsTrue(t.ts, obj.value)
 	if res < 0 {
 		return false, t.pyError()
@@ -788,6 +878,8 @@ func (t *Thread) Truth(obj Object) (bool, error) {
 // objects that are not bools.
 func (t *Thread) Compare(a Object, op CompareOp, b Object) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if !op.valid() {
 		return Object{}, fmt.Errorf("orochi: invalid comparison operation %d", int(op))
 	}
@@ -808,6 +900,8 @@ func (t *Thread) Compare(a Object, op CompareOp, b Object) (Object, error) {
 // types, as in Python.
 func (t *Thread) IsInstance(obj, cls Object) (bool, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return false, err
 	}
@@ -824,6 +918,8 @@ func (t *Thread) IsInstance(obj, cls Object) (bool, error) {
 // Type returns type(obj).
 func (t *Thread) Type(obj Object) (Object, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return Object{}, err
 	}
@@ -841,6 +937,8 @@ func (t *Thread) Type(obj Object) (Object, error) {
 // leaves the API, not when Raise constructs it.
 func (t *Thread) Raise(excType Object, msg string) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(excType); err != nil {
 		return err
 	}
@@ -856,6 +954,8 @@ func (t *Thread) Raise(excType Object, msg string) error {
 
 func (t *Thread) runFile(path string) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	f, err := os.Open(path)
 	if err != nil {
 		return err

@@ -378,6 +378,8 @@ type buffered struct {
 
 	lock  *bufferedLock
 	owner uint64 // C's volatile unsigned long owner
+	// hostCall is that of the thread state when it took the lock (thread_unwind).
+	hostCall uint32
 
 	bufferSize int
 	bufferMask int
@@ -545,7 +547,7 @@ func bufferedEnter(ts *ThreadState, self *buffered) bool {
 	if bufferedAcquireLock(self.lock, 0) == 0 && _enter_buffered_busy(ts, self) == 0 {
 		return false
 	}
-	self.owner = PyThread_get_thread_ident(ts)
+	self.owner, self.hostCall = PyThread_get_thread_ident(ts), ts.hostCall
 	return true
 }
 

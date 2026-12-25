@@ -866,7 +866,7 @@ func (e *Executor) execute(execCtx context.Context, code string) *Result {
 	described := false
 	e.interp.runMain(describeCtx, 0, 0, false, func(t *Thread) error {
 		described = true
-		t.keepGreenlets = true // those of a session outlive a description that takes too long
+		t.more().keepGreenlets = true // those of a session outlive a description that takes too long
 		e.describeWait(t, err)
 		e.describe(t, err, runCtx, res)
 		if e.loop.valid() {

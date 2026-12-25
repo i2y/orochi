@@ -103,9 +103,18 @@ func memory_waits(ts *ThreadState) bool {
 // that ran in it. Code that was cut off, by the end of the grace or by a panic of the
 // host, leaves it: every asyncio.run() of the next code would find a running loop.
 func PyThreadState_EndEventLoop(ts *ThreadState) {
-	if ts.asyncioRunningLoop.IsNULL() {
+	loop := ts.asyncioRunningLoop
+	if loop.IsNULL() {
 		return
 	}
+	// What _run_forever_cleanup() does: the loop itself can run again.
+	d := PyObject_GenericGetDict(ts, loop, nil)
+	if !d.IsNULL() && !PyDict_GetItemString(ts, d, "_thread_id").IsNULL() {
+		PyDict_SetItemString(ts, d, "_thread_id", Py_None)
+		PyDict_SetItemString(ts, d, "_stopping", Py_False)
+		PyDict_SetItemString(ts, d, "_old_agen_hooks", Py_None)
+	}
+	PyErr_Clear(ts) // of a loop without a __dict__
 	ts.asyncioRunningLoop, ts.asyncioRunningTask = NULL, NULL
 	ts.asyncGenFirstiter, ts.asyncGenFinalizer = NULL, NULL
 }

@@ -2159,9 +2159,18 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 		// Deferred, as the thread can end in the callback (runtime_end.go):
 		// the goroutines of e would keep the interpreter of ts, and with it
 		// the connection whose collection ends them.
-		defer e.callbackThread.Store(nil)
+		returned := false
+		defer func() {
+			e.callbackThread.Store(nil)
+			if !returned { // or a panic of the host's: the handshake fails
+				res.alert = ssl_AD_HANDSHAKE_FAILURE
+				req.response <- res
+			}
+		}()
 		e.callbackThread.Store(ts)
-		return PyObject_CallObject(ts, cb, callargs)
+		result := PyObject_CallObject(ts, cb, callargs)
+		returned = true
+		return result
 	}()
 	if result.IsNULL() {
 		PyErr_FormatUnraisable(ts, "Exception ignored in ssl servername callback while calling set SNI callback %R", cb)

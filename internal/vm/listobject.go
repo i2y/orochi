@@ -1500,6 +1500,10 @@ type MergeState struct {
 	runs    int
 	merged  bool
 	keysTop int
+	// items are those of the list before the sort, when compare functions
+	// that can run Python code merge runs: a merge has some of the items only
+	// in its temporary storage, and a panic of the host's leaves it.
+	items []Value
 
 	/* 'a' points to this when possible, rather than muck with malloc. */
 	temparray [MERGESTATE_TEMP_SIZE]Value
@@ -2667,7 +2671,22 @@ func list_sort_impl(ts *ThreadState, self *ListObject, keyfunc Value, reverse in
 	} else {
 		ms = new(MergeState)
 	}
+	items, allocated, sorted := self.ObItem, self.allocated, false
+	defer func() {
+		if !sorted { // a panic of the host's, in a key or compare function
+			if len(ms.items) != 0 {
+				copy(items, ms.items)
+			}
+			self.ObItem, self.allocated = items, allocated
+		}
+	}()
 	result := list_sort_with(ts, ms, self, keyfunc, reverse)
+	sorted = true
+	if clear(ms.items); cap(ms.items) > MERGESTATE_TEMP_SIZE {
+		ms.items = nil
+	} else {
+		ms.items = ms.items[:0]
+	}
 	top := ms.keysTop
 	if ms.merged {
 		top = len(ms.temparray)
@@ -2691,6 +2710,7 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 	var i int
 	var keys []Value
 	var n int
+	comparesWithoutCode := false // orochi: see MergeState.items
 
 	if Is(keyfunc, Py_None) {
 		keyfunc = NULL
@@ -2799,6 +2819,8 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 		}
 
 		/* Choose the best compare, given what we now know about the keys. */
+		comparesWithoutCode = keys_are_all_same_type && !keys_are_in_tuples &&
+			(key_type == &PyUnicode_Type || key_type == &PyLong_Type || key_type == &PyFloat_Type)
 		if keys_are_all_same_type {
 
 			if key_type == &PyUnicode_Type && strings_are_latin {
@@ -2829,6 +2851,9 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 		}
 	}
 	/* End of pre-sort check: ms is now set properly! */
+	if saved_ob_size >= MAX_MINRUN && !comparesWithoutCode {
+		ms.items = append(ms.items[:0], saved_ob_item...)
+	}
 
 	merge_init(ms, saved_ob_size, keys != nil, &lo)
 

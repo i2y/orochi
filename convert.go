@@ -69,6 +69,10 @@ func (t *Thread) Int(obj Object) (int64, error) {
 	if err := t.checkObject(obj); err != nil {
 		return 0, err
 	}
+	if !vm.PyObject_IsPlain(obj.value) {
+		t.begins()
+		defer t.passes()
+	}
 	v := vm.PyLong_AsLongLong(t.ts, obj.value)
 	if v == -1 && vm.PyErr_Occurred(t.ts) != nil {
 		return 0, t.pyError()
@@ -88,6 +92,8 @@ func (t *Thread) uint(obj Object) (uint64, error) {
 // and __index__ are accepted. The result is a copy the caller may change.
 func (t *Thread) BigInt(obj Object) (*big.Int, error) {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return nil, err
 	}
@@ -108,6 +114,10 @@ func (t *Thread) Float(obj Object) (float64, error) {
 	t.check()
 	if err := t.checkObject(obj); err != nil {
 		return 0, err
+	}
+	if !vm.PyObject_IsPlain(obj.value) {
+		t.begins()
+		defer t.passes()
 	}
 	v := vm.PyFloat_AsDouble(t.ts, obj.value)
 	if v == -1 && vm.PyErr_Occurred(t.ts) != nil {
@@ -158,6 +168,12 @@ func (t *Thread) Bool(obj Object) (bool, error) { return t.Truth(obj) }
 // recursive or cyclic values are rejected rather than recursing forever.
 func (t *Thread) FromGo(x any) (Object, error) {
 	t.check()
+	switch x.(type) {
+	case nil, bool, int, int64, float64, string, []byte, Object:
+	default:
+		t.begins()
+		defer t.passes()
+	}
 	return t.fromGoValue(reflect.ValueOf(x), 0)
 }
 
@@ -298,6 +314,8 @@ func pythonFieldName(field reflect.StructField) (string, bool) {
 // 1,024 items) and the memory limit stop the conversion of many items.
 func (t *Thread) ToGo(obj Object, dst any) error {
 	t.check()
+	t.begins()
+	defer t.passes()
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}
@@ -445,7 +463,7 @@ func (t *Thread) assignPython(obj Object, rv reflect.Value, depth int) error {
 // of levels, has more items than fit in memory.
 func (t *Thread) checkItem() error {
 	t.items++
-	if vm.PyThreadState_CheckItem(t.ts, t.items) != 0 {
+	if vm.PyThreadState_CheckItem(t.ts, int(t.items)) != 0 {
 		return t.pyError()
 	}
 	return nil
@@ -674,7 +692,7 @@ func (t *Thread) pythonAsAny(obj Object, depth int) (any, error) {
 		}
 		return out, nil
 	}
-	if t.goValues {
+	if t.rest != nil && t.rest.goValues {
 		return nil, t.conversionError(t.interp.typeError, "cannot convert '%.200s' object to a Go value", vm.Py_TYPE(obj.value).TpName)
 	}
 	return obj, nil
