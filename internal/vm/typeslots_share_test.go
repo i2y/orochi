@@ -101,6 +101,51 @@ class SetSub(Set): pass
 	}
 }
 
+// TestSlotsOfUnfinishedClass uses a class that a program has although
+// type.__new__ has raised before the class was ready: it was in its __class__ cell
+// already. It has no slot at all.
+func TestSlotsOfUnfinishedClass(t *testing.T) {
+	src := `
+import types
+def unfinished(base, **ns):
+    cell = types.CellType()
+    try: type('C', (base,), {**ns, '__slots__': (), '__classcell__': cell, '__classdictcell__': 5})
+    except TypeError as e: print(e)
+    return cell.cell_contents
+class Q: __slots__ = ()
+class I(int): __slots__ = ()
+class L(list): __slots__ = ()
+for x, C in (Q(), unfinished(object)), (I(3), unfinished(int, __add__=int.__add__)), (L([1]), unfinished(list)):
+    x.__class__ = C
+    for f in (lambda: x + 1, lambda: 1 + x, lambda: -x, lambda: bool(x), lambda: 1 if x else 2, lambda: len(x),
+              lambda: x[0], lambda: x[0:1], lambda: 1 in x, lambda: memoryview(x), lambda: x @ x, lambda: x()):
+        try: print(f())
+        except TypeError as e: print(e)
+    def store(): x[0] = 1
+    def delete(): del x[0]
+    async def wait(): await x
+    def awaited(): wait().send(None)
+    for f in store, delete, awaited:
+        try: print(f())
+        except TypeError as e: print(e)
+# The class as the base of another, whose metaclass has an MRO of its own.
+class M(type):
+    def mro(c): return order(c)
+C = unfinished(object)
+for order in lambda c: [c, object], lambda c: [c, C, object]:
+    T = M('T', (C,), {'__len__': lambda s: 3})
+    print([k.__name__ for k in T.__mro__])
+    T.__add__ = lambda a, b: 'sum'
+    try: print(T())
+    except TypeError as e: print(e)
+print('end')
+`
+	checkSameAsCPython(t, src)
+	if out, stderr, _ := runOrochi(src); !strings.HasSuffix(out, "end\n") {
+		t.Errorf("the program did not reach its end:\n%s", stderr)
+	}
+}
+
 // TestSlotsAreWrittenThroughOwnSlots looks for assignments to a slot of the suites
 // that do not go through OwnSlots: they would change every type that shares them.
 func TestSlotsAreWrittenThroughOwnSlots(t *testing.T) {

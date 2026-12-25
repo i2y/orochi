@@ -2564,6 +2564,9 @@ func type_new_alloc(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
 	// Initialize tp_flags. All heap types need GC, since we can create a
 	// reference cycle by storing an instance on one of its parents.
 	t.TpFlags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC
+	// A program can have the class before it is ready: from its __class__ cell,
+	// when what follows in type_new_set_attrs raises.
+	t.TypeSlots = &emptyTypeSlots
 	t.TpBases = ctx.bases
 	t.TpBase = ctx.base
 	t.HtName = ctx.name
