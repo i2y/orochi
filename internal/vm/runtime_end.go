@@ -325,10 +325,15 @@ func run_guard(rt *_PyRuntimeState, f func()) {
 
 // PyRuntime_Guard calls f, a part of the start of an interpreter that comes before its
 // first Run, and returns the mistake of orochi's that ended f, or nil. The run of
-// config, which can be nil, has ended then. A panic of the host's goes on.
+// config has ended then. A panic of the host's goes on. With a nil config f is the whole
+// start, which calls PyRuntime_Guard for its parts: they are to find the setting of
+// debug.SetPanicOnFault that the host has.
 func PyRuntime_Guard(config *PyConfig, f func()) (fault *RunFault) {
 	set := debug.SetPanicOnFault(true)
 	defer debug.SetPanicOnFault(set)
+	if config == nil {
+		debug.SetPanicOnFault(set)
+	}
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -355,7 +360,13 @@ func PyRuntime_Guard(config *PyConfig, f func()) (fault *RunFault) {
 
 // PyInterpreterState_Guard is run_guard for the host's goroutine, for what comes
 // before the boundary of a Run.
-func PyInterpreterState_Guard(interp *Interpreter, f func()) { run_guard(interp.runtime, f) }
+func PyInterpreterState_Guard(interp *Interpreter, f func()) {
+	if interp.runtime.end.ch == nil {
+		f()
+		return
+	}
+	guard_call(f, func() *_PyRuntimeState { return interp.runtime }, true)
+}
 
 // panic_again raises r, a panic that is not a mistake of orochi's, again. Its name
 // tells panic_origin so.
@@ -369,10 +380,20 @@ func run_guard_shared(f func(), whose func() *_PyRuntimeState) {
 		f()
 		return
 	}
+	guard_call(f, whose, false)
+}
+
+// guard_call is run_guard_shared where runs end. host says that the goroutine is the
+// host's, and so its setting of debug.SetPanicOnFault. On one of orochi's, that is set
+// already only inside of another boundary.
+func guard_call(f func(), whose func() *_PyRuntimeState, host bool) {
 	set := debug.SetPanicOnFault(true)
 	defer debug.SetPanicOnFault(set)
 	defer func() {
 		if r := recover(); r != nil {
+			if set && !host {
+				wild_fault_goes_on(r)
+			}
 			run_guard_panicked(whose(), r, set)
 		}
 	}()

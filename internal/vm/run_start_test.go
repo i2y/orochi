@@ -4,6 +4,7 @@ package vm
 
 import (
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -217,4 +218,41 @@ func TestRunFailed(t *testing.T) {
 		PyThreadState_EnterRun(ts)
 		panic(&HostPanic{Value: "mine"})
 	}()
+}
+
+// TestGuardsKeepSettingOfHost checks whose setting of debug.SetPanicOnFault the
+// boundaries take for the host's, which decides whether a fault at a wild address ends
+// the process: not one that a boundary around them has set.
+func TestGuardsKeepSettingOfHost(t *testing.T) {
+	setting := func() (set bool) {
+		set = debug.SetPanicOnFault(true)
+		debug.SetPanicOnFault(set)
+		return set
+	}
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(false))
+	ts := newGuardedThreadState(t)
+	wild := func() { panic(wildFault{}) }
+	for _, host := range []bool{false, true} {
+		debug.SetPanicOnFault(host)
+		PyRuntime_Guard(nil, func() {
+			if set := setting(); set != host {
+				t.Errorf("the parts of a start find the setting %v, the host has %v", set, host)
+			}
+			PyRuntime_Guard(&PyConfig{}, func() {
+				if !setting() {
+					t.Error("a part of a start has the setting off")
+				}
+			})
+		})
+		if set := setting(); set != host {
+			t.Errorf("the host finds the setting %v after a start, it had %v", set, host)
+		}
+	}
+	// The setting is on. In a thread of the run that is orochi's own doing.
+	if r := panicOf(func() { run_guard(ts.interp.runtime, wild) }); r != any(wildFault{}) || PyInterpreterState_HasEnded(ts.interp) {
+		t.Errorf("in a thread the fault became %v", r)
+	}
+	if r := panicOf(func() { PyInterpreterState_Guard(ts.interp, wild) }); r != nil || !PyInterpreterState_HasEnded(ts.interp) {
+		t.Errorf("for a host that has the setting on the fault became %v", r)
+	}
 }

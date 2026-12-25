@@ -523,14 +523,18 @@ func TestRunEndFaultAddress(t *testing.T) {
 
 // TestRunEndFaultElsewhere checks that a fault outside of mapped memory, a
 // mistake in Go code, ends the process as it does without an interpreter,
-// though the program recovers panics.
+// though the program recovers panics: in a Run, and in the start of an interpreter,
+// whose parts have boundaries inside of that of the whole.
 func TestRunEndFaultElsewhere(t *testing.T) {
-	if os.Getenv("OROCHI_TEST_FAULT") == "" {
-		cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRunEndFaultElsewhere$")
-		cmd.Env = append(os.Environ(), "OROCHI_TEST_FAULT=1")
-		out, err := cmd.CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "unexpected fault address") || !strings.Contains(string(out), "wildRead") {
-			t.Errorf("%v\n%s", err, out)
+	where := os.Getenv("OROCHI_TEST_FAULT")
+	if where == "" {
+		for _, where := range []string{"run", "start"} {
+			cmd := cpytest.Child(t, os.Args[0], "-test.run=^TestRunEndFaultElsewhere$")
+			cmd.Env = append(os.Environ(), "OROCHI_TEST_FAULT="+where)
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), "unexpected fault address") || !strings.Contains(string(out), "wildRead") {
+				t.Errorf("in the %s: %v\n%s", where, err, out)
+			}
 		}
 		return
 	}
@@ -540,6 +544,12 @@ func TestRunEndFaultElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { t.Logf("recovered: %v", recover()) }()
+	if where == "start" {
+		PyRuntime_Guard(nil, func() {
+			PyRuntime_Guard(&PyConfig{}, func() { wildRead(data) })
+		})
+		return
+	}
 	old := PyThreadState_EnterRun(ts)
 	defer PyThreadState_LeaveRun(ts, old)
 	defer func() {
