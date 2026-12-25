@@ -59,7 +59,9 @@ for h in SIGNING:
     for salt in (1, 20, h.digest_size, 254 - h.digest_size, PSS.MAX_LENGTH, PSS.DIGEST_LENGTH):
         pss = PSS(MGF1(h), salt)
         s = K.sign(b'message', pss, h)
-        print(h.name, len(s), P.verify(s, b'message', pss, h), P.verify(s, b'message', PSS(MGF1(h), PSS.AUTO), h), s == K.sign(b'message', pss, h))
+        # One other signature in 256 has the same salt of one byte.
+        same = all(s == K.sign(b'message', pss, h) for _ in range(20))
+        print(h.name, len(s), P.verify(s, b'message', pss, h), P.verify(s, b'message', PSS(MGF1(h), PSS.AUTO), h), same)
         show('another length', P.verify, s, b'message', PSS(MGF1(h), 7), h)
         show('another message', P.verify, s, b'messagf', pss, h)
     show('long', K.sign, b'm', PSS(MGF1(h), 255 - h.digest_size), h)
