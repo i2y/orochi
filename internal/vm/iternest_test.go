@@ -144,7 +144,7 @@ class Lines: # an iterable whose iterator is a weak proxy to a map over a reader
     alive = []
     def __init__(self, it): self.r = M(str, csv.reader(it)); self.alive.append(self.r)
     def __iter__(self): return weakref.proxy(self.r)
-kinds = [lambda x, t=t: map(t, [x]) for t in (list, tuple, set, frozenset, dict, frozendict, bytes)]
+kinds = [lambda x, t=t: map(t, [x]) for t in (list, tuple, set, frozenset, dict, frozendict, bytes, bytearray)]
 kinds += [lambda x: filter(tuple, [x]), lambda x: filterfalse(list, [x]), lambda x: dropwhile(list, [x]),
           lambda x: takewhile(set, [x]), lambda x: groupby([x], list), lambda x: starmap(list, [(x,)]),
           lambda x: starmap(max, [x]), lambda x: map(list, chain([x])), csv.reader, lambda x: csv.reader(map(str, x)),
@@ -158,7 +158,7 @@ for i, f in enumerate(kinds):
 print([*map(list, ['ab', (1,)])], [*filter(tuple, ['', 'a'])], [*starmap(max, [iter([1, 3])])], [*csv.reader(map(str, [1, 2]))])
 `)
 	want := ""
-	for i := range 20 {
+	for i := range 21 {
 		// Most of them reach the limit of the stack first, and the call of
 		// list[int] that of nested calls.
 		want += strconv.Itoa(i) + " while calling a Python object\n"
