@@ -2145,7 +2145,10 @@ func monitoringPendInstruction(frame *_PyInterpreterFrame, co *PyCodeObject, md 
 	frame.monPending |= pending
 	if in := &md.generic[pc]; in.StoresVariable(co.coNlocalsplus) {
 		f := _PyFrame_GetFrameObject(frame)
-		f.fKeptAt, f.fKept = in.A+1, frame.localsplus[in.A]
+		if f.fKept == nil {
+			f.fKept = new(Value)
+		}
+		f.fKeptAt, *f.fKept = in.A+1, frame.localsplus[in.A]
 	}
 }
 
@@ -2158,8 +2161,8 @@ func monitoringStore(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeObje
 	a := md.generic[pc].A
 	f := _PyFrame_GetFrameObject(frame)
 	res := frame.localsplus[a]
-	frame.localsplus[a] = f.fKept
-	f.fKeptAt, f.fKept = frameAtStore, NULL
+	frame.localsplus[a] = *f.fKept
+	f.fKeptAt, *f.fKept = frameAtStore, NULL
 	n := ts.holdResult(res)
 	frame.monPending = 0
 	failed := monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, monitoringStoreIndex(co, pc)) != 0
@@ -2218,7 +2221,7 @@ func monitoringSetLasti(frame *_PyInterpreterFrame, lasti int) {
 func monitoringForgetStore(frame *_PyInterpreterFrame) {
 	frame.monPending &^= monPendingInstruction
 	if f := frame.frameObj; f != nil && f.fKeptAt > 0 {
-		f.fKeptAt, f.fKept = 0, NULL
+		f.fKeptAt, *f.fKept = 0, NULL
 	}
 }
 

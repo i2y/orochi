@@ -312,6 +312,11 @@ check()
 		{"finalizer", "import gc\nclass D:\n  def __del__(self): host.panic()\nD(); gc.collect()", ""},
 		{"weakref callback", "import weakref, gc\nclass D: pass\nd = D(); w = weakref.ref(d, lambda w: host.panic()); del d; gc.collect()", ""},
 		{"profile", "import sys\nsys.setprofile(lambda *a: host.panic())\nlen('')", ""},
+		{"store", "import sys, dis\nM = sys.monitoring; I, L = M.events.INSTRUCTION, M.events.BRANCH_LEFT\nb = bytearray(b'abc')\ndef g(b): return memoryview(b)\n" +
+			"def f(b):\n  for x in map(memoryview, [b]): pass\n  x = None\n  y = g(b)\nstores = {i.offset for i in dis.get_instructions(f) if i.opname == 'STORE_FAST'}\n" +
+			"M.use_tool_id(4, 't'); M.register_callback(4, L, lambda *a: host.panic()); M.register_callback(4, I, lambda c, o: host.panic() if o in stores else None)\n" +
+			"turn = globals().get('turn', 0) + 1; host.arm(1 + turn % 4)\nM.set_local_events(4, f.__code__, I | L); f(b)",
+			"M.set_local_events(4, f.__code__, 0); M.free_tool_id(4); b.append(1); f(b); b.append(2)"},
 		{"trace", "import sys\ndef tr(*a): host.panic()\nsys.settrace(tr)\ndef f(): pass\nf()", ""},
 		{"repr", "class R:\n  def __repr__(self): host.panic()\nl = [0]\nl.append([R(), l])\nrepr(l)", "l[1][0] = 1; assert repr(l) == '[0, [1, [...]]]', repr(l)"},
 		{"generator", "def g():\n  try: yield host.panic()\n  finally: bad = 1\nx = g()\ndef f(): yield from x\ny = f(); next(y)",

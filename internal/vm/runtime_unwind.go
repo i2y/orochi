@@ -60,6 +60,7 @@ type HostMark struct {
 type markRest struct {
 	session                       *_PyXI_session
 	tracing, reprs, pins, checked int
+	held                          int // the results that wait (ThreadState.heldResults)
 	imports, warnings             int // how often the thread has the locks
 }
 
@@ -144,7 +145,7 @@ func host_mark(ts *ThreadState, mark *HostMark) {
 	if frames := ts.framestack; frames != nil {
 		mark.frames, mark.frameTop = frames, int32(frames.top)
 	}
-	if ts.thread.session != nil || ts.tracing|len(ts.reprStack)|len(ts.sandboxPins)|len(ts.checkedFrames) != 0 ||
+	if ts.thread.session != nil || ts.tracing|len(ts.reprStack)|len(ts.sandboxPins)|len(ts.checkedFrames)|len(ts.heldResults) != 0 ||
 		interp.importLock.thread.Load() == ts || interp.warnings.lock.thread.Load() == ts {
 		mark.rest = host_mark_rest(ts)
 	}
@@ -154,6 +155,7 @@ func host_mark_rest(ts *ThreadState) *markRest {
 	return &markRest{
 		session: ts.thread.session,
 		tracing: ts.tracing, reprs: len(ts.reprStack), pins: len(ts.sandboxPins), checked: len(ts.checkedFrames),
+		held:    len(ts.heldResults),
 		imports: lock_count(ts, &ts.interp.importLock), warnings: lock_count(ts, &ts.interp.warnings.lock),
 	}
 }
@@ -304,6 +306,9 @@ func thread_unwind(ts *ThreadState, mark *HostMark) {
 		clear(ts.reprStack[n:])
 		ts.reprStack = ts.reprStack[:n]
 	}
+	if n := had.held; len(ts.heldResults) > n {
+		ts.dropResults(n)
+	}
 	ts.aotThrow, ts.aotRefused = false, false
 	if ts.aotRec != nil {
 		ts.aotRec.operatorDone = NULL
@@ -348,6 +353,7 @@ func frames_unwind(ts *ThreadState, mark *HostMark) {
 			last = last.previous
 		}
 		for f := frame; ; f = f.previous {
+			monitoringForgetStore(f)
 			f.monPending = 0 // the events of an instruction that has not ended
 			locks_unwind(ts, f)
 			if f == last {

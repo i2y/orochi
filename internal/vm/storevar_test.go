@@ -1,6 +1,10 @@
 package vm
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/i2y/orochi/internal/bytecode"
+)
 
 // The tests of the operations that write their result to a variable by
 // themselves (bytecode.StoresVariable). In CPython the STORE_FAST after them is
@@ -1000,4 +1004,52 @@ False 3 (5, 'z', ['gone']) [('x', 'None'), ('y', 'None'), ('z', 'None'), ('x', '
 False 4 (None, 'z', ['gone']) [('x', 'None'), ('z', 'None'), ('x', 'seen')]
 False 5 (None, None, ['gone']) [('x', 'None'), ('x', 'seen')]
 `)
+}
+
+// TestStoreVariableLoopEnd changes code so that a loop ends at the instruction after a call that stores its result, which
+// the compiler never makes: the end of the loop is not the end of that call, so there is no event of its store and its
+// variable keeps its value.
+func TestStoreVariableLoopEnd(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	module := marshalTestCompile(t, ts, `def f(xs, x, y):
+    for x in xs:
+        y = g(5)
+        break
+    return x, y
+`, "<loop>")
+	walkTestCodeObjects(module, func(co *PyCodeObject) {
+		if co.coQualname.goString() == "<module>" {
+			return
+		}
+		co.code = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+		loop, call := marshalTestFindOp(co, bytecode.OpForIter), marshalTestFindOp(co, bytecode.OpCall)
+		if loop < 0 || call < loop || !co.code[call].StoresVariable(co.coNlocalsplus) || int(co.code[loop].C) <= call {
+			t.Fatalf("the code of f: %v", co.code)
+		}
+		co.code[loop].C = int32(call + 1)
+	})
+	loaded, msg := marshalTestLoad(ts, marshalTestDump(t, ts, module.value(), Py_MARSHAL_VERSION))
+	if loaded.IsNULL() {
+		t.Fatalf("the changed code does not load: %s", msg)
+	}
+	run := marshalTestCompile(t, ts, `
+import sys
+def g(v): return v
+M = sys.monitoring; E = M.events; log = []
+def at(code, offset): log.append((sys._getframe(1).f_locals['x'], sys._getframe(1).f_locals['y']))
+M.use_tool_id(4, 't'); M.register_callback(4, E.INSTRUCTION, at)
+def events(*args):
+    log.clear(); r = f(*args)
+    return r, len(log), sorted(set(log), key=repr)
+M.set_local_events(4, f.__code__, E.INSTRUCTION)
+got = [events([], 'x', 'y'), events([1], 'x', 'y'), events([], 'x', 'y')]
+M.set_local_events(4, f.__code__, 0); M.free_tool_id(4)
+empty, one, again = got
+assert empty == again == (('x', 'y'), empty[1], [('x', 'y')]), got
+assert one[0] == (1, 5) and one[1] > empty[1], got
+`, "<run>")
+	globals := PyModule_GetDict(ts, PyImport_AddModule(ts, "__main__"))
+	if PyEval_EvalCode(ts, loaded, asDict(globals), globals).IsNULL() || PyEval_EvalCode(ts, run.value(), asDict(globals), globals).IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
 }

@@ -526,18 +526,19 @@ type PyFrameObject struct {
 	// (orochi's; aot_loop.go): compiled code that runs the frame has its own
 	// copy of the variable.
 	fLocalsWritten bool
+	// fKeptAt is one more than the register of a variable while an instruction runs
+	// that writes it and that has an INSTRUCTION event after it
+	// (monitoringPendInstruction), and fKept points to the value that the variable
+	// had, or to NULL. fKeptAt is frameAtStore while the frame is at the store that
+	// the instruction at its instrPtr does itself: in the callbacks of the
+	// INSTRUCTION event of the store, and when one has raised, until the frame goes
+	// on. Else it is zero, and fKept is nil or points to NULL.
+	fKeptAt int32
+	fKept   *Value
 	// operands are those of an instruction that can enter a special method, as they
 	// were before f_locals wrote a register of the frame while it ran, or nil
 	// (keepOperands in specials.go).
-	operands *[2]Value
-	// fKeptAt is one more than the register of a variable, and fKept its value
-	// or NULL, while an instruction runs that writes it and that has an
-	// INSTRUCTION event after it (monitoringPendInstruction). fKeptAt is
-	// frameAtStore while the frame is at the store that the instruction at its
-	// instrPtr does itself: in the callbacks of the INSTRUCTION event of the store,
-	// and when one has raised, until the frame goes on. Else they are zero.
-	fKeptAt      int32
-	fKept        Value
+	operands     *[2]Value
 	fExtraLocals Value // Dict for locals set by users using f_locals, could be NULL
 	// This is purely for backwards compatibility for PyEval_GetLocals.
 	// PyEval_GetLocals requires a borrowed reference so the actual reference

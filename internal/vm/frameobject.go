@@ -253,7 +253,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 			fast[i] = value
 			frame.fLocalsWritten = true
 			if int(frame.fKeptAt) == i+1 {
-				frame.fKept = value
+				*frame.fKept = value
 			}
 		}
 		return 0
