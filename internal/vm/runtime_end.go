@@ -610,12 +610,7 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 	}
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	PyThreadState_EndGreenlets(ts)
-	var interps []*Interpreter
-	HEAD_LOCK(rt)
-	for interp := rt.interpreters.head; interp != nil; interp = interp.next {
-		interps = append(interps, interp)
-	}
-	HEAD_UNLOCK(rt)
+	interps := interps_of_ended_run(rt)
 	for _, interp := range interps {
 		interp_ends(interpreterWeakPointer(interp))
 		t := ts

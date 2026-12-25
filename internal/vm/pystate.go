@@ -247,14 +247,15 @@ type Interpreter struct {
 	idRefcount    atomic.Int64
 	requiresIdref int
 
-	// starting, sessions, leaving, ending and endDeferred order the threads
-	// that use the interpreter and the one that ends it (orochi's;
+	// starting, sessions, leaving, ending, endDeferred and deleting order the
+	// threads that use the interpreter and the one that ends it (orochi's;
 	// interplife.go).
 	starting    atomic.Bool
 	sessions    int
 	leaving     int
 	ending      bool
 	endDeferred bool
+	deleting    bool
 
 	// _whence says what made the interpreter (_PyInterpreterState_WHENCE_*).
 	_whence int
@@ -928,6 +929,12 @@ func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, pint
 		if id < 0 {
 			/* overflow or Py_Initialize() not called yet! */
 			status = _PyStatus_ERR("failed to get an interpreter ID")
+			goto error
+		}
+		if runtime.end.ended.Load() {
+			// orochi: see interps_of_ended_run. The thread of the caller ends
+			// when it wants a GIL.
+			status = _PyStatus_ERR("the run has ended")
 			goto error
 		}
 

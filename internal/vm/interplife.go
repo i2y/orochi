@@ -31,6 +31,8 @@
 //   - ending is set by the thread that ends it, before it does anything
 //     else, and stays set: for every other thread the interpreter is gone
 //     (InterpreterNotFoundError).
+//   - deleting is set when that thread takes it out of the list of the runtime
+//     next, whatever happens.
 //
 // The finalization of the main interpreter ends the interpreters that are
 // left, whether a daemon thread has a session in them or not, and waits for
@@ -120,6 +122,39 @@ func interp_end_making(runtime *_PyRuntimeState) {
 	HEAD_LOCK(runtime)
 	runtime.interpreters.making--
 	HEAD_UNLOCK(runtime)
+}
+
+// interp_begin_delete says that the calling thread takes interp, which it has
+// ended, out of the list of the runtime next (PyInterpreterState_Delete). It
+// returns false when the run has ended (runtime_end.go): interp stays in the list,
+// and PyRuntime_CloseEnded gives back what it has.
+func interp_begin_delete(interp *Interpreter) bool {
+	HEAD_LOCK(interp.runtime)
+	defer HEAD_UNLOCK(interp.runtime)
+	interp.deleting = !interp.runtime.end.ended.Load()
+	return interp.deleting
+}
+
+// interps_of_ended_run returns the interpreters of runtime, whose run has ended.
+// It waits for the threads that are about to give one its GIL (new_interpreter) or
+// to take one out of the list, which run no Python code on the way. No other thread
+// begins either, now that the run has ended, so that all of the interpreters have
+// a GIL that the caller can take, and only the caller ends them.
+func interps_of_ended_run(runtime *_PyRuntimeState) []*Interpreter {
+	for pause := 20 * time.Microsecond; ; pause = min(2*pause, time.Millisecond) {
+		var interps []*Interpreter
+		changes := false
+		HEAD_LOCK(runtime)
+		for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
+			interps = append(interps, interp)
+			changes = changes || interp.ceval.gil == nil || interp.deleting
+		}
+		HEAD_UNLOCK(runtime)
+		if !changes {
+			return interps
+		}
+		time.Sleep(pause)
+	}
 }
 
 // interp_begin_session counts a session of the thread of ts, a thread state

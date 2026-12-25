@@ -148,6 +148,116 @@ func TestRunEndDeletedThread(t *testing.T) {
 	}
 }
 
+// sandboxedRun returns the main thread state, detached, of a run that can end, and
+// the sandbox that its interpreters share.
+func sandboxedRun(t *testing.T) (*ThreadState, *Sandbox) {
+	t.Helper()
+	sb, err := NewSandbox(SandboxConfig{Read: []string{testStdlibDir, PREFIX}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(sb.Release)
+	ts := newInitializedThreadState(t)
+	ts.interp.sandbox = sb
+	PyInterpreterState_EndOnFault(ts.interp)
+	PyEval_SaveThread(ts)
+	return ts, sb
+}
+
+// abandonRun calls PyRuntime_Abandon with ts on a goroutine of its own, and
+// returns when that waits for another thread to make or to delete an interpreter.
+func abandonRun(t *testing.T, ts *ThreadState) <-chan struct{} {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		PyRuntime_Abandon(ts)
+		close(done)
+	}()
+	if !comesTrue(waitsIn("sleep", "interps_of_ended_run")) {
+		t.Error("the end of the run does not wait")
+	}
+	return done
+}
+
+// TestRunEndInterpreterBeingMade ends a run while a thread makes a subinterpreter
+// that is in the list of the runtime and has no GIL yet. The end of the run waits
+// until it has one, which the thread, that ends, does not take, and gives back what
+// the interpreter has. No other one is made from then on.
+func TestRunEndInterpreterBeingMade(t *testing.T) {
+	for name, config := range map[string]PyInterpreterConfig{
+		"own GIL": _PyInterpreterConfig_INIT(), "shared GIL": _PyInterpreterConfig_LEGACY_INIT(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			main, sb := sandboxedRun(t)
+			main.interp.configMu.Lock() // the thread copies the configuration between the two
+			made := endedRun(main, func(ts *ThreadState) { _PyXI_NewInterpreter(ts, &config, nil, nil, nil) })
+			if !comesTrue(waitsIn("sync.Mutex.Lock", "new_interpreter")) {
+				t.Error("the thread does not wait")
+			}
+			closed := abandonRun(t, main)
+			main.interp.configMu.Unlock()
+			if _, ok := within(t, "the thread", made).(runExit); !ok {
+				t.Error("the thread went on")
+			}
+			within(t, "the end of the run", closed)
+			if n := sb.refs.Load(); n != 1 {
+				t.Errorf("the sandbox has %d uses after the end of the run, want 1", n)
+			}
+			var late *ThreadState
+			status := Py_NewInterpreterFromConfig(PyThreadState_New(main.interp), &late, &config)
+			if !_PyStatus_EXCEPTION(status) {
+				t.Error("an interpreter was made after the end of the run")
+			}
+			if n := len(subinterpIDs(main.interp.runtime)); n != 2 {
+				t.Errorf("%d interpreters, want 2", n)
+			}
+		})
+	}
+}
+
+// TestRunEndInterpreterBeingDeleted ends a run while a thread takes a
+// subinterpreter that it has ended out of the list of the runtime: the end of the
+// run waits for that. A thread that comes to it when the run has ended leaves the
+// interpreter to the end of the run.
+func TestRunEndInterpreterBeingDeleted(t *testing.T) {
+	for name, config := range map[string]PyInterpreterConfig{
+		"own GIL": _PyInterpreterConfig_INIT(), "shared GIL": _PyInterpreterConfig_LEGACY_INIT(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			main, sb := sandboxedRun(t)
+			sub := newSubinterp(t, PyThreadState_New(main.interp), config)
+			if !interp_begin_delete(sub.interp) {
+				t.Fatal("the thread does not delete the interpreter")
+			}
+			closed := abandonRun(t, main)
+			finalize_interp_delete(sub, sub.interp)
+			within(t, "the end of the run", closed)
+			if n := sb.refs.Load(); n != 1 {
+				t.Errorf("the sandbox has %d uses after the end of the run, want 1", n)
+			}
+
+			main, sb = sandboxedRun(t)
+			ended := endedRun(main, func(ts *ThreadState) {
+				PyEval_SaveThread(ts)
+				sub := newSubinterp(t, ts, config)
+				run_end(ts.interp.runtime)
+				Py_EndInterpreter(sub)
+				PyEval_RestoreThread(ts)
+			})
+			if _, ok := within(t, "the thread", ended).(runExit); !ok {
+				t.Error("the thread went on")
+			}
+			if n := len(subinterpIDs(main.interp.runtime)); n != 2 {
+				t.Errorf("%d interpreters, want 2", n)
+			}
+			PyRuntime_Abandon(main)
+			if n := sb.refs.Load(); n != 1 {
+				t.Errorf("the sandbox has %d uses after the end of the run, want 1", n)
+			}
+		})
+	}
+}
+
 // TestRunEndDescriptor ends a run between the opening of a descriptor and the
 // GIL, which its thread wants next: the thread closes the descriptor.
 func TestRunEndDescriptor(t *testing.T) {

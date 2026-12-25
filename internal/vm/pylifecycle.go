@@ -2646,6 +2646,9 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	// orochi: see above.
 	finalizeLiveObjects(tstate, 0)
 	dbm_fini(tstate)
+	if !interp_begin_delete(interp) {
+		_PyThreadState_HangThread(tstate) // orochi: the run has ended
+	}
 	finalize_interp_delete(tstate, interp)
 	callsOver()
 	cancel_end_waits(interp, list) // orochi: cancel.go
