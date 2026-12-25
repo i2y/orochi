@@ -121,3 +121,32 @@ atexit.register(_mistake.pointer)
 		t.Errorf("%d descriptors and %d goroutines, %d and %d before\n%s", openFDs(), runtime.NumGoroutine(), fds, goroutines, goroutineStacks())
 	}
 }
+
+// panickingContext is a context of the host whose Done panics.
+type panickingContext struct{ context.Context }
+
+func (panickingContext) Done() <-chan struct{} { panic("mine") }
+
+// TestCloseContextHostPanic checks that a panic of the host's own context goes on to the
+// host, and that the interpreter can be closed after it.
+func TestCloseContextHostPanic(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	func() {
+		defer func() {
+			if r := recover(); r != "mine" {
+				t.Errorf("the panic became %v", r)
+			}
+		}()
+		it.CloseContext(panickingContext{context.Background()})
+	}()
+	done := make(chan error, 1)
+	go func() { done <- it.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("Close did not return")
+	}
+}

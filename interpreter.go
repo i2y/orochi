@@ -524,22 +524,22 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 	if i == nil {
 		return nil, nil, fmt.Errorf("orochi: nil Interpreter")
 	}
+	closeCtx, interrupt := context.WithCancelCause(ctx) // without the mutex: it calls ctx, which can panic
+	defer interrupt(nil)
+	f := &finalization{gid: goroutineID(), done: make(chan struct{}), interrupt: interrupt}
 	i.stateMu.Lock()
 	if i.closed {
 		i.stateMu.Unlock()
 		return nil, nil, nil
 	}
-	if f := i.closing; f != nil {
+	if other := i.closing; other != nil {
 		i.stateMu.Unlock()
-		return i.awaitFinalization(ctx, f)
+		return i.awaitFinalization(ctx, other)
 	}
 	if i.runs != 0 {
 		i.stateMu.Unlock()
 		return nil, nil, fmt.Errorf("orochi: cannot close interpreter while a Run is active")
 	}
-	closeCtx, interrupt := context.WithCancelCause(ctx)
-	defer interrupt(nil)
-	f := &finalization{gid: goroutineID(), done: make(chan struct{}), interrupt: interrupt}
 	i.closing = f
 	i.stateMu.Unlock()
 
