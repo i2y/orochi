@@ -471,14 +471,16 @@ assert inner.raw.got == b'x' * 100 and outer.raw.got == b'y' * 100
 # The exception that is handled around the call keeps its traceback.
 import traceback
 def held():
+    host.arm(1)
     try: {}['x']
     except KeyError:
-        host.guarded(lambda: fall(3))
+        assert host.guarded(host.panic) == 'recovered'
         return len(traceback.extract_tb(sys.exception().__traceback__))
 def raises():
+    host.arm(1)
     try: {}['x']
     except KeyError:
-        host.guarded(lambda: fall(3))
+        host.guarded(host.panic)
         raise
 for i in range(100):
     assert held() == 1, held()
