@@ -315,8 +315,10 @@ type Result struct {
 	// Crash is the error with which the interpreter of the session ended in
 	// process (ErrInterpreterEnded): an *InternalError, whose Value and Stack
 	// tell what is wrong in orochi, or the error for a mapped file that is no
-	// longer there. It is for the host's log, not for the author of the code. It
-	// is nil with ChildProcess, where Stderr has the report.
+	// longer there. It is for the host's log, not for the author of the code. With
+	// ChildProcess it is nil when the child ended by itself, as Stderr has the
+	// report then, and an *InternalError when the mistake was in the program that
+	// started the child.
 	Crash error `json:"-"`
 	// Stdout and Stderr are what the code wrote, up to Limits.MaxOutput
 	// together. They begin with what the session's threads wrote since

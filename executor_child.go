@@ -8,11 +8,14 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"github.com/i2y/orochi/internal/vm"
 )
 
 // This file is the host's side of the ChildProcess backend; executor_childmain.go
@@ -149,6 +152,51 @@ type childExec struct {
 	endWaits context.CancelFunc
 	maxCalls int64
 	calls    int64 // calls accepted; under childSession.mu
+	// cancel cancels the Execute, as its caller can.
+	cancel context.CancelFunc
+	// panicked is what the first tool that panicked did it with. That ends the code as
+	// a cancellation does, and then the panic goes on out of the Execute. Under
+	// childSession.mu, as over, which says that the Execute has returned.
+	panicked any
+	over     bool
+}
+
+// hosts calls f, which calls a function of the host's for x on a goroutine of the session.
+// Its panic, which async wraps with its stack, waits for goesOn. A mistake of orochi's
+// ends the session.
+func (x *childExec) hosts(s *childSession, async bool, f func()) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		if async {
+			r = &vm.HostPanic{Value: r, Stack: debug.Stack()}
+		}
+		s.mu.Lock()
+		late := x.over && x.panicked == nil
+		if x.panicked == nil {
+			x.panicked = r
+		}
+		s.mu.Unlock()
+		if late {
+			panicAgain(r) // of a tool that did not end with its Execute: nobody can recover it
+		}
+		x.cancel()
+	}()
+	s.guard(f)
+}
+
+// goesOn raises the panic of a tool that x has called, in the goroutine of the Execute,
+// where the host can recover it, as without a child process.
+func (x *childExec) goesOn(s *childSession) {
+	s.mu.Lock()
+	r := x.panicked
+	x.over = true
+	s.mu.Unlock()
+	if r != nil {
+		panicAgain(r)
+	}
 }
 
 // A childCall is a tool call of the child that runs or waits at the gate.
@@ -314,19 +362,35 @@ func (c *childConfig) start(ctx context.Context) (*childSession, error) {
 // readLoop reads the child's messages until its output ends, then reaps it.
 func (s *childSession) readLoop(lr *lineReader) {
 	defer s.wg.Done()
-	for {
-		line, err := lr.read()
-		if err != nil {
-			if errors.Is(err, errLineTooLong) {
-				s.fail(fmt.Errorf("a line of more than %d bytes", lr.limit))
+	defer close(s.exited)
+	s.guard(func() {
+		for {
+			line, err := lr.read()
+			if err != nil {
+				if errors.Is(err, errLineTooLong) {
+					s.fail(fmt.Errorf("a line of more than %d bytes", lr.limit))
+				}
+				return
 			}
-			break
+			if !s.handle(line) {
+				return
+			}
 		}
-		if !s.handle(line) {
-			break
-		}
-	}
+	})
 	s.closeDone.Do(func() { close(s.done) })
+	s.guard(s.reap)
+}
+
+// guard calls f on a goroutine of the session. A mistake of orochi's in it, as with what
+// a child wrote, ends the session and not the program of the host.
+func (s *childSession) guard(f func()) {
+	if fault := vm.PyRuntime_Guard(nil, f); fault != nil {
+		s.fail(internalError(fault))
+	}
+}
+
+// reap waits for the child, whose output has ended.
+func (s *childSession) reap() {
 	s.qmu.Lock()
 	s.qclosed = true
 	s.qcond.Broadcast()
@@ -339,7 +403,6 @@ func (s *childSession) readLoop(lr *lineReader) {
 	s.reapMu.Lock()
 	s.reaped = true
 	s.reapMu.Unlock()
-	close(s.exited)
 }
 
 // handle deals with a line of the child's output. It returns false after a
@@ -433,7 +496,9 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	// which the child made its calls.
 	var gc *gateCall
 	if refusal == "" {
-		keys, err := toolKeys(tool, string(m.Args))
+		var keys []string
+		err := errToolPanicked
+		x.hosts(s, false, func() { keys, err = toolKeys(tool, string(m.Args)) })
 		if err != nil {
 			refusal = err.Error()
 			s.mu.Lock()
@@ -462,7 +527,9 @@ func (s *childSession) toolCall(m *childMsg) bool {
 			s.mu.Unlock()
 			s.send(reply)
 		}()
-		out, err := s.cfg.gate.run(ctx, tool, gc, string(m.Args))
+		var out string
+		err := errToolPanicked
+		x.hosts(s, tool.Async, func() { out, err = s.cfg.gate.run(ctx, tool, gc, string(m.Args)) })
 		switch {
 		case err != nil:
 			reply.Error, reply.Ended = bstr(err.Error()), x.ctx.Err() != nil
@@ -475,6 +542,8 @@ func (s *childSession) toolCall(m *childMsg) bool {
 	return true
 }
 
+var errToolPanicked = errors.New("the tool panicked")
+
 // fail records a violation of the protocol, and kills the child.
 func (s *childSession) fail(err error) {
 	s.mu.Lock()
@@ -483,6 +552,12 @@ func (s *childSession) fail(err error) {
 	}
 	s.mu.Unlock()
 	s.kill()
+}
+
+// internal returns the mistake of orochi's that ended the session, or nil.
+func (s *childSession) internal() (internal *InternalError) {
+	errors.As(s.failed(), &internal)
+	return internal
 }
 
 func (s *childSession) failed() error {
@@ -547,26 +622,32 @@ func (s *childSession) sendLine(line []byte) {
 
 func (s *childSession) writeLoop(w interface{ Write([]byte) (int, error) }) {
 	defer s.wg.Done()
-	for {
-		s.qmu.Lock()
-		for len(s.queue) == 0 && !s.qclosed {
-			s.qcond.Wait()
+	s.guard(func() {
+		for line := s.nextLine(); line != nil; line = s.nextLine() {
+			if _, err := w.Write(line); err != nil {
+				s.qmu.Lock()
+				s.qclosed, s.queue = true, nil
+				s.qmu.Unlock()
+				return
+			}
 		}
-		if len(s.queue) == 0 {
-			s.qmu.Unlock()
-			return
-		}
-		line := s.queue[0]
-		s.queue[0] = nil
-		s.queue = s.queue[1:]
-		s.qmu.Unlock()
-		if _, err := w.Write(line); err != nil {
-			s.qmu.Lock()
-			s.qclosed, s.queue = true, nil
-			s.qmu.Unlock()
-			return
-		}
+	})
+}
+
+// nextLine waits for a line to write, and returns nil when there will be none.
+func (s *childSession) nextLine() []byte {
+	s.qmu.Lock()
+	defer s.qmu.Unlock()
+	for len(s.queue) == 0 && !s.qclosed {
+		s.qcond.Wait()
 	}
+	if len(s.queue) == 0 {
+		return nil
+	}
+	line := s.queue[0]
+	s.queue[0] = nil
+	s.queue = s.queue[1:]
+	return line
 }
 
 // isDone reports whether the child's output has ended.
@@ -583,6 +664,9 @@ func (s *childSession) isDone() bool {
 func (s *childSession) endText() string {
 	<-s.exited
 	if err := s.failed(); err != nil {
+		if s.internal() != nil {
+			return "the child process was killed after an internal error of orochi in the program that started it"
+		}
 		return "the child process was killed after a violation of the protocol: " + err.Error()
 	}
 	if ps := s.cmd.ProcessState; ps != nil {
@@ -677,6 +761,9 @@ func (e *Executor) lose(s *childSession, stop StopReason, x *childExec, before b
 		hint += "ended during this run (a fatal error, a signal, or code that ended the process)."
 	}
 	hint += " The names that earlier code defined are gone, and so is the output of this run; the next run is in a new session."
+	if internal := s.internal(); internal != nil {
+		res.Crash = internal
+	}
 	if stop == StopCrash {
 		text := string(s.tail.since(s.mark))
 		if text != "" && !strings.HasSuffix(text, "\n") {
@@ -718,9 +805,11 @@ func (e *Executor) executeChild(ctx context.Context, code string, once bool) (*R
 		return e.lose(s, StopCrash, nil, true), nil
 	}
 	start := time.Now()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
 	execCtx, cancel := e.limitContext(ctx, start)
 	defer cancel()
-	x := &childExec{ctx: execCtx, maxCalls: int64(e.limits.MaxToolCalls)}
+	x := &childExec{ctx: execCtx, maxCalls: int64(e.limits.MaxToolCalls), cancel: stop}
 	x.waits, x.endWaits = context.WithCancel(execCtx)
 	defer e.cfg.gate.release() // after endWaits: no call of this Execute that waits starts
 	defer x.endWaits()
@@ -743,6 +832,7 @@ func (e *Executor) executeChild(ctx context.Context, code string, once bool) (*R
 	s.mu.Lock()
 	s.cur = nil
 	s.mu.Unlock()
+	defer x.goesOn(s) // the state is that of a cancelled Execute
 	if reply != nil {
 		switch {
 		case reply.Type != "result" || reply.ID != id:

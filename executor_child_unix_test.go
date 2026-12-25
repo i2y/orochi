@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -1052,3 +1053,59 @@ func TestChildEnvironment(t *testing.T) {
 }
 
 func TestChildToolErrorAtTheEnd(t *testing.T) { checkToolErrorAtTheEnd(t, newChildExecutor, true) }
+
+// TestChildToolPanic: the panic of a tool leaves the Execute of the child's session, which
+// goes on, as without a child process.
+func TestChildToolPanic(t *testing.T) {
+	value := errors.New("mine")
+	fail := func(context.Context, string) (string, error) { panic(value) }
+	e := newChildExecutor(t, ExecOptions{Limits: Limits{Timeout: time.Minute, MaxConcurrentToolCalls: 1},
+		Tools: []Tool{{Name: "fail", Call: fail}, {Name: "afail", Async: true, Call: fail}}})
+	execute(t, e, "import tools, asyncio\nx = 1")
+	for _, code := range []string{
+		"tools.fail()\nx = 2", "await tools.afail()\nx = 2", "await asyncio.gather(*(tools.afail() for i in range(3)))\nx = 2",
+		"import threading\nthreading.Thread(target=tools.fail).start()\nthreading.Event().wait()",
+	} {
+		for range 3 {
+			func() {
+				defer func() {
+					r := recover()
+					if p, ok := r.(*vm.HostPanic); ok && strings.Contains(code, "afail") && strings.Contains(string(p.Stack), "executor_child_unix_test.go") {
+						r = p.Value
+					}
+					if r != value {
+						t.Errorf("%s\npanic %v", code, r)
+					}
+				}()
+				res, err := e.Execute(context.Background(), code)
+				t.Errorf("%s\nno panic: %s %v", code, resultJSON(res), err)
+			}()
+			if res := execute(t, e, "x"); res.Value != "1" || res.SessionLost {
+				t.Errorf("%s\nafterwards: %s", code, resultJSON(res))
+			}
+		}
+	}
+}
+
+// TestChildInternalError: a mistake of orochi's own with a message of the child ends the
+// session, whose Result has it in Crash, and the next Execute has a new one.
+func TestChildInternalError(t *testing.T) {
+	e := newChildExecutor(t, ExecOptions{Limits: Limits{Timeout: time.Minute},
+		Tools: []Tool{{Name: "f", Call: func(context.Context, string) (string, error) { return "1", nil }}}})
+	for range 3 {
+		execute(t, e, "import tools\nx = tools.f()")
+		// Without the gate, which toolCall uses.
+		e.child.cfg = &childConfig{tools: e.child.cfg.tools, lineCap: e.child.cfg.lineCap}
+		res := execute(t, e, "tools.f()")
+		var internal *InternalError
+		if res.Stop != StopCrash || !res.SessionLost || !errors.As(res.Crash, &internal) || !strings.Contains(string(internal.Stack), "toolCall") {
+			t.Errorf("got %s, %v", resultJSON(res), res.Crash)
+		}
+		if !strings.Contains(res.Stderr, "after an internal error of orochi") || strings.Contains(resultJSON(res), "goroutine ") {
+			t.Errorf("got %s", resultJSON(res))
+		}
+	}
+	if res := execute(t, e, "'x' in globals()"); res.Value != "False" {
+		t.Errorf("afterwards: %s", resultJSON(res))
+	}
+}
