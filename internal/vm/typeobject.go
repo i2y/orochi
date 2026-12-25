@@ -569,8 +569,9 @@ func type_mro_modified(ts *ThreadState, t *TypeObject, bases *TupleObject) {
 	}
 	return
 clear:
-	t.TpVersionTag = 0 // 0 is not a valid version tag
-	t.forgetMethods()
+	// orochi: the subclasses lose their versions here too, and not in the walk that
+	// sets their MROs after this: an exception in the mro() of one of them ends it.
+	type_modified_unlocked(ts, t)
 	t.tpVersionsUsed = _Py_ATTR_CACHE_UNUSED
 }
 

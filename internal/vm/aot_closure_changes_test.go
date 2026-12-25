@@ -59,6 +59,14 @@ def warm():
 warm()
 `
 
+// ownMRO has a class X whose metaclass has an mro() of its own: a class with such a
+// base can have no version.
+const ownMRO = `class Meta(type):
+    def mro(cls): return super().mro()
+class X(metaclass=Meta):
+    def b(self): return 9
+`
+
 // TestAOTClosureChanges runs programs that change, or do not change, something
 // that a closure was checked for. The next check has to say what a check that
 // looks at everything again says, and its values are those that the
@@ -90,6 +98,7 @@ func TestAOTClosureChanges(t *testing.T) {
 		"math.sqrt = 3", "math.sqrt = math.sin", "del math.sqrt", "math.other = 1", "math = mod", "math.__dict__['sqrt'] = 0",
 		"C.K = 4", "setK(C, 4)", "del C.K", "type.__setattr__(C, 'K', 4)", "C.m = f", "del C.m", "C.m.__code__ = f2.__code__", "C.b = f", "B.b = f", "A.b = f", "del A.b", "A.b.__code__ = f2.__code__", "A.b.__defaults__ = (1,)",
 		"C.__bases__ = (O,)", "C.__bases__ = (O, B)", "B.__bases__ = (O,)", "A.__bases__ = (O,)", "B.Z = 2", "A.Z = 2",
+		ownMRO + "C.__bases__ = (X,)", ownMRO + "C.__bases__ = (X,)\nC.K = 4", ownMRO + "B.__bases__ = (X,)", ownMRO + "B.__bases__ = (X,)\nB.b = f",
 		"class Meta(type): pass\nC.__class__ = Meta", "class Meta(type):\n    K = property(lambda c: 9)\nC.__class__ = Meta", "class Meta(type): pass\nA.__class__ = Meta",
 		"C = O", "C = A", "class C(B):\n    K = 3\n    def m(self): return 4", "C.__name__ = 'D'", "C.__abstractmethods__ = {'x'}", "C.new = 1", "C.__doc__ = 'x'", "C.__init__ = f", "C.__new__ = f", "C.__annotations__ = {}", "C.__module__ = 'q'", "C.__qualname__ = 'q'",
 		"C.__type_params__ = ()", "C().x = 3", "A.__init_subclass__()", "class Late(C): pass", "class Late(C): pass\nLate.K = 5",
