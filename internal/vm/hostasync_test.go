@@ -31,7 +31,7 @@ func newTestHostBell(t *testing.T) *hostBell {
 }
 
 func newTestHostRun(b *hostBell) *hostRun {
-	r := &hostRun{ctx: newHostContext(context.Background(), b.home.ctx), bell: b}
+	r := &hostRun{ctx: newHostContext(context.Background(), b.home), bell: b}
 	b.begin(r)
 	return r
 }

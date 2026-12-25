@@ -10,8 +10,9 @@ func (n neverUnblocked) unblock() { n.t.Error("a call was interrupted") }
 // begins later, nor one that a greenlet comes back to, as nobody has to say that such
 // a call has ended.
 func TestCancelBlocksNone(t *testing.T) {
-	c := &ThreadCancel{}
-	ts := &ThreadState{cancel: c}
+	ts := &ThreadState{interp: &Interpreter{runtime: new(_PyRuntimeState)}}
+	c := &ThreadCancel{ts: ts, home: ts}
+	ts.cancel = c
 	waits := c.block(cancelNone, false, neverUnblocked{t})
 	taken := cancel_takeBlocked(ts)
 	c.block(cancelNone, false, neverUnblocked{t}) // never ends

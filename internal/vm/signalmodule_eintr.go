@@ -757,36 +757,53 @@ func intr_call(ts *ThreadState, e eintr, mode intrMode, call func() int) int {
 	defer runtime.UnlockOSThread()
 	thread := intr_thread_self()
 	for {
-		p.mu.Lock()
-		p.call = intrCall{active: true, number: p.call.number + 1, mode: mode, thread: thread, e: e}
-		p.mu.Unlock()
-		n := -1
-		switch {
-		case mode != intr_wait && e.signaled():
-			ts.errno = EINTR
-		case mode == intr_partial || mode == intr_once || intr_blocked():
-			var old exec_thread_sigset
-			exec_thread_setmask(intr_call_mask, &old)
-			n = call()
-			exec_thread_setmask_back(&old)
-		default:
-			n = call()
-		}
-		p.mu.Lock()
-		if p.call.interrupting {
-			p.call.returned = true
-			p.mu.Unlock()
-			exec_thread_getmask() // the thread takes its signals at the latest in a system call
-			p.mu.Lock()
-		}
-		p.call.active = false
-		p.call.e = eintr{}
-		p.mu.Unlock()
+		n := p.make_call(ts, mode, thread, e, call)
 		if n < 0 && ts.errno == EINTR && mode != intr_once && !interrupted() {
 			continue
 		}
 		return n
 	}
+}
+
+// make_call makes call once for intr_call. Its ends are deferred: after a panic of
+// call too, the thread gets no more signals, and has its mask back.
+func (p *intrPipe) make_call(ts *ThreadState, mode intrMode, thread uintptr, e eintr, call func() int) int {
+	with_lock(&p.mu, func() {
+		p.call = intrCall{active: true, number: p.call.number + 1, mode: mode, thread: thread, e: e}
+	})
+	defer p.end_call()
+	switch {
+	case mode != intr_wait && e.signaled():
+		ts.errno = EINTR
+		return -1
+	case mode == intr_partial || mode == intr_once || intr_blocked():
+		var old exec_thread_sigset
+		exec_thread_setmask(intr_call_mask, &old)
+		defer exec_thread_setmask_back(&old)
+	}
+	return call()
+}
+
+// end_call ends the call of p.
+func (p *intrPipe) end_call() {
+	if !p.call_over(false) {
+		exec_thread_getmask() // the thread takes its signals at the latest in a system call
+		p.call_over(true)
+	}
+}
+
+// call_over makes the call of p, which has returned, no longer active, unless a
+// goroutine sends signals to the thread, which has not taken them.
+func (p *intrPipe) call_over(taken bool) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.call.interrupting && !taken {
+		p.call.returned = true
+		return false
+	}
+	p.call.active = false
+	p.call.e = eintr{}
+	return true
 }
 
 // fd_call_intr makes call, a system call that waits until fd is ready for
@@ -846,18 +863,23 @@ func (p *intrPipe) interrupt_run(number uint64) {
 		return
 	}
 	defer sighub_intr_end() // the thread has taken its signals by then
-	for wait := 50 * time.Microsecond; ; wait = min(2*wait, 10*time.Millisecond) {
-		p.mu.Lock()
-		over := !p.call.active || p.call.number != number
-		if !over && !p.call.returned {
-			intr_thread_kill(p.call.thread, intr_signal)
-		}
-		p.mu.Unlock()
-		if over {
-			return
-		}
+	for wait := 50 * time.Microsecond; p.interrupt(number); wait = min(2*wait, 10*time.Millisecond) {
 		time.Sleep(wait)
 	}
+}
+
+// interrupt sends intr_signal once to the thread of the call of p with the given
+// number, unless the call has returned. It reports whether it is still active.
+func (p *intrPipe) interrupt(number uint64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.call.active || p.call.number != number {
+		return false
+	}
+	if !p.call.returned {
+		intr_thread_kill(p.call.thread, intr_signal)
+	}
+	return true
 }
 
 /* --- the waits on file descriptors ------------------------------------- */

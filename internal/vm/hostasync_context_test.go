@@ -33,12 +33,13 @@ func contextWaits(t *testing.T, what string, ctx context.Context) {
 func TestHostContext(t *testing.T) {
 	type key struct{}
 	home, end := context.WithCancel(context.Background())
+	at := &hostHome{ctx: home}
 	defer end()
 	parent, cancel := context.WithCancel(context.WithValue(context.Background(), key{}, 1))
 	defer cancel()
 
 	// The end of a call.
-	ctx := newHostContext(parent, home)
+	ctx := newHostContext(parent, at)
 	if ctx.Value(key{}) != 1 || ctx.Value("other") != nil {
 		t.Error("the values are not the parent's")
 	}
@@ -67,14 +68,14 @@ func TestHostContext(t *testing.T) {
 	contextDone(t, "AfterFunc of one that is done", ran)
 
 	// One whose Done nobody asked for.
-	ctx = newHostContext(parent, home)
+	ctx = newHostContext(parent, at)
 	ctx.cancel(context.Canceled)
 	contextDone(t, "cancelled before Done", ctx.Done())
 
 	// The end of the parent, whose error is kept.
 	late, cancelLate := context.WithDeadline(parent, time.Now().Add(20*time.Millisecond))
 	defer cancelLate()
-	ctx, quiet := newHostContext(late, home), newHostContext(late, home)
+	ctx, quiet := newHostContext(late, at), newHostContext(late, at)
 	if _, ok := ctx.Deadline(); !ok {
 		t.Error("no deadline")
 	}
@@ -89,7 +90,7 @@ func TestHostContext(t *testing.T) {
 	}
 
 	// The end of the interpreter.
-	ctx, quiet = newHostContext(parent, home), newHostContext(context.Background(), home)
+	ctx, quiet = newHostContext(parent, at), newHostContext(context.Background(), at)
 	contextWaits(t, "before the end", ctx)
 	end()
 	contextDone(t, "the end of the interpreter", ctx.Done())
@@ -122,7 +123,7 @@ func TestHostContextForgotten(t *testing.T) {
 	background, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	parent := leavingContext{background, make(chan int, 10)}
-	done := newHostContext(parent, context.Background()).Done()
+	done := newHostContext(parent, &hostHome{ctx: context.Background()}).Done()
 	if <-parent.waits != 1 {
 		t.Fatal("the context does not watch its parent")
 	}
@@ -143,7 +144,7 @@ func TestHostContextForgotten(t *testing.T) {
 	background, cancel = context.WithCancel(context.Background())
 	defer cancel()
 	parent.Context = background
-	newHostContext(parent, context.Background()).Done()
+	newHostContext(parent, &hostHome{ctx: context.Background()}).Done()
 	<-parent.waits
 	for deadline := time.Now().Add(time.Minute); ; {
 		runtime.GC()

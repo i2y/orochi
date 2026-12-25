@@ -558,7 +558,7 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 		return nil
 	}, nil)
 	ended = true
-	if cancel.CutShort() != nil {
+	if cancel != nil && cancel.CutShort() != nil {
 		if f.interrupted = ctx.Err(); f.interrupted == nil {
 			f.interrupted = context.Cause(closeCtx)
 		}
@@ -567,14 +567,14 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 		// The interpreter has ended, before the finalization or in it, as
 		// the end of ctx can end it: no Python code runs any more.
 		vm.PyRuntime_CloseEnded(i.mainTS)
-		if !told && vm.PyInterpreterState_Fault(i.vmInterp) != nil {
-			failed = runErr
-		}
 	}
 	if i.sandbox != nil {
 		// The finalization ran Python code in the sandbox; its
 		// directories close once nothing uses them.
 		i.sandbox.Release()
+	}
+	if vm.PyRuntime_Over(i.vmInterp) != nil && !told {
+		failed = i.endedError()
 	}
 	return f.interrupted, failed, nil
 }

@@ -228,7 +228,7 @@ func TestRunEndInterpreterBeingDeleted(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			main, sb := sandboxedRun(t)
 			sub := newSubinterp(t, PyThreadState_New(main.interp), config)
-			if !interp_begin_delete(sub.interp) {
+			if !interp_begin_delete(sub) {
 				t.Fatal("the thread does not delete the interpreter")
 			}
 			closed := abandonRun(t, main)

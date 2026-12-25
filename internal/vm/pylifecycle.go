@@ -817,7 +817,7 @@ func init_interp_create_gil(tstate *ThreadState, gil int) {
 func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, tstate_p **ThreadState) PyStatus {
 	var status PyStatus
 	var interp *Interpreter
-	status = _PyInterpreterState_New(nil, runtime, &interp)
+	status = _PyInterpreterState_New(nil, runtime, nil, &interp)
 	if _PyStatus_EXCEPTION(status) {
 		return status
 	}
@@ -2418,7 +2418,7 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 	if _PyThreadState_IsAttached(caller) {
 		save_tstate = caller
 	}
-	status = _PyInterpreterState_New(save_tstate, runtime, &interp)
+	status = _PyInterpreterState_New(save_tstate, runtime, caller, &interp)
 	if interp == nil {
 		goto error
 	}
@@ -2646,7 +2646,7 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	// orochi: see above.
 	finalizeLiveObjects(tstate, 0)
 	dbm_fini(tstate)
-	if !interp_begin_delete(interp) {
+	if !interp_begin_delete(tstate) {
 		_PyThreadState_HangThread(tstate) // orochi: the run has ended
 	}
 	finalize_interp_delete(tstate, interp)

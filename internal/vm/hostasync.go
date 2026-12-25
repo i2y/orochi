@@ -152,15 +152,24 @@ type hostRun struct {
 func (r *hostRun) main(run func(ctx context.Context)) {
 	returned := false
 	defer func() {
-		if !returned && r.bell.waits(r) {
+		if !returned {
 			// Otherwise the panic goes on here.
-			if v := recover(); v != nil {
-				r.panicked = &HostPanic{Value: v, Stack: debug.Stack()}
-			} else {
-				r.exited = true
+			if mistake := panicked_in_orochi(); mistake || r.bell.waits(r) {
+				v := recover()
+				switch {
+				case v != nil && mistake:
+					run_guard_panicked(r.bell.home.runtime.Value(), v, false)
+					r.exited = true
+				case v != nil:
+					r.panicked = &HostPanic{Value: v, Stack: debug.Stack()}
+				default:
+					r.exited = true
+				}
 			}
 		}
-		if p := r.bell.end(r); p != nil {
+		var p *HostPanic
+		r.bell.home.guard(func() { p = r.bell.end(r) })
+		if p != nil {
 			panic(p)
 		}
 	}()
@@ -205,7 +214,13 @@ type hostHome struct {
 	// ctx is done when the interpreter ends.
 	ctx context.Context
 	end context.CancelFunc
+	// runtime is the run of the interpreter, which a mistake of orochi's on the
+	// goroutine of a work, in a clean-up or when a context ends, ends.
+	runtime weak.Pointer[_PyRuntimeState]
 }
+
+// guard calls f as run_guard does for the run of the interpreter.
+func (h *hostHome) guard(f func()) { run_guard_shared(f, h.runtime.Value) }
 
 // hostPass is a function that HostWork.Cancel returned.
 type hostPass struct {
@@ -227,13 +242,13 @@ func newHostBell(home *hostHome) *hostBell {
 // begin adds r, a work that starts now. When the bell is closed, the context of
 // r is done.
 func (b *hostBell) begin(r *hostRun) {
-	b.mu.Lock()
-	r.dropped = b.closed
-	if !b.closed {
-		r.prev, r.next = b.runs.prev, &b.runs
-		r.prev.next, b.runs.prev = r, r
-	}
-	b.mu.Unlock()
+	with_lock(&b.mu, func() {
+		r.dropped = b.closed
+		if !b.closed {
+			r.prev, r.next = b.runs.prev, &b.runs
+			r.prev.next, b.runs.prev = r, r
+		}
+	})
 	if r.dropped {
 		b.cancelled(r)
 		r.ctx.cancel(context.Canceled)
@@ -311,10 +326,8 @@ func (b *hostBell) putBack(ended []*hostRun, from int) {
 
 // cancelled calls the Cancel of r, unless it has been called.
 func (b *hostBell) cancelled(r *hostRun) {
-	b.mu.Lock()
-	cancel := r.cancel
-	r.cancel = nil
-	b.mu.Unlock()
+	var cancel func() func()
+	with_lock(&b.mu, func() { cancel, r.cancel = r.cancel, nil })
 	if cancel == nil {
 		return
 	}
@@ -325,16 +338,17 @@ func (b *hostBell) cancelled(r *hostRun) {
 
 // pass calls passed when the loop has gone through the callbacks that are ready.
 func (b *hostBell) pass(passed func()) {
-	b.mu.Lock()
 	waits := false
-	if !b.closed {
+	with_lock(&b.mu, func() {
+		if b.closed {
+			return
+		}
 		late := b.rung
 		if b.tell(); b.rung {
 			b.passes = append(b.passes, hostPass{passed, late})
 			waits = true
 		}
-	}
-	b.mu.Unlock()
+	})
 	if !waits {
 		passed()
 	}
@@ -343,8 +357,15 @@ func (b *hostBell) pass(passed func()) {
 // passed calls the functions of passes, for drain, which comes after the
 // callbacks that were ready when the loop was told. The bell has been heard.
 func (b *hostBell) passed() {
+	for _, passed := range b.duePasses() {
+		passed()
+	}
+}
+
+// duePasses takes the functions that passed calls off passes.
+func (b *hostBell) duePasses() (due []func()) {
 	b.mu.Lock()
-	var due []func()
+	defer b.mu.Unlock()
 	left := b.passes[:0]
 	for _, p := range b.passes {
 		if p.late {
@@ -363,10 +384,7 @@ func (b *hostBell) passed() {
 			b.passes = nil
 		}
 	}
-	b.mu.Unlock()
-	for _, passed := range due {
-		passed()
-	}
+	return due
 }
 
 // hostSpareMax is the length of the lists whose memory a port keeps when they are
@@ -376,13 +394,14 @@ const hostSpareMax = 1024
 // drop is called when nobody waits for r any more. It cancels the context of r.
 func (b *hostBell) drop(r *hostRun) {
 	b.cancelled(r)
-	b.mu.Lock()
-	r.dropped = true
-	if r.returned {
-		b.unlink(r)
-	}
-	p := b.takePanic(r)
-	b.mu.Unlock()
+	var p *HostPanic
+	with_lock(&b.mu, func() {
+		r.dropped = true
+		if r.returned {
+			b.unlink(r)
+		}
+		p = b.takePanic(r)
+	})
 	r.ctx.cancel(context.Canceled)
 	if p != nil {
 		go panic(p)
@@ -404,29 +423,30 @@ func (b *hostBell) takePanic(r *hostRun) *HostPanic {
 // close ends the port: it cancels the contexts of the works whose calls have no
 // result, and closes the pipe.
 func (b *hostBell) close() {
-	b.mu.Lock()
-	if b.closed {
-		b.mu.Unlock()
-		return
-	}
-	b.closed = true
 	var ctxs []*hostContext
 	var cancels []func() func()
-	for r := b.runs.next; r != &b.runs; {
-		next := r.next
-		ctxs = append(ctxs, r.ctx)
-		if r.cancel != nil {
-			cancels = append(cancels, r.cancel)
-			r.cancel = nil
+	var panics []*hostRun
+	var passes []hostPass
+	with_lock(&b.mu, func() {
+		if b.closed {
+			return
 		}
-		r.prev, r.next = nil, nil
-		r = next
-	}
-	b.runs.prev, b.runs.next = nil, nil
-	panics, passes := b.panics, b.passes
-	b.ended, b.spare, b.panics, b.passes, b.ring = nil, nil, nil, nil, nil
-	b.pipe.close(b)
-	b.mu.Unlock()
+		b.closed = true
+		for r := b.runs.next; r != &b.runs; {
+			next := r.next
+			ctxs = append(ctxs, r.ctx)
+			if r.cancel != nil {
+				cancels = append(cancels, r.cancel)
+				r.cancel = nil
+			}
+			r.prev, r.next = nil, nil
+			r = next
+		}
+		b.runs.prev, b.runs.next = nil, nil
+		panics, passes = b.panics, b.passes
+		b.ended, b.spare, b.panics, b.passes, b.ring = nil, nil, nil, nil, nil
+		b.pipe.close(b)
+	})
 	for _, cancel := range cancels {
 		if passed := cancel(); passed != nil {
 			passes = append(passes, hostPass{passed: passed})
@@ -489,7 +509,7 @@ func hostasync_state(ts *ThreadState) *hostAsync {
 	if ha := ts.interp.hostAsync; ha != nil {
 		return ha
 	}
-	ha := &hostAsync{home: new(hostHome), ports: make(map[weak.Pointer[Object]]*hostPortEntry)}
+	ha := &hostAsync{home: &hostHome{runtime: weak.Make(ts.interp.runtime)}, ports: make(map[weak.Pointer[Object]]*hostPortEntry)}
 	ha.home.ctx, ha.home.end = context.WithCancel(context.Background())
 	for _, n := range [...]struct {
 		name string
@@ -636,7 +656,7 @@ func (ha *hostAsync) portOf(ts *ThreadState, loop Value) *hostPort {
 	}
 	port := &hostPort{Object: Object{ObType: &hostPort_Type}, loop: loop, bell: newHostBell(ha.home)}
 	port.bell.ring = port.bell.pipe.ring
-	runtime.AddCleanup(port, (*hostBell).close, port.bell)
+	runtime.AddCleanup(port, func(b *hostBell) { b.home.guard(b.close) }, port.bell)
 	ha.add(port, false)
 	if !port.listen(ts, ha) {
 		return nil
@@ -890,7 +910,7 @@ func (call *hostCall) begin(ts *ThreadState) bool {
 	if !ok {
 		return false
 	}
-	run := &hostRun{ctx: newHostContext(PyThreadState_Context(ts), ha.home.ctx), bell: port.bell, cancel: work.Cancel}
+	run := &hostRun{ctx: newHostContext(PyThreadState_Context(ts), ha.home), bell: port.bell, cancel: work.Cancel}
 	if work.Cancel != nil {
 		if _, f := asyncio_future(ts, fut); f != nil {
 			bell := port.bell
@@ -946,14 +966,15 @@ func asyncio_future(ts *ThreadState, fut Value) (*asyncio_state, *FutureObj) {
 // with an exception set.
 func (call *hostCall) result(ts *ThreadState) Value {
 	run := call.run
-	run.bell.mu.Lock()
-	returned, exited := run.returned, run.exited
+	var returned, exited bool
 	var panicked *HostPanic
-	if returned {
-		panicked = run.bell.takePanic(run)
-		run.bell.unlink(run)
-	}
-	run.bell.mu.Unlock()
+	with_lock(&run.bell.mu, func() {
+		returned, exited = run.returned, run.exited
+		if returned {
+			panicked = run.bell.takePanic(run)
+			run.bell.unlink(run)
+		}
+	})
 	if !returned {
 		PyErr_Format(ts, PyExc_RuntimeError, "the future of host function %s is done, but not the work", call.def.Name)
 		return NULL

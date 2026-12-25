@@ -27,7 +27,8 @@ type hostContext struct{ s *hostContextState }
 // hostContextState is what a hostContext and its parents share. It does not
 // refer to the hostContext, but in after.
 type hostContextState struct {
-	parent, home context.Context
+	parent context.Context
+	home   *hostHome
 
 	mu   sync.Mutex
 	done chan struct{} // nil until the first Done
@@ -47,7 +48,7 @@ type hostAfter struct {
 	ctx *hostContext
 }
 
-func newHostContext(parent, home context.Context) *hostContext {
+func newHostContext(parent context.Context, home *hostHome) *hostContext {
 	return &hostContext{&hostContextState{parent: parent, home: home}}
 }
 
@@ -62,15 +63,14 @@ func (c *hostContext) String() string { return "orochi.AsyncWork" }
 // Err returns nil until the context is done.
 func (c *hostContext) Err() error {
 	s := c.s
-	s.mu.Lock()
-	err := s.err
-	s.mu.Unlock()
+	var err error
+	with_lock(&s.mu, func() { err = s.err })
 	if err != nil {
 		return err
 	}
 	// Nobody may have asked for Done.
 	if err = s.parent.Err(); err == nil {
-		err = s.home.Err()
+		err = s.home.ctx.Err()
 	}
 	if err != nil {
 		err = s.cancel(err)
@@ -90,12 +90,12 @@ func (c *hostContext) Done() <-chan struct{} {
 			close(s.done)
 			return s.done
 		}
-		for i, parent := range [...]context.Context{s.parent, s.home} {
+		for i, parent := range [...]context.Context{s.parent, s.home.ctx} {
 			if parent.Done() != nil {
-				s.leave[i] = context.AfterFunc(parent, func() { s.cancel(parent.Err()) })
+				s.leave[i] = context.AfterFunc(parent, func() { s.home.guard(func() { s.cancel(parent.Err()) }) })
 			}
 		}
-		runtime.AddCleanup(c, (*hostContextState).forgotten, s)
+		runtime.AddCleanup(c, func(s *hostContextState) { s.home.guard(s.forgotten) }, s)
 	}
 	return s.done
 }
@@ -138,29 +138,30 @@ func (s *hostContextState) forgotten() {
 	channel := *(**byte)(unsafe.Pointer(&s.done)) // a channel is a pointer
 	s.waits = weak.Make(channel)
 	s.done = nil
-	runtime.AddCleanup(channel, func(s *hostContextState) { s.cancel(context.Canceled) }, s)
+	runtime.AddCleanup(channel, func(s *hostContextState) { s.home.guard(func() { s.cancel(context.Canceled) }) }, s)
 }
 
 // cancel ends the context with err, unless it has ended already, and returns the
 // error with which it ended.
 func (s *hostContextState) cancel(err error) error {
-	s.mu.Lock()
-	if s.err != nil {
-		err = s.err
-		s.mu.Unlock()
-		return err
-	}
-	s.err = err
-	done := s.done
-	if channel := s.waits.Value(); channel != nil {
-		done = *(*chan struct{})(unsafe.Pointer(&channel))
-	}
-	if done != nil {
-		close(done)
-	}
-	leave, after := s.leave, s.after
-	s.leave, s.after = [2]func() bool{}, nil
-	s.mu.Unlock()
+	var leave [2]func() bool
+	var after map[*hostAfter]struct{}
+	with_lock(&s.mu, func() {
+		if s.err != nil {
+			err = s.err
+			return
+		}
+		s.err = err
+		done := s.done
+		if channel := s.waits.Value(); channel != nil {
+			done = *(*chan struct{})(unsafe.Pointer(&channel))
+		}
+		if done != nil {
+			close(done)
+		}
+		leave, after = s.leave, s.after
+		s.leave, s.after = [2]func() bool{}, nil
+	})
 	for _, f := range leave {
 		if f != nil {
 			f()

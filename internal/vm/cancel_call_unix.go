@@ -90,14 +90,20 @@ func cancel_call[T any](ts *ThreadState, e eintr, call func() T) (r T, end int) 
 	var state atomic.Int32
 	done := make(chan T, 1)
 	go func() {
-		if !state.CompareAndSwap(0, begun) {
-			return
-		}
-		r := call()
-		done <- r
-		if !state.CompareAndSwap(begun, returned) {
-			count(-1)
-		}
+		// After a panic of call the run has ended, and so does the thread, which gets
+		// no result.
+		defer close(done)
+		run_guard(ts.interp.runtime, func() {
+			if !state.CompareAndSwap(0, begun) {
+				return
+			}
+			defer func() {
+				if !state.CompareAndSwap(begun, returned) {
+					count(-1)
+				}
+			}()
+			done <- call()
+		})
 	}()
 	for {
 		event := e.cancel_event()

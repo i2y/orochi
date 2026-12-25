@@ -380,8 +380,10 @@ func cancel_end_calls(list *ThreadState) (over func()) {
 	}
 	timer := time.AfterFunc(cancelCallsWait, func() {
 		for _, c := range cancels {
-			c.callsEnd.Store(true)
-			c.kick()
+			c.guard(func() {
+				c.callsEnd.Store(true)
+				c.kick()
+			})
 		}
 	})
 	return func() { timer.Stop() }
@@ -404,9 +406,13 @@ func (c *ThreadCancel) watch() {
 		return
 	}
 	c.mu.Lock()
-	c.stop = context.AfterFunc(c.ctx, c.fire)
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	c.stop = context.AfterFunc(c.ctx, func() { c.guard(c.fire) })
 }
+
+// guard calls f, which a timer or the end of the context has started: a mistake
+// in it ends the run (run_guard).
+func (c *ThreadCancel) guard(f func()) { run_guard(c.home.interp.runtime, f) }
 
 // PyThreadState_StartEpilogue ends the cancellation of the function of the
 // Run of ts, which has returned, and makes that of the epilogue (see the
@@ -511,7 +517,7 @@ func (c *ThreadCancel) expire(err error) {
 		return
 	}
 	c.expiring.Store(true)
-	c.timer = time.AfterFunc(c.allowance, func() { c.start(err) })
+	c.timer = time.AfterFunc(c.allowance, func() { c.guard(func() { c.start(err) }) })
 }
 
 // start starts the cancellation, whose error is err, unless it has started
@@ -530,7 +536,7 @@ func (c *ThreadCancel) start(err error) {
 		c.stage.Store(cancelHard)
 	} else {
 		c.stage.Store(cancelSoft)
-		c.timer = time.AfterFunc(c.grace, c.harden)
+		c.timer = time.AfterFunc(c.grace, func() { c.guard(c.harden) })
 	}
 	_Py_set_eval_breaker_bit(c.ts, _PY_CANCEL_BIT)
 	c.ts.visitsLook.Store(true)
@@ -555,16 +561,7 @@ func (c *ThreadCancel) harden() {
 // Release ends the cancellation of the Run, on its thread, when the Run
 // ends, or its function (PyThreadState_StartEpilogue).
 func (c *ThreadCancel) Release() {
-	c.mu.Lock()
-	c.released = true
-	stop, timer, ts := c.stop, c.timer, c.ts
-	c.mu.Unlock()
-	if stop != nil {
-		stop()
-	}
-	if timer != nil {
-		timer.Stop()
-	}
+	ts, _ := c.release()
 	c.unblockNone()
 	_Py_unset_eval_breaker_bit(ts, _PY_CANCEL_BIT)
 	ts.visitsLook.Store(false)
@@ -573,6 +570,25 @@ func (c *ThreadCancel) Release() {
 		ts.cancelShared.Store(nil)
 	}
 	c.hub.close()
+}
+
+// release ends what starts the cancellation, and returns the thread state that has
+// it, and whether this is the first call.
+func (c *ThreadCancel) release() (ts *ThreadState, first bool) {
+	var stop func() bool
+	var timer *time.Timer
+	with_lock(&c.mu, func() {
+		first = !c.released
+		c.released = true
+		stop, timer, ts = c.stop, c.timer, c.ts
+	})
+	if stop != nil {
+		stop()
+	}
+	if timer != nil {
+		timer.Stop()
+	}
+	return ts, first
 }
 
 // end wakes the waits of the thread for good, as a memory fault has ended
@@ -609,19 +625,8 @@ func cancel_abandon(ts *ThreadState) {
 }
 
 func (c *ThreadCancel) abandon() {
-	c.mu.Lock()
-	if c.released {
-		c.mu.Unlock()
+	if _, first := c.release(); !first {
 		return
-	}
-	c.released = true
-	stop, timer := c.stop, c.timer
-	c.mu.Unlock()
-	if stop != nil {
-		stop()
-	}
-	if timer != nil {
-		timer.Stop()
 	}
 	c.unblockNone()
 	c.hub.close()
@@ -940,19 +945,19 @@ func cancel_handover(from, to *ThreadState) {
 	if c == nil || to.cancel != nil {
 		return
 	}
-	c.mu.Lock()
-	from.cancel = nil
-	to.cancel = c
-	to.cancelShared.Store(c)
-	from.cancelShared.Store(nil)
-	c.ts = to
-	if !c.released && c.stage.Load() != cancelNone {
-		_Py_unset_eval_breaker_bit(from, _PY_CANCEL_BIT)
-		_Py_set_eval_breaker_bit(to, _PY_CANCEL_BIT)
-		from.visitsLook.Store(false)
-		to.visitsLook.Store(true)
-	}
-	c.mu.Unlock()
+	with_lock(&c.mu, func() {
+		from.cancel = nil
+		to.cancel = c
+		to.cancelShared.Store(c)
+		from.cancelShared.Store(nil)
+		c.ts = to
+		if !c.released && c.stage.Load() != cancelNone {
+			_Py_unset_eval_breaker_bit(from, _PY_CANCEL_BIT)
+			_Py_set_eval_breaker_bit(to, _PY_CANCEL_BIT)
+			from.visitsLook.Store(false)
+			to.visitsLook.Store(true)
+		}
+	})
 	// The steps that the thread takes in the interpreter of to are the
 	// Run's (steps.go).
 	steps_handover(from, to, c.budget)
@@ -1123,16 +1128,18 @@ func cancel_giveBlocked(ts *ThreadState, blocked *cancelBlocked) {
 	if c == nil {
 		return
 	}
-	c.blockMu.Lock()
-	for b := blocked; b != nil; b = b.outer {
-		b.c = c
-	}
-	if c.blocksNone {
-		c.blockMu.Unlock()
+	none := false
+	with_lock(&c.blockMu, func() {
+		for b := blocked; b != nil; b = b.outer {
+			b.c = c
+		}
+		if none = c.blocksNone; !none {
+			c.blocked = blocked
+		}
+	})
+	if none {
 		return
 	}
-	c.blocked = blocked
-	c.blockMu.Unlock()
 	if _, _, pre := cancel_wait(ts); pre || blocked.kicked {
 		c.kick()
 	}
@@ -1143,11 +1150,11 @@ func cancel_giveBlocked(ts *ThreadState, blocked *cancelBlocked) {
 // cancellation are in ts.sqliteCalls.
 func cancel_unwind(ts *ThreadState) {
 	if c := ts.cancel; c != nil {
-		c.blockMu.Lock()
-		for b := c.blocked; b != nil; b = b.outer {
-			b.kicked = true
-		}
-		c.blockMu.Unlock()
+		with_lock(&c.blockMu, func() {
+			for b := c.blocked; b != nil; b = b.outer {
+				b.kicked = true
+			}
+		})
 		c.kick()
 	}
 	if n := len(ts.sqliteCalls); n != 0 {
@@ -1165,7 +1172,7 @@ func (c *ThreadCancel) kick() {
 	defer c.blockMu.Unlock()
 	if b := c.blocked; b != nil {
 		b.kicked = true
-		go c.unblock(b)
+		go c.guard(func() { c.unblock(b) })
 	}
 }
 
@@ -1175,7 +1182,7 @@ func (c *ThreadCancel) unblock(b *cancelBlocked) {
 	defer c.blockMu.Unlock()
 	if c.blocked == b {
 		b.by.unblock()
-		time.AfterFunc(cancelUnblockInterval, func() { c.unblock(b) })
+		time.AfterFunc(cancelUnblockInterval, func() { c.guard(func() { c.unblock(b) }) })
 	}
 }
 
@@ -1186,8 +1193,8 @@ func (c *ThreadCancel) unblock(b *cancelBlocked) {
 // that of a connection of another interpreter then.
 func (c *ThreadCancel) unblockNone() {
 	c.blockMu.Lock()
+	defer c.blockMu.Unlock()
 	c.blocked, c.blocksNone = nil, true
-	c.blockMu.Unlock()
 }
 
 // cancel_moved reports whether the cancellation c, which was at stage

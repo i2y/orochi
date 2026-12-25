@@ -69,6 +69,7 @@ package vm
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path"
 	"reflect"
 	"runtime"
@@ -101,6 +102,8 @@ type runEnd struct {
 	// finalized is set when the finalization of the main interpreter is over
 	// (run_finalized).
 	finalized atomic.Bool
+	// over is set when the host is told of no other fault of the run (PyRuntime_Over).
+	over atomic.Bool
 
 	// releaseMu is held while the databases are closed.
 	releaseMu sync.Mutex
@@ -166,7 +169,12 @@ var (
 // uses the run.
 func PyInterpreterState_EndOnFault(interp *Interpreter) {
 	interp.runtime.end.ch = make(chan struct{})
+	runsEnd.Store(true)
 }
+
+// runsEnd says that the process has had a run whose faults end the run and not the
+// process. The orochi command never has one.
+var runsEnd atomic.Bool
 
 // PyInterpreterState_HasEnded reports whether a fault has ended the run of
 // interp.
@@ -203,18 +211,25 @@ func run_fault_of(ts *ThreadState, r any) (f *RunFault, origin panicOrigin) {
 	if ts.interp.runtime.end.ch == nil {
 		return nil, 0
 	}
-	if run_is_fault(ts, r) {
+	return fault_of(r, ts.thread.panicOnFault, ts.thread.origin)
+}
+
+// fault_of is run_fault_of for any goroutine. panicOnFault is the setting of
+// debug.SetPanicOnFault that it had before orochi's, and origin that of the panic
+// when it is known already, or 0.
+func fault_of(r any, panicOnFault bool, origin panicOrigin) (*RunFault, panicOrigin) {
+	if is_mapped_fault(r) {
 		return &RunFault{Value: r, Stack: debug.Stack(), Mapped: true}, 0
 	}
-	run_fatal(ts, r)
-	if origin = ts.thread.origin; origin != 0 {
+	end_on_wild_fault(r, panicOnFault)
+	if origin != 0 {
 		return nil, origin
 	}
 	origin, frame := panic_origin(r)
 	if origin != panicOfOrochi {
 		return nil, origin
 	}
-	f = &RunFault{Value: r, Where: fmt.Sprintf("%s (%s:%d)", path.Base(frame.Function), path.Base(frame.File), frame.Line)}
+	f := &RunFault{Value: r, Where: fmt.Sprintf("%s (%s:%d)", path.Base(frame.Function), path.Base(frame.File), frame.Line)}
 	if p, ok := r.(*GreenletPanic); ok {
 		f.Value, f.Stack = p.Value, p.Stack
 	} else {
@@ -228,8 +243,12 @@ func run_fault_of(ts *ThreadState, r any) (f *RunFault, origin panicOrigin) {
 // (runtime_end_maps.go), which neither the nil pointer nor the wild one of a
 // mistake in Go code is.
 func run_is_fault(ts *ThreadState, r any) bool {
+	return ts.interp.runtime.end.ch != nil && is_mapped_fault(r)
+}
+
+func is_mapped_fault(r any) bool {
 	err, ok := r.(runtime.Error)
-	if !ok || ts.interp.runtime.end.ch == nil {
+	if !ok {
 		return false
 	}
 	var fault interface{ Addr() uintptr }
@@ -241,8 +260,12 @@ func run_is_fault(ts *ThreadState, r any) bool {
 // The deferred function that recovered r calls it, for the report to show
 // the stack of the fault. It returns for any other r.
 func run_fatal(ts *ThreadState, r any) {
+	end_on_wild_fault(r, ts.interp.runtime.end.ch == nil || ts.thread.panicOnFault)
+}
+
+func end_on_wild_fault(r any, panicOnFault bool) {
 	err, ok := r.(runtime.Error)
-	if !ok || ts.interp.runtime.end.ch == nil || ts.thread.panicOnFault {
+	if !ok || panicOnFault {
 		return
 	}
 	var fault interface{ Addr() uintptr }
@@ -257,12 +280,141 @@ func run_fatal(ts *ThreadState, r any) {
 var runFatalByte byte
 
 // run_end_by ends the run rt by the fault f. Only the first one counts: what comes
-// after the end of a run can come from the state that the end left.
+// after the end of a run can come from the state that the end left. A fault of a run
+// of which the host has asked for the last time is reported (report_fault).
 func run_end_by(rt *_PyRuntimeState, f *RunFault) {
-	if !rt.end.ended.Load() {
-		rt.end.fault.CompareAndSwap(nil, f)
+	if rt.end.over.Load() {
+		if rt.end.fault.Load() == nil {
+			report_fault(f)
+		}
+		return
 	}
+	rt.end.fault.CompareAndSwap(nil, f)
 	run_end(rt)
+}
+
+// PyRuntime_Over is called when the host asks for the last time whether a fault has
+// ended the run of interp, and returns it, or nil. Later ones are reported.
+func PyRuntime_Over(interp *Interpreter) *RunFault {
+	interp.runtime.end.over.Store(true)
+	return interp.runtime.end.fault.Load()
+}
+
+// run_guard calls f, which works for the run rt on a goroutine that no thread of the
+// run has: one of orochi's own, that of a timer, or the one on which Go calls
+// finalizers and clean-up functions. A mistake of orochi's in f ends the run, as in a
+// thread, and a panic of the host's Go code goes on. In the orochi command
+// run_guard only calls f. What a thread waits for from f is to be told after
+// run_guard has returned: the run has ended by then, and the thread ends when it wants
+// the GIL.
+func run_guard(rt *_PyRuntimeState, f func()) {
+	if rt.end.ch == nil {
+		f()
+		return
+	}
+	run_guard_shared(f, func() *_PyRuntimeState { return rt })
+}
+
+// run_guard_shared is run_guard for what works for several runs, or does not keep
+// the one that it works for: whose is called after a mistake and returns the run that
+// it ends. When that is gone, whose returns nil, and the mistake is reported.
+func run_guard_shared(f func(), whose func() *_PyRuntimeState) {
+	if !runsEnd.Load() {
+		f()
+		return
+	}
+	set := debug.SetPanicOnFault(true)
+	defer debug.SetPanicOnFault(set)
+	defer func() {
+		if r := recover(); r != nil {
+			run_guard_panicked(whose(), r, set)
+		}
+	}()
+	f()
+}
+
+// run_guard_panicked does what run_guard does for the panic r, which the calling
+// deferred function has recovered.
+func run_guard_panicked(rt *_PyRuntimeState, r any, panicOnFault bool) {
+	if _, exit := r.(runExit); exit {
+		return
+	}
+	f, _ := fault_of(r, panicOnFault, 0)
+	switch {
+	case f == nil:
+		panic(r)
+	case rt == nil:
+		report_fault(f)
+	default:
+		run_end_by(rt, f)
+	}
+}
+
+// run_fault_lost is run_guard_panicked for work that belongs to no run.
+func run_fault_lost(r any) {
+	if !runsEnd.Load() {
+		panic(r)
+	}
+	run_guard_panicked(nil, r, false)
+}
+
+// panicked_in_orochi reports whether the calling deferred function runs for a panic
+// that is a mistake of orochi's, in a process where that ends a run. It does not
+// recover it.
+func panicked_in_orochi() bool {
+	if !runsEnd.Load() {
+		return false
+	}
+	origin, _ := panic_origin(nil)
+	return origin == panicOfOrochi
+}
+
+// report_fault writes the fault f, which belongs to no run that the host still asks
+// about, to os.Stderr: a mistake that nobody hears of would stay. Only the first one
+// of the process is written, as the same one can come after each of Go's
+// collections. The use of a mapped file that is gone is no mistake.
+func report_fault(f *RunFault) {
+	if f.Mapped || !faultReported.CompareAndSwap(false, true) {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "orochi: an internal error in the clean-up after an interpreter that has ended; the program goes on\n"+
+		"panic: %v\n\n%s\n", f.Value, f.Stack)
+}
+
+var faultReported atomic.Bool
+
+// endParts does the parts of the end of the run rt one after the other: a mistake in
+// one of them, as in an object that a fault left in the middle of a change, does not
+// keep the others from being done.
+type endParts struct {
+	rt *_PyRuntimeState
+	// other is the first panic that is not of orochi's code. finish raises it again.
+	other any
+}
+
+func (p *endParts) do(f func()) {
+	if p.rt.end.ch == nil {
+		f()
+		return
+	}
+	defer func() {
+		r := recover()
+		if _, exit := r.(runExit); r == nil || exit {
+			return
+		}
+		if f, _ := fault_of(r, false, 0); f != nil {
+			run_end_by(p.rt, f)
+		} else if p.other == nil {
+			p.other = r
+		}
+	}()
+	f()
+}
+
+func (p *endParts) finish() {
+	if p.other != nil {
+		panic(p.other)
+	}
 }
 
 // run_end marks the run rt as ended and stops its threads.
@@ -272,24 +424,26 @@ func run_end(rt *_PyRuntimeState) {
 		return
 	}
 	close(e.ch)
+	p := endParts{rt: rt}
 	// A thread state that is made from now on ends when it wants its GIL.
 	run_threads(rt, func(t *ThreadState) {
 		_Py_set_eval_breaker_bit(t, _PY_EVAL_PLEASE_STOP_BIT)
 		if c := t.cancelShared.Load(); c != nil {
-			c.end()
+			p.do(c.end)
 		}
 		if c := t.ending.Load(); c != nil {
-			c.end()
+			p.do(c.end)
 		}
 	})
 	with_head_lock(rt, func() {
 		for interp := rt.interpreters.head; interp != nil; interp = interp.next {
-			interp.endingPipe.finish() // what the threads of ending wait on
+			p.do(interp.endingPipe.finish) // what the threads of ending wait on
 		}
 	})
 	if sqliteEndInterrupt != nil {
-		sqliteEndInterrupt(rt)
+		p.do(func() { sqliteEndInterrupt(rt) })
 	}
+	p.finish()
 }
 
 // copyBuffer is copy, for a function with a deferred call that the compiler
@@ -479,20 +633,43 @@ func run_thread(ts *ThreadState, f func()) {
 // run_thread_gone ends the thread of ts, which its goroutine no longer runs,
 // in a run that has ended: it drops the GIL that the thread holds.
 func run_thread_gone(ts *ThreadState) {
-	PyThreadState_EndGreenlets(ts)
+	p := endParts{rt: ts.interp.runtime}
+	p.do(func() { PyThreadState_EndGreenlets(ts) })
 	thread := ts.thread
 	if t := thread.attached; t != nil {
-		thread.attached = nil
-		tstate_deactivate(t)
-		tstate_set_detached(t, _Py_THREAD_DETACHED)
-		_PyEval_ReleaseLock(t.interp, t, 1)
+		p.do(func() {
+			tstate_deactivate(t)
+			tstate_set_detached(t, _Py_THREAD_DETACHED)
+		})
 	}
-	run_abandon_cancel(ts)
+	p.do(func() { run_release_gils(ts) })
+	p.do(func() { run_abandon_cancel(ts) })
 	thread.gone.Store(true)
 	// The databases of the run, whose locks other interpreters may wait for,
 	// unless another thread is in SQLite.
 	if sqliteEndRelease != nil {
-		sqliteEndRelease(ts.interp.runtime, ts)
+		p.do(func() { sqliteEndRelease(ts.interp.runtime, ts) })
+	}
+	p.finish()
+}
+
+// run_release_gils releases the GIL that the thread of ts holds: after a panic between
+// the two steps of _PyThreadState_Attach or of _PyThreadState_Detach too, when no
+// thread state counts as attached.
+func run_release_gils(ts *ThreadState) {
+	rt := ts.interp.runtime
+	var gils []*_gil_runtime_state
+	with_head_lock(rt, func() {
+		for interp := rt.interpreters.head; interp != nil; interp = interp.next {
+			if gil := interp.ceval.gil; gil != nil {
+				gils = append(gils, gil)
+			}
+		}
+	})
+	for _, gil := range gils {
+		if t := gil.lastHolder.Load(); t != nil && t.thread == ts.thread && gil.locked.Load() > 0 {
+			drop_gil_impl(t, gil)
+		}
 	}
 }
 
@@ -653,26 +830,29 @@ type leftOpen struct {
 
 func (l *leftOpen) threadStarts() {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.threads++
-	l.mu.Unlock()
 }
 
 // threadEnded is called at the very end of the thread of ts, however it ends.
 func (l *leftOpen) threadEnded(ts *ThreadState) {
-	l.mu.Lock()
-	l.threads--
-	l.close()
-	l.mu.Unlock()
+	rt := ts.interp.runtime
+	p := endParts{rt: rt}
+	with_lock(&l.mu, func() {
+		l.threads--
+		l.close(&p)
+	})
 	if c := ts.ending.Load(); c != nil {
-		c.abandon() // what the thread was in when Go code of the host ended the goroutine
+		p.do(c.abandon) // what the thread was in when Go code of the host ended the goroutine
 	}
 	if sqliteThreadLeaves != nil && ts.state.Load() == _Py_THREAD_SHUTTING_DOWN {
-		sqliteThreadLeaves(ts)
+		p.do(func() { sqliteThreadLeaves(ts) })
 	}
 	ts.thread.gone.Store(true)
-	if rt := ts.interp.runtime; rt.end.finalized.Load() && sqliteEndRelease != nil {
-		sqliteEndRelease(rt, ts)
+	if rt.end.finalized.Load() && sqliteEndRelease != nil {
+		p.do(func() { sqliteEndRelease(rt, ts) })
 	}
+	p.finish()
 }
 
 // run_finalized is called when the finalization of the main interpreter of ts is
@@ -688,9 +868,8 @@ func run_finalized(ts *ThreadState) {
 		return // the process ends
 	}
 	rt.end.finalized.Store(true)
-	rt.end.mu.Lock()
-	open := len(rt.end.databases) != 0
-	rt.end.mu.Unlock()
+	open := false
+	with_lock(&rt.end.mu, func() { open = len(rt.end.databases) != 0 })
 	for wait := time.Duration(0); !sqliteEndRelease(rt, ts) && open && wait < finalizedWait; wait += time.Millisecond {
 		time.Sleep(time.Millisecond)
 	}
@@ -705,6 +884,8 @@ func (l *leftOpen) take(interp *Interpreter) {
 	if interp.sandbox != nil {
 		return
 	}
+	p := endParts{rt: interp.runtime}
+	defer p.finish()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	registry := interp.fin.registry
@@ -714,30 +895,36 @@ func (l *leftOpen) take(interp *Interpreter) {
 		}
 	}
 	l.interp = interp
-	l.close()
+	l.close(&p)
 }
 
-// close closes the descriptors when no thread is left. The caller holds l.mu.
-func (l *leftOpen) close() {
+// close closes the descriptors when no thread is left, each as a part of p. The caller
+// holds l.mu.
+func (l *leftOpen) close(p *endParts) {
 	if l.threads != 0 || len(l.objects) == 0 {
 		return
 	}
 	ts := &ThreadState{interp: l.interp}
-	for _, o := range l.objects {
-		run_close_descriptor(ts, Value{O: o})
-	}
+	objects := l.objects
 	l.objects = nil
+	for _, o := range objects {
+		p.do(func() { run_close_descriptor(ts, Value{O: o}) })
+	}
 }
 
 // PyRuntime_Abandon ends the run of ts, the main thread state of its main
 // interpreter, which the calling goroutine no longer runs, as a memory fault
 // does, and gives back what it has of the process: for a start that failed
 // and a finalization that did not come to its end. No Python code runs any
-// more. The host has called PyInterpreterState_EndOnFault.
+// more. The host has called PyInterpreterState_EndOnFault, and asks for no other
+// fault.
 func PyRuntime_Abandon(ts *ThreadState) {
-	run_end(ts.interp.runtime)
-	run_thread_gone(ts)
-	PyRuntime_CloseEnded(ts)
+	PyRuntime_Over(ts.interp)
+	p := endParts{rt: ts.interp.runtime}
+	p.do(func() { run_end(ts.interp.runtime) })
+	p.do(func() { run_thread_gone(ts) })
+	p.do(func() { PyRuntime_CloseEnded(ts) })
+	p.finish()
 }
 
 // PyRuntime_CloseEnded gives back what the ended run of ts, the main thread
@@ -746,56 +933,71 @@ func PyRuntime_Abandon(ts *ThreadState) {
 // interrupt keeps the descriptors that it uses until it is done.
 func PyRuntime_CloseEnded(ts *ThreadState) {
 	rt := ts.interp.runtime
-	rt.end.mu.Lock()
-	closed := rt.end.closed
-	rt.end.closed = true
-	rt.end.mu.Unlock()
+	closed := false
+	with_lock(&rt.end.mu, func() { closed, rt.end.closed = rt.end.closed, true })
 	if closed {
 		return
 	}
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
-	PyThreadState_EndGreenlets(ts)
+	p := &endParts{rt: rt}
+	p.do(func() { PyThreadState_EndGreenlets(ts) })
 	interps := interps_of_ended_run(rt)
 	for _, interp := range interps {
-		interp_ends(interpreterWeakPointer(interp))
-		t := ts
-		if interp != ts.interp {
-			if t = _PyThreadState_New(interp, _PyThreadState_WHENCE_FINI); t == nil {
-				continue
-			}
-			_PyThreadState_BindTo(t, ts)
+		p.do(func() { interp_ends(interpreterWeakPointer(interp)) })
+		if interp.ceval.gil == nil || interp.deleting {
+			// Its thread has ended before it had a GIL, or when it had none any
+			// more: it has no objects.
+			continue
 		}
-		// t takes the GIL that the other threads of the run no longer take:
-		// what follows reads objects that the last of them may still use.
-		t.closesEnded = true
-		_PyThreadState_Attach(t)
-		hostasync_fini(interp)
-		idle_end(t)
-		run_release_objects(t)
-		dbm_fini(t)
-		if interp == ts.interp {
-			_PySignal_Fini(t)
-			_PyFaulthandler_Fini(interp)
-		}
-		_PyThreadState_Detach(t)
-		t.closesEnded = false
+		p.do(func() { run_close_interp(p, ts, interp) })
 	}
 	if sqliteEndRelease != nil {
 		// The threads that are in SQLite end soon: the end of the run has
 		// interrupted them.
-		for wait := time.Duration(0); !sqliteEndRelease(rt, ts) && wait < time.Second; wait += time.Millisecond {
-			time.Sleep(time.Millisecond)
-		}
+		p.do(func() {
+			for wait := time.Duration(0); !sqliteEndRelease(rt, ts) && wait < time.Second; wait += time.Millisecond {
+				time.Sleep(time.Millisecond)
+			}
+		})
 	}
 	// The last use of a sandbox closes the descriptors of the code: that of
 	// the main interpreter is the host's (Interpreter.Close).
 	for _, interp := range interps {
 		if interp.sandboxRetained {
 			interp.sandboxRetained = false
-			interp.sandbox.Release()
+			p.do(interp.sandbox.Release)
 		}
 	}
-	call_ll_exitfuncs(rt)
+	p.do(func() { call_ll_exitfuncs(rt) })
+	for len(rt.atexitCallbacks) != 0 { // those after one that failed
+		p.do(func() { call_ll_exitfuncs(rt) })
+	}
+	p.finish()
+}
+
+// run_close_interp is the part of PyRuntime_CloseEnded for interp, which has a GIL.
+func run_close_interp(p *endParts, ts *ThreadState, interp *Interpreter) {
+	t := ts
+	if interp != ts.interp {
+		if t = _PyThreadState_New(interp, _PyThreadState_WHENCE_FINI); t == nil {
+			return
+		}
+		_PyThreadState_BindTo(t, ts)
+	}
+	// t takes the GIL that the other threads of the run no longer take:
+	// what follows reads objects that the last of them may still use.
+	t.closesEnded = true
+	defer func() { t.closesEnded = false }()
+	_PyThreadState_Attach(t)
+	defer _PyThreadState_Detach(t)
+	p.do(func() { hostasync_fini(interp) })
+	p.do(func() { idle_end(t) })
+	p.do(func() { run_release_objects(p, t) })
+	p.do(func() { dbm_fini(t) })
+	if interp == ts.interp {
+		p.do(func() { _PySignal_Fini(t) })
+		p.do(func() { _PyFaulthandler_Fini(interp) })
+	}
 }
 
 // run_release_objects closes the descriptors of the files and the sockets
@@ -804,23 +1006,19 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 // Go never frees a cycle that contains one. And it empties the modules, as a
 // normal end does (finalize_modules), since a cleanup of Go can refer to an
 // object (that of a TLS connection to its context), and that by its class or
-// a function to the globals of a module, and so to everything.
-func run_release_objects(ts *ThreadState) {
-	// An object that the fault left in the middle of a change stops one part
-	// and not the others.
-	part := func(f func()) {
-		defer func() { _ = recover() }()
-		f()
-	}
+// a function to the globals of a module, and so to everything. What it does for an
+// object is a part of p.
+func run_release_objects(p *endParts, ts *ThreadState) {
 	fs := &ts.interp.fin
-	fs.mu.Lock()
-	queue := append(fs.batch, fs.queue...)
-	fs.batch, fs.queue, fs.holes = nil, nil, 0
-	fs.nqueued.Store(0)
-	fs.mu.Unlock()
+	var queue []finQueued
+	with_lock(&fs.mu, func() {
+		queue = append(fs.batch, fs.queue...)
+		fs.batch, fs.queue, fs.holes = nil, nil, 0
+		fs.nqueued.Store(0)
+	})
 	for _, q := range queue {
 		if q.o != nil {
-			part(func() { run_close_descriptor(ts, Value{O: q.o}) })
+			p.do(func() { run_close_descriptor(ts, Value{O: q.o}) })
 		}
 	}
 	for i := range fs.registry {
@@ -833,11 +1031,11 @@ func run_release_objects(ts *ThreadState) {
 			runtime.SetFinalizer(o, nil)
 			e.goFinalizer = false
 		}
-		part(func() { run_close_descriptor(ts, Value{O: o}) })
+		p.do(func() { run_close_descriptor(ts, Value{O: o}) })
 	}
 	fs.registry = nil
 	// The coroutines of tasks that wait (settleCoroutines).
-	part(func() {
+	p.do(func() {
 		fs.forTaskLists(ts, func(head *asyncioTaskNode) {
 			for node := head.next; node != nil && node != head; node = node.next {
 				o := node.object()
@@ -856,7 +1054,7 @@ func run_release_objects(ts *ThreadState) {
 		return
 	}
 	var dicts []Value
-	part(func() {
+	p.do(func() {
 		var pos int
 		var name, m Value
 		for PyDict_Next(modules.value(), &pos, &name, &m) {
@@ -866,6 +1064,6 @@ func run_release_objects(ts *ThreadState) {
 		}
 	})
 	for _, d := range append(dicts, modules.value()) {
-		part(func() { PyDict_Clear(d) })
+		p.do(func() { PyDict_Clear(d) })
 	}
 }

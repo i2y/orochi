@@ -33,6 +33,9 @@
 //     (InterpreterNotFoundError).
 //   - deleting is set when that thread takes it out of the list of the runtime
 //     next, whatever happens.
+//   - changedBy is the thread that makes it, and then the one that takes it out of
+//     the list: the end of a run waits for that one, unless it has ended itself, by
+//     a fault on the way (interps_of_ended_run).
 //
 // The finalization of the main interpreter ends the interpreters that are
 // left, whether a daemon thread has a session in them or not, and waits for
@@ -126,13 +129,16 @@ func interp_end_making(runtime *_PyRuntimeState) {
 	runtime.interpreters.making--
 }
 
-// interp_begin_delete says that the calling thread takes interp, which it has
-// ended, out of the list of the runtime next (PyInterpreterState_Delete). It
-// returns false when the run has ended (runtime_end.go): interp stays in the list,
-// and PyRuntime_CloseEnded gives back what it has.
-func interp_begin_delete(interp *Interpreter) bool {
+// interp_begin_delete says that the thread of tstate takes the interpreter of
+// tstate, which it has ended, out of the list of the runtime next
+// (PyInterpreterState_Delete). It returns false when the run has ended
+// (runtime_end.go): the interpreter stays in the list, and PyRuntime_CloseEnded
+// gives back what it has.
+func interp_begin_delete(tstate *ThreadState) bool {
+	interp := tstate.interp
 	HEAD_LOCK(interp.runtime)
 	defer HEAD_UNLOCK(interp.runtime)
+	interp.changedBy = tstate.thread
 	interp.deleting = !interp.runtime.end.ended.Load()
 	return interp.deleting
 }
@@ -140,8 +146,9 @@ func interp_begin_delete(interp *Interpreter) bool {
 // interps_of_ended_run returns the interpreters of runtime, whose run has ended.
 // It waits for the threads that are about to give one its GIL (new_interpreter) or
 // to take one out of the list, which run no Python code on the way. No other thread
-// begins either, now that the run has ended, so that all of the interpreters have
-// a GIL that the caller can take, and only the caller ends them.
+// begins either, now that the run has ended, so that only the caller ends the
+// interpreters, and all of them have a GIL that it can take, but those whose thread
+// has ended on the way: they have no GIL, or are deleting.
 func interps_of_ended_run(runtime *_PyRuntimeState) []*Interpreter {
 	for pause := 20 * time.Microsecond; ; pause = min(2*pause, time.Millisecond) {
 		var interps []*Interpreter
@@ -149,7 +156,9 @@ func interps_of_ended_run(runtime *_PyRuntimeState) []*Interpreter {
 		with_head_lock(runtime, func() {
 			for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
 				interps = append(interps, interp)
-				changes = changes || interp.ceval.gil == nil || interp.deleting
+				if interp.ceval.gil == nil || interp.deleting {
+					changes = changes || interp.changedBy != nil && !interp.changedBy.gone.Load()
+				}
 			}
 		})
 		if !changes {

@@ -14,7 +14,7 @@ import (
 // signals, are all interrupted at once.
 func TestCancelWaitToken(t *testing.T) {
 	ts := newTestThreadState(t)
-	c := &ThreadCancel{ts: ts}
+	c := &ThreadCancel{ts: ts, home: ts}
 	ts.cancel = c
 	defer func() { ts.cancel = nil }()
 	waits := func(n int) []bool {

@@ -247,15 +247,16 @@ type Interpreter struct {
 	idRefcount    atomic.Int64
 	requiresIdref int
 
-	// starting, sessions, leaving, ending, endDeferred and deleting order the
-	// threads that use the interpreter and the one that ends it (orochi's;
-	// interplife.go).
+	// starting, sessions, leaving, ending, endDeferred, deleting and changedBy
+	// order the threads that use the interpreter and the one that ends it
+	// (orochi's; interplife.go).
 	starting    atomic.Bool
 	sessions    int
 	leaving     int
 	ending      bool
 	endDeferred bool
 	deleting    bool
+	changedBy   *runThread
 
 	// _whence says what made the interpreter (_PyInterpreterState_WHENCE_*).
 	_whence int
@@ -899,8 +900,9 @@ func init_interpreter(interp *Interpreter, runtime *_PyRuntimeState, id int64,
 // adds to the runtime's list, and stores it in *pinterp. tstate is the
 // thread state of the caller, nil when pycore_create_interpreter makes the
 // main interpreter. orochi: the runtime is an argument (CPython's is
-// _PyRuntime).
-func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, pinterp **Interpreter) PyStatus {
+// _PyRuntime), and so is maker, a thread state of the calling thread, nil for the
+// main interpreter (interps_of_ended_run).
+func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, maker *ThreadState, pinterp **Interpreter) PyStatus {
 	*pinterp = nil
 
 	// tstate is NULL when pycore_create_interpreter() calls
@@ -946,6 +948,7 @@ func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, pint
 
 		interp = alloc_interpreter()
 		interp.starting.Store(true) // orochi: interplife.go
+		interp.changedBy = maker.thread
 	}
 	interpreters.head = interp
 
