@@ -51,7 +51,7 @@
 //
 // A panic of a work whose call waits goes on in the next step of the coroutine,
 // out of the goroutine that runs the event loop, as the panic of a function that
-// Python code calls does (HostPanic, run_host_panicked). When nobody waits, it is
+// Python code calls does (HostPanic, panic_origin). When nobody waits, it is
 // not recovered, and goes on in the goroutine of the work. A panic that was recovered for a
 // call that then went away without it goes on in a goroutine of its own
 // (hostBell.panics): no panic is lost.

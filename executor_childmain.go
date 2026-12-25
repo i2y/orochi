@@ -383,6 +383,9 @@ func (c *childServer) execute(m *childMsg) {
 			// The session is this process: the host reports its loss.
 			hint, _, _ := strings.Cut(res.Hint, ".")
 			fmt.Fprintf(os.Stderr, "orochi: %s.\n", hint)
+			if err, ok := res.Crash.(*InternalError); ok {
+				fmt.Fprintf(os.Stderr, "%v\n\n%s", err.Value, err.Stack)
+			}
 			os.Exit(2)
 		}
 		c.endRequest(cancel)

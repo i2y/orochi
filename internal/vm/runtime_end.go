@@ -1,5 +1,6 @@
-// The end of a run by a memory fault: orochi's own, with no counterpart in
-// CPython, where such a fault is a signal that ends the process.
+// The end of a run by a fault: orochi's own, with no counterpart in CPython,
+// where such a fault is a signal that ends the process. There are two kinds: the
+// use of mapped memory that is gone, and a mistake in orochi's own code.
 //
 // A page of a memory mapping can go away under the program that mapped it:
 // another program, or the program itself, cuts the file short, the disk
@@ -20,17 +21,28 @@
 // tree of the main interpreter and its subinterpreters, which can share
 // objects' memory and locks, and nothing else of the process.
 //
+// A mistake in orochi's own code is a panic of Go: a nil pointer, an index out
+// of range, a type assertion that fails, Py_FatalError. It leaves the run as a
+// fault of memory does, and ends the run in the same way, where the host gets
+// the panic and its stack in the error of the Run (RunFault). In the orochi
+// command, which is the whole process, it ends the process with Go's report.
+// A panic of the host's own Go code goes on in both, as the host may wait for
+// it (panic_origin). What says that memory of Go or of the process is broken is
+// not kept in a run: a fault at a wild address (run_fatal), a panic inside the C
+// code of SQLite, whose list of pages all connections of the process share, and
+// what Go itself does not recover, such as a stack overflow or two goroutines
+// that write to one map.
+//
 //   - The panic unwinds the goroutine to its boundary: that of a Run of the
 //     host (PyThreadState_EnterRun, PyThreadState_LeaveRun) or the function
 //     of a thread (thread_run). The deferred calls on the way release
 //     what they release for any panic: a function that holds a lock of the
-//     process, one that other runs take too, while it touches the memory of
-//     a buffer must release it in a deferred call.
-//   - The boundary recovers this panic only, one whose address is in mapped
-//     memory (runtime_end_maps.go), and marks the run as ended (run_end).
-//     From then on no thread of the run takes a GIL again: take_gil ends the
-//     thread, as the finalization of an interpreter ends its daemon threads
-//     (_PyThreadState_MustExit). The threads that run get there at their
+//     process, one that other runs take too, while it calls anything that can
+//     panic must release it in a deferred call.
+//   - The boundary recovers the panic (run_fault_of), and marks the run as ended
+//     (run_end). From then on no thread of the run takes a GIL again: take_gil
+//     ends the thread, as the finalization of an interpreter ends its daemon
+//     threads (_PyThreadState_MustExit). The threads that run get there at their
 //     next check of the eval breaker, the threads that wait for a lock at
 //     once (the run's end wakes them, as their lock can be one that nobody
 //     releases any more), those of a Run or a thread with a context at once
@@ -56,6 +68,8 @@ package vm
 
 import (
 	"errors"
+	"fmt"
+	"path"
 	"reflect"
 	"runtime"
 	"runtime/debug"
@@ -72,6 +86,8 @@ type runEnd struct {
 	// process, as in the orochi command.
 	ch    chan struct{}
 	ended atomic.Bool
+	// fault is what ended the run, nil when no fault did (PyRuntime_Abandon).
+	fault atomic.Pointer[RunFault]
 
 	mu sync.Mutex
 	// closed is set by PyRuntime_CloseEnded.
@@ -88,6 +104,19 @@ type runEnd struct {
 
 	// releaseMu is held while the databases are closed.
 	releaseMu sync.Mutex
+}
+
+// RunFault is a fault that ended a run.
+type RunFault struct {
+	// Value is what the code panicked with.
+	Value any
+	// Stack is the stack of its goroutine, as debug.Stack formats it.
+	Stack []byte
+	// Mapped says that the code used memory of a mapped file that is no longer
+	// there. Otherwise it is a mistake of orochi's.
+	Mapped bool
+	// Where is the function of orochi's that panicked, and its place in a file.
+	Where string
 }
 
 // runThread is what the thread states of one thread share (they take it
@@ -109,9 +138,9 @@ type runThread struct {
 	// the host's (PyThreadState_HostAcquire): the end of the run must not
 	// take its place, neither with a runExit nor with runtime.Goexit.
 	unwinding bool
-	// hostPanic is set when the thread ends with a panic of the host's Go
-	// code (run_host_panicked), before the panic is raised again.
-	hostPanic bool
+	// origin is that of the panic with which the thread ends, set when the panic
+	// is raised again, as the stack then tells it no longer.
+	origin panicOrigin
 	// gone is set while no goroutine runs the thread: the Run is over, or
 	// the thread has ended.
 	gone atomic.Bool
@@ -132,17 +161,22 @@ var (
 	sqliteThreadLeaves func(ts *ThreadState)
 )
 
-// PyInterpreterState_EndOnFault makes a memory fault of the code of the run
-// of interp end the run, not the process. The host calls it once, before a
-// second thread uses the run.
+// PyInterpreterState_EndOnFault makes a fault of the code of the run of interp
+// end the run, not the process. The host calls it once, before a second thread
+// uses the run.
 func PyInterpreterState_EndOnFault(interp *Interpreter) {
 	interp.runtime.end.ch = make(chan struct{})
 }
 
-// PyInterpreterState_HasEnded reports whether a memory fault has ended the
-// run of interp.
+// PyInterpreterState_HasEnded reports whether a fault has ended the run of
+// interp.
 func PyInterpreterState_HasEnded(interp *Interpreter) bool {
 	return interp.runtime.end.ended.Load()
+}
+
+// PyInterpreterState_Fault returns the fault that ended the run of interp, or nil.
+func PyInterpreterState_Fault(interp *Interpreter) *RunFault {
+	return interp.runtime.end.fault.Load()
 }
 
 // run_has_ended is PyInterpreterState_HasEnded for a thread state (nil:
@@ -160,8 +194,37 @@ func run_end_event(ts *ThreadState) <-chan struct{} {
 	return ts.interp.runtime.end.ch
 }
 
-// run_is_fault reports whether r, a recovered value, is a fault that ends
-// the run of ts: the runtime.Error of an access to mapped memory
+// run_fault_of returns the fault that r, a value that the calling deferred
+// function, or a caller of it, has recovered, is for the run of ts, or nil for a
+// panic that goes on, with its origin: any in the orochi command, whose origin it
+// leaves out, and otherwise one that is not of orochi's own code. A fault that
+// leaves the memory of the process in doubt ends the process here.
+func run_fault_of(ts *ThreadState, r any) (f *RunFault, origin panicOrigin) {
+	if ts.interp.runtime.end.ch == nil {
+		return nil, 0
+	}
+	if run_is_fault(ts, r) {
+		return &RunFault{Value: r, Stack: debug.Stack(), Mapped: true}, 0
+	}
+	run_fatal(ts, r)
+	if origin = ts.thread.origin; origin != 0 {
+		return nil, origin
+	}
+	origin, frame := panic_origin(r)
+	if origin != panicOfOrochi {
+		return nil, origin
+	}
+	f = &RunFault{Value: r, Where: fmt.Sprintf("%s (%s:%d)", path.Base(frame.Function), path.Base(frame.File), frame.Line)}
+	if p, ok := r.(*GreenletPanic); ok {
+		f.Value, f.Stack = p.Value, p.Stack
+	} else {
+		f.Stack = debug.Stack()
+	}
+	return f, origin
+}
+
+// run_is_fault reports whether r, a recovered value, is a fault of memory that
+// ends the run of ts: the runtime.Error of an access to mapped memory
 // (runtime_end_maps.go), which neither the nil pointer nor the wild one of a
 // mistake in Go code is.
 func run_is_fault(ts *ThreadState, r any) bool {
@@ -192,6 +255,15 @@ func run_fatal(ts *ThreadState, r any) {
 
 // runFatalByte keeps the compiler from dropping run_fatal's access.
 var runFatalByte byte
+
+// run_end_by ends the run rt by the fault f. Only the first one counts: what comes
+// after the end of a run can come from the state that the end left.
+func run_end_by(rt *_PyRuntimeState, f *RunFault) {
+	if !rt.end.ended.Load() {
+		rt.end.fault.CompareAndSwap(nil, f)
+	}
+	run_end(rt)
+}
 
 // run_end marks the run rt as ended and stops its threads.
 func run_end(rt *_PyRuntimeState) {
@@ -243,17 +315,17 @@ func PyThreadState_EnterRun(ts *ThreadState) (panicOnFault bool) {
 // the value r that it recovered: it reports whether the run of ts has
 // ended, by the fault that r is or before. The Run is then over: ts
 // holds no GIL, and the host must not use it again. other is r when it is
-// another panic, which the caller lets go on: one of the host's, or, if the run
-// has not ended, a mistake of orochi's. In a run that has ended such a mistake
-// can come from the state that the end left, so it is part of the end.
+// another panic, which the caller lets go on: one of the host's, or, in the
+// orochi command, any.
 func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 	rt := ts.interp.runtime
+	var origin panicOrigin
 	if r != nil {
 		if _, exit := r.(runExit); !exit {
-			if run_is_fault(ts, r) {
-				run_end(rt)
+			var f *RunFault
+			if f, origin = run_fault_of(ts, r); f != nil {
+				run_end_by(rt, f)
 			} else {
-				run_fatal(ts, r)
 				other = r
 			}
 		}
@@ -261,48 +333,121 @@ func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 	if !rt.end.ended.Load() {
 		return false, other
 	}
-	if other != nil && !ts.thread.hostPanic && !run_host_panicked(other) {
-		other = nil
+	if origin != panicOfHost {
+		other = nil // it can come from the state that the end left
 	}
 	run_thread_gone(ts)
 	return true, other
 }
 
-// run_host_panicked reports whether the panic that the caller, or its caller,
-// has recovered began in Go code of the host: the innermost function of
-// orochi on its stack is then one of the package that the host uses, which
-// called that code, and not one of an internal package. r is what it has
-// recovered: a panic that comes from a greenlet knows it itself.
-func run_host_panicked(r any) bool {
+// panicOrigin is whose code a panic began in.
+type panicOrigin int8
+
+const (
+	// panicOfOrochi is a mistake in orochi's own code.
+	panicOfOrochi panicOrigin = iota + 1
+	// panicOfHost is a panic of the host's Go code, or for a wrong use of the
+	// package that the host has of orochi.
+	panicOfHost
+	// panicOfSQLite is one in the C code of SQLite, which can leave memory that
+	// all connections of the process share in the middle of a change.
+	panicOfSQLite
+)
+
+// orochiModule is the path of orochi's module, that of the package that the host
+// uses.
+var orochiModule = strings.TrimSuffix(reflect.TypeFor[runExit]().PkgPath(), "/internal/vm")
+
+// panic_origin returns whose code the panic began in that the calling deferred
+// function, or a caller of it, has recovered as r, and the frame that tells it:
+// the innermost one that is not of Go's own library, where a call with wrong
+// arguments can panic.
+func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 	switch p := r.(type) {
 	case *GreenletPanic:
-		return p.host
+		return p.origin, p.frame
 	case *HostPanic: // of the work of a coroutine function (hostasync.go)
-		return true
+		return panicOfHost, frame
 	}
-	module := strings.TrimSuffix(reflect.TypeFor[runExit]().PkgPath(), "/internal/vm")
 	var pcs [64]uintptr
 	panicked := false
 	for skip := 1; ; skip += len(pcs) {
 		n := runtime.Callers(skip, pcs[:])
 		if n == 0 {
-			return true
+			return panicOfHost, runtime.Frame{}
 		}
 		for frames, more := runtime.CallersFrames(pcs[:n]), true; more; {
-			var frame runtime.Frame
 			frame, more = frames.Next()
 			if !panicked {
 				panicked = frame.Function == "runtime.gopanic"
-			} else if name, ok := strings.CutPrefix(frame.Function, module); ok {
-				if strings.HasPrefix(name, "/internal/") {
-					return false
-				} else if strings.HasPrefix(name, ".") {
-					return true
+				continue
+			}
+			pkg, function := function_package(frame.Function)
+			if name, ok := strings.CutPrefix(pkg, orochiModule); ok && (name == "" || name[0] == '/') {
+				if name == "" {
+					// The package of the host panics with a text when the host uses it
+					// wrongly, and its guardRun raises the panics of the host again.
+					if _, mistake := r.(runtime.Error); !mistake || strings.Contains(function, "guardRun.") {
+						return panicOfHost, frame
+					}
 				}
+				return panicOfOrochi, frame
+			}
+			if strings.HasPrefix(pkg, "modernc.org/") {
+				return panicOfSQLite, frame
+			}
+			if !strings.HasPrefix(pkg, "golang.org/x/") && !in_standard_library(pkg, plainModules()) {
+				return panicOfHost, frame
 			}
 		}
 	}
 }
+
+// function_package divides the name of a function in a runtime.Frame into the
+// path of its package and the rest.
+func function_package(name string) (pkg, function string) {
+	if strings.HasPrefix(name, "type:") {
+		return "runtime", name // the compiler's own, to compare or hash values
+	}
+	last := strings.LastIndexByte(name, '/') + 1
+	i := strings.IndexByte(name[last:], '.')
+	if i < 0 {
+		return name, ""
+	}
+	return name[:last+i], name[last+i+1:]
+}
+
+// in_standard_library reports whether pkg is the path of a package of Go's own
+// library: the first element of the path has no dot, as those of most modules
+// have, and none of the program's modules without a dot (plainModules) has it.
+func in_standard_library(pkg string, modules []string) bool {
+	pkg = strings.TrimSuffix(pkg, "_test")
+	first, _, _ := strings.Cut(pkg, "/")
+	if first == "main" || first == "command-line-arguments" || strings.Contains(first, ".") || strings.Contains(first, "%2e") {
+		return false
+	}
+	for _, m := range modules {
+		if pkg == m || strings.HasPrefix(pkg, m+"/") {
+			return false
+		}
+	}
+	return true
+}
+
+// plainModules returns the paths of the program's modules whose first element has
+// no dot.
+var plainModules = sync.OnceValue(func() (paths []string) {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil
+	}
+	for _, m := range append(info.Deps, &info.Main) {
+		if first, _, _ := strings.Cut(m.Path, "/"); first != "" && !strings.Contains(first, ".") {
+			paths = append(paths, m.Path)
+		}
+	}
+	return paths
+})
 
 // PyThreadState_LeaveRun ends the use of ts by a Run, and gives the
 // goroutine its setting back.
@@ -313,8 +458,8 @@ func PyThreadState_LeaveRun(ts *ThreadState, panicOnFault bool) {
 
 // run_thread calls f on a goroutine of orochi's own, one that neither the host
 // nor Python code started, with ts, a thread state that f attaches and
-// deletes. A memory fault of f ends the run, as one of a thread does, and the
-// end of the run ends f.
+// deletes. A fault of f ends the run, as one of a thread does, and the end of the
+// run ends f.
 func run_thread(ts *ThreadState, f func()) {
 	if ts.interp.runtime.end.ch != nil {
 		defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))

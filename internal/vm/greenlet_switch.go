@@ -92,8 +92,9 @@ type GreenletPanic struct {
 	Value any
 	// Stack is the stack of its goroutine, as debug.Stack formats it.
 	Stack []byte
-	// host says that the code was the host's (run_host_panicked).
-	host bool
+	// origin and frame are what panic_origin says of the panic.
+	origin panicOrigin
+	frame  runtime.Frame
 }
 
 func (p *GreenletPanic) Error() string {
@@ -121,5 +122,7 @@ func greenlet_panicked(ts *ThreadState, r any) any {
 		return r
 	}
 	run_fatal(ts, r)
-	return &GreenletPanic{Value: r, Stack: debug.Stack(), host: run_host_panicked(r)}
+	p := &GreenletPanic{Value: r, Stack: debug.Stack()}
+	p.origin, p.frame = panic_origin(r)
+	return p
 }

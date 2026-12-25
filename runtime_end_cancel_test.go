@@ -123,7 +123,9 @@ func TestMappedFileCutWhileCancelled(t *testing.T) {
 					time.AfterFunc(20*time.Millisecond, in.end)
 				}
 				returnsSoon(t, "the Run", func() { endedOr(t, it.Exec(in.ctx, c.code), c.fault) })
-				closeSoon(t, it)
+				if err := closeErr(t, it); err != nil && !errors.Is(err, ErrInterpreterEnded) {
+					t.Errorf("Close: %v", err)
+				}
 			})
 		})
 	}

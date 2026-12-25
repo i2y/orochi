@@ -1666,6 +1666,16 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   making or ending is not waited for: the run then ends as after a memory fault. What remains in
   proportion to the program is work in Go: the objects to look at, the files to flush, the
   frames of a deep recursion to unwind.
+- A mistake in orochi's own code, a panic of Go, ends the interpreter in which it happens, not
+  the host's program (`internal/vm/runtime_end.go`). The panic unwinds the goroutine to its
+  boundary: a `Run` (also the start and the end of an interpreter), a thread of Python code, a
+  goroutine that orochi starts. The boundary asks whose code panicked: that of the innermost
+  function on the stack that is not of Go's own library (`panic_origin`). A panic of the host's code
+  goes on, as the host may wait for it. One of orochi's is kept as the fault of the run, whose
+  threads then end as after a memory fault, and `Run` returns it as an `InternalError`. So a function
+  that holds a lock of the process, or changes something that all interpreters share, releases
+  it in a deferred call and leaves it whole, or calls nothing that can panic. The `orochi` command
+  is the whole process and ends with Go's report.
 - A thread that ends with the interpreter while it is in a call of a socket or a file leaves
   that open, as the call still uses the descriptor. The last such thread closes them
   (`leftOpen`).

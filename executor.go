@@ -268,8 +268,9 @@ const (
 	// the process, or by a violation of the protocol. The Result has
 	// SessionLost, and Stderr has the end of what the child wrote to its
 	// standard error and how it ended. In process, the interpreter of the
-	// session ended (ErrInterpreterEnded): the code used memory of a mapped
-	// file that is no longer there.
+	// session ended (ErrInterpreterEnded), by a mistake in orochi's own code
+	// or as the code used memory of a mapped file that is no longer there:
+	// Result.Crash tells which.
 	StopCrash StopReason = "crash"
 )
 
@@ -310,6 +311,12 @@ type Result struct {
 	// ended between two Executes, the Execute does not run its code and
 	// returns StopCrash with SessionLost. Hint explains it.
 	SessionLost bool `json:"session_lost,omitempty"`
+	// Crash is the error with which the interpreter of the session ended in
+	// process (ErrInterpreterEnded): an *InternalError, whose Value and Stack
+	// tell what is wrong in orochi, or the error for a mapped file that is no
+	// longer there. It is for the host's log, not for the author of the code. It
+	// is nil with ChildProcess, where Stderr has the report.
+	Crash error `json:"-"`
 	// Stdout and Stderr are what the code wrote, up to Limits.MaxOutput
 	// together. They begin with what the session's threads wrote since
 	// the last Execute.
@@ -583,8 +590,8 @@ func (e *Executor) open(ctx context.Context) error {
 	return nil
 }
 
-// ended reports whether the session of InProcess is over, as a fault ended
-// its interpreter (ErrInterpreterEnded).
+// ended reports whether the session of InProcess is over, as its interpreter
+// has ended (ErrInterpreterEnded).
 func (e *Executor) ended() bool {
 	return e.interp != nil && vm.PyInterpreterState_HasEnded(e.interp.vmInterp)
 }
@@ -592,16 +599,24 @@ func (e *Executor) ended() bool {
 // loseInterp closes the ended interpreter and says so in res, the Result of
 // the Execute that found it: before its code ran, or while it did.
 func (e *Executor) loseInterp(res *Result, before bool) {
+	res.Crash = e.interp.endedError()
 	e.cancelSession()
 	e.interp.closeContext(nil, 0)
 	e.interp = nil
 	res.Stop, res.SessionLost = StopCrash, true
 	res.Value, res.ValueTruncated, res.Exception, res.ExitCode = "", false, nil, 0
-	const why = "the memory of a mapped file (mmap) that is no longer there, as the file was cut short or its disk is full"
+	res.Hint = "The interpreter ended during this run"
 	if before {
-		res.Hint = "The interpreter had ended before this code was run, and the code was not run: a thread of earlier code used " + why + "."
+		res.Hint = "The interpreter had ended before this code was run, and the code was not run"
+	}
+	if _, internal := res.Crash.(*InternalError); internal {
+		res.Hint += ": an internal error of the interpreter, which the same code can cause again."
 	} else {
-		res.Hint = "The interpreter ended during this run: the code used " + why + "."
+		who := "the code"
+		if before {
+			who = "a thread of earlier code"
+		}
+		res.Hint += ": " + who + " used the memory of a mapped file (mmap) that is no longer there, as the file was cut short or its disk is full."
 	}
 	res.Hint += " The names that earlier code defined are gone; the next run is in a new session."
 }

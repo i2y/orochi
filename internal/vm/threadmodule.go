@@ -336,9 +336,9 @@ func thread_run(boot_raw any) {
 		goto exit
 	}
 
-	// orochi: a memory fault of the thread, or of another, ends the run, not
-	// the process (runtime_end.go). The threads that wait for the end of
-	// this one can end too.
+	// orochi: a fault of the thread, or of another, ends the run, not the
+	// process (runtime_end.go). The threads that wait for the end of this one
+	// can end too.
 	if interp.runtime.end.ch != nil {
 		debug.SetPanicOnFault(true)
 		defer func() {
@@ -371,14 +371,20 @@ func thread_run(boot_raw any) {
 	tstate.interp.threads.count.Add(1)
 
 	// orochi: a crash of the thread: report it as CPython's fatal error or
-	// faulthandler would (see _Py_CrashHook).
+	// faulthandler would (see _Py_CrashHook), unless it ends the run only.
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
-				if !run_is_fault(tstate, r) {
-					tstate.thread.hostPanic = run_host_panicked(r)
-					_Py_CrashHook(tstate.interp.config.runtime, tstate, r)
+				if _, exit := r.(runExit); exit {
+					panic(r)
 				}
+				f, origin := run_fault_of(tstate, r)
+				if f != nil {
+					run_end_by(interp.runtime, f)
+					panic(runExit{})
+				}
+				tstate.thread.origin = origin
+				_Py_CrashHook(tstate.interp.config.runtime, tstate, r)
 				panic(r)
 			}
 		}()

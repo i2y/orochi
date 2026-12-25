@@ -3,6 +3,8 @@
 package vm
 
 import (
+	"encoding/binary"
+	"fmt"
 	"os"
 	"runtime"
 	"runtime/debug"
@@ -287,23 +289,106 @@ func TestRunEndDescriptor(t *testing.T) {
 	}
 }
 
-// TestRunEndPanics checks the panics of orochi itself: they go on, but in a
-// run that has ended they are part of the end.
+// recoveredBy panics with v in a use of ts by a Run and returns what
+// PyThreadState_RunEnded says of it.
+func recoveredBy(ts *ThreadState, v any) (ended bool, other any) {
+	old := PyThreadState_EnterRun(ts)
+	defer PyThreadState_LeaveRun(ts, old)
+	defer func() { ended, other = PyThreadState_RunEnded(ts, recover()) }()
+	panic(v)
+}
+
+// TestRunEndPanics checks the panics of orochi itself: the first ends the run, and
+// is kept, and later ones are part of the end. In the orochi command they go on.
 func TestRunEndPanics(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
-	recovered := func() (ended bool, other any) {
-		old := PyThreadState_EnterRun(ts)
-		defer PyThreadState_LeaveRun(ts, old)
-		defer func() { ended, other = PyThreadState_RunEnded(ts, recover()) }()
-		panic("mistake")
+	if ended, other := recoveredBy(ts, "mistake"); ended || other != "mistake" {
+		t.Errorf("in the command: %v, %v", ended, other)
 	}
-	if ended, other := recovered(); ended || other != "mistake" {
-		t.Errorf("before the end: %v, %v", ended, other)
+	PyInterpreterState_EndOnFault(ts.interp)
+	for _, v := range []any{"mistake", "another"} {
+		if ended, other := recoveredBy(ts, v); !ended || other != nil {
+			t.Errorf("%v: %v, %v", v, ended, other)
+		}
+		f := PyInterpreterState_Fault(ts.interp)
+		if f == nil || f.Value != "mistake" || f.Mapped || !strings.Contains(string(f.Stack), "vm.recoveredBy(") ||
+			!strings.HasPrefix(f.Where, "vm.recoveredBy (runtime_end_test.go:") {
+			t.Errorf("%v: the fault of the run is %+v", v, f)
+		}
+	}
+}
+
+// TestRunEndPanicsHost checks that the panics of others go on, and which of them do
+// so in a run that has ended.
+func TestRunEndPanicsHost(t *testing.T) {
+	ts := newTestThreadState(t)
+	PyInterpreterState_EndOnFault(ts.interp)
+	host := &GreenletPanic{Value: "mine", origin: panicOfHost}
+	sqlite := &GreenletPanic{Value: "in C", origin: panicOfSQLite}
+	for _, v := range []any{host, sqlite, &HostPanic{Value: "mine"}} {
+		if ended, other := recoveredBy(ts, v); ended || other != v {
+			t.Errorf("%v: %v, %v", v, ended, other)
+		}
 	}
 	run_end(ts.interp.runtime)
-	if ended, other := recovered(); !ended || other != nil {
-		t.Errorf("after the end: %v, %v", ended, other)
+	if ended, other := recoveredBy(ts, host); !ended || other != any(host) {
+		t.Errorf("the host after the end: %v, %v", ended, other)
+	}
+	if ended, other := recoveredBy(ts, sqlite); !ended || other != nil {
+		t.Errorf("SQLite after the end: %v, %v", ended, other)
+	}
+	if f := PyInterpreterState_Fault(ts.interp); f != nil {
+		t.Errorf("the fault of a run that ended without one: %+v", f)
+	}
+}
+
+// TestPanicOrigin checks whose code a function is of: Go's own library is nobody's.
+func TestPanicOrigin(t *testing.T) {
+	for function, want := range map[string]struct {
+		pkg, function string
+		library       bool
+	}{
+		"runtime.panicIndex":                                    {"runtime", "panicIndex", true},
+		"internal/runtime/maps.(*Map).PutSlot":                  {"internal/runtime/maps", "(*Map).PutSlot", true},
+		"encoding/binary.bigEndian.Uint32":                      {"encoding/binary", "bigEndian.Uint32", true},
+		"slices.SortFunc[...]":                                  {"slices", "SortFunc[...]", true},
+		"vendor/golang.org/x/net/http/httpguts.F":               {"vendor/golang.org/x/net/http/httpguts", "F", true},
+		"type:.eq.struct { github.com/i2y/orochi.a string }":    {"runtime", "type:.eq.struct { github.com/i2y/orochi.a string }", true},
+		"main.main.func1":                                       {"main", "main.func1", false},
+		"command-line-arguments.TestX":                          {"command-line-arguments", "TestX", false},
+		"shop/internal/cart.(*Cart).Add":                        {"shop/internal/cart", "(*Cart).Add", false},
+		"shop_test.TestCart":                                    {"shop_test", "TestCart", false},
+		"shopping.F":                                            {"shopping", "F", true},
+		"example.com/app/internal/vm.(*T).F":                    {"example.com/app/internal/vm", "(*T).F", false},
+		"example%2ecom.F":                                       {"example%2ecom", "F", false},
+		"gopkg.in/yaml%2ev3.Unmarshal":                          {"gopkg.in/yaml%2ev3", "Unmarshal", false},
+		"github.com/i2y/orochi/internal/vm.(*pyMutex).lock":     {"github.com/i2y/orochi/internal/vm", "(*pyMutex).lock", false},
+		"github.com/i2y/orochi_test.TestInternalErrorHostPanic": {"github.com/i2y/orochi_test", "TestInternalErrorHostPanic", false},
+	} {
+		pkg, name := function_package(function)
+		if pkg != want.pkg || name != want.function {
+			t.Errorf("%s: package %q, function %q", function, pkg, name)
+		}
+		if in := in_standard_library(pkg, []string{"shop"}); in != want.library {
+			t.Errorf("%s: in Go's library: %v", function, in)
+		}
+	}
+	// What orochi's own code calls with wrong arguments is its mistake.
+	for want, f := range map[string]func(){
+		"index out of range": func() { binary.BigEndian.Uint32(nil) },
+		"negative":           func() { _ = strings.Repeat("x", -1+len(os.Args)-len(os.Args)) },
+		"unhashable":         func() { _ = map[any]int{[]int{}: 1} },
+	} {
+		func() {
+			defer func() {
+				r := recover()
+				origin, frame := panic_origin(r)
+				if origin != panicOfOrochi || !strings.Contains(frame.Function, "TestPanicOrigin") || !strings.Contains(fmt.Sprint(r), want) {
+					t.Errorf("%v: origin %d, %s", r, origin, frame.Function)
+				}
+			}()
+			f()
+		}()
 	}
 }
 

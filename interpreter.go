@@ -131,8 +131,11 @@ type Interpreter struct {
 	closing      *finalization // the one that is under way, or nil
 	closed       bool
 	closedAtomic atomic.Bool
-	runs         int
-	active       map[uint64]*Thread // innermost Run's Thread per goroutine
+	// told says that an error of the fault that ended the interpreter was
+	// returned: Close tells of it otherwise.
+	told   atomic.Bool
+	runs   int
+	active map[uint64]*Thread // innermost Run's Thread per goroutine
 
 	modules []*Module
 
@@ -283,7 +286,7 @@ func (i *Interpreter) initialize(ctx context.Context, config *vm.PyConfig) error
 			i.abandon()
 		}
 	}()
-	err := guardRun(ts, func() error {
+	err := i.guardRun(ts, func() error {
 		vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
 		vm.PyThreadState_QuietInterrupt(ts)
 		var err error
@@ -413,7 +416,9 @@ const closeRounds = 100
 // a thread runs on; CloseContext has a time limit. The daemon threads end
 // without running any more code, also those that wait. Close is idempotent,
 // and waits for a Close that is under way in another goroutine. It returns an
-// error if a Run is still active in another goroutine.
+// error if a Run is still active in another goroutine. When a fault ended the
+// interpreter, in Close or in a thread after the last Run, and no Run has returned
+// its error (ErrInterpreterEnded), Close returns it.
 func (i *Interpreter) Close() error {
 	return i.CloseContext(context.Background())
 }
@@ -453,10 +458,8 @@ func (i *Interpreter) CloseContext(ctx context.Context) error {
 		return err
 	case interrupted != nil:
 		return fmt.Errorf("orochi: interpreter close interrupted: %w", interrupted)
-	case failed:
-		return fmt.Errorf("orochi: interpreter finalization failed")
 	}
-	return nil
+	return failed
 }
 
 // closeContext is CloseContext with grace for the handlers, for a host that
@@ -468,11 +471,15 @@ func (i *Interpreter) closeContext(ctx context.Context, grace time.Duration) err
 	}
 	_, failed, err := i.finalize(ctx, grace, false)
 	// The end of ctx can have interrupted a flush, which is no failure.
-	if err == nil && failed && ctx.Err() == nil {
-		return fmt.Errorf("orochi: interpreter finalization failed")
+	if err == nil && (failed != errFlush || ctx.Err() == nil) {
+		return failed
 	}
 	return err
 }
+
+// errFlush is the error of a finalization that did not flush sys.stdout or
+// sys.stderr.
+var errFlush = errors.New("orochi: interpreter finalization failed")
 
 // A finalization is the end of an interpreter that is under way.
 type finalization struct {
@@ -494,16 +501,17 @@ func (c *closeCause) Unwrap() error { return c.err }
 
 // finalize ends the interpreter. interrupted is the error of the context that
 // interrupted the Python code of that, ctx or that of another CloseContext;
-// failed tells that sys.stdout or sys.stderr was not flushed. With an err the
-// interpreter is as it was. With quiet nothing is written of the interrupt.
-func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet bool) (interrupted error, failed bool, err error) {
+// failed is errFlush, or the error of the fault that ended the interpreter
+// meanwhile. With an err the interpreter is as it was. With quiet nothing is
+// written of the interrupt.
+func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet bool) (interrupted, failed, err error) {
 	if i == nil {
-		return nil, false, fmt.Errorf("orochi: nil Interpreter")
+		return nil, nil, fmt.Errorf("orochi: nil Interpreter")
 	}
 	i.stateMu.Lock()
 	if i.closed {
 		i.stateMu.Unlock()
-		return nil, false, nil
+		return nil, nil, nil
 	}
 	if f := i.closing; f != nil {
 		i.stateMu.Unlock()
@@ -511,7 +519,7 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 	}
 	if i.runs != 0 {
 		i.stateMu.Unlock()
-		return nil, false, fmt.Errorf("orochi: cannot close interpreter while a Run is active")
+		return nil, nil, fmt.Errorf("orochi: cannot close interpreter while a Run is active")
 	}
 	closeCtx, interrupt := context.WithCancelCause(ctx)
 	defer interrupt(nil)
@@ -532,9 +540,9 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 		close(f.done)
 	}()
 
-	var rc int
 	var cancel *vm.ThreadCancel
-	runErr := guardRun(i.mainTS, func() error {
+	told := i.told.Load()
+	runErr := i.guardRun(i.mainTS, func() error {
 		vm.PyThreadState_WatchContext(i.mainTS, closeCtx, grace)
 		if quiet {
 			vm.PyThreadState_QuietInterrupt(i.mainTS)
@@ -543,7 +551,9 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 		vm.PyThreadState_InsistOnGIL(i.mainTS)
 		vm.PyEval_RestoreThread(i.mainTS)
 		vm.PyThreadState_LimitFinalization(i.mainTS, closeRounds)
-		rc = vm.Py_FinalizeEx(i.mainTS)
+		if vm.Py_FinalizeEx(i.mainTS) != 0 {
+			failed = errFlush
+		}
 		cancel.Release()
 		return nil
 	}, nil)
@@ -557,20 +567,23 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 		// The interpreter has ended, before the finalization or in it, as
 		// the end of ctx can end it: no Python code runs any more.
 		vm.PyRuntime_CloseEnded(i.mainTS)
+		if !told && vm.PyInterpreterState_Fault(i.vmInterp) != nil {
+			failed = runErr
+		}
 	}
 	if i.sandbox != nil {
 		// The finalization ran Python code in the sandbox; its
 		// directories close once nothing uses them.
 		i.sandbox.Release()
 	}
-	return f.interrupted, rc != 0, nil
+	return f.interrupted, failed, nil
 }
 
 // awaitFinalization waits for the finalization f of another goroutine, whose
 // Python code the end of ctx interrupts. interrupted is ctx.Err() when it did.
-func (i *Interpreter) awaitFinalization(ctx context.Context, f *finalization) (interrupted error, failed bool, err error) {
+func (i *Interpreter) awaitFinalization(ctx context.Context, f *finalization) (interrupted, failed, err error) {
 	if f.gid == goroutineID() {
-		return nil, false, fmt.Errorf("orochi: the interpreter is being closed by this goroutine")
+		return nil, nil, fmt.Errorf("orochi: the interpreter is being closed by this goroutine")
 	}
 	cause := new(closeCause)
 	stop := context.AfterFunc(ctx, func() {
@@ -580,9 +593,9 @@ func (i *Interpreter) awaitFinalization(ctx context.Context, f *finalization) (i
 	<-f.done
 	stop()
 	if f.interrupted == error(cause) {
-		return cause.err, false, nil
+		return cause.err, nil, nil
 	}
-	return nil, false, nil
+	return nil, nil, nil
 }
 
 // cancelGrace is the grace of the clean-up of a cancelled Run that
@@ -635,9 +648,10 @@ func cancelGrace(d time.Duration) time.Duration {
 // tracebacks takes steps of the budget too, and 1,000,000 more when it runs
 // out.
 //
-// Run returns ErrInterpreterEnded when the code, or that of another thread
-// of the interpreter, read or wrote memory of a mapped file (mmap) that is
-// no longer there: see ErrInterpreterEnded.
+// Run returns an error that wraps ErrInterpreterEnded when the interpreter
+// ended in the middle of the code, or of that of another of its threads: an
+// *InternalError for a mistake in orochi's own code, or the error for memory of
+// a mapped file (mmap) that is no longer there. See ErrInterpreterEnded.
 func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	if i == nil {
 		return fmt.Errorf("orochi: nil Interpreter")
@@ -664,7 +678,7 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	}
 	thread.ts = ts
 	defer thread.active.Store(false)
-	return guardRun(ts, func() error {
+	return i.guardRun(ts, func() error {
 		// The Run watches ctx before it takes the GIL, for which the
 		// program's threads can make it wait as long as
 		// sys.setswitchinterval says.
@@ -702,32 +716,84 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	})
 }
 
-// ErrInterpreterEnded is the error of a Run whose interpreter has ended: its
-// Python code, or that of another of its threads, read or wrote memory of a
-// mapped file (mmap) that is no longer there, because this program or
-// another one cut the file short, or its disk is full or failed. The code
-// that did it stopped in the middle, so nothing of the interpreter can run
-// any more, and its other Runs and threads stop too, each as soon as it
-// would run Python code again; a Run whose code waits for a socket or a pipe
-// stops at once when its ctx can be done, and otherwise when the wait ends.
-// Every later Run returns the error too. Close then closes what the
-// interpreter has open, without running atexit functions or finalizers or
+// ErrInterpreterEnded is wrapped (errors.Is) by the error of a Run whose
+// interpreter has ended by a fault, one of two kinds:
+//
+//   - A mistake in orochi's own code, a panic of Go: the error is an
+//     *InternalError.
+//   - The Python code, or that of another of its threads, read or wrote memory
+//     of a mapped file (mmap) that is no longer there, because this program or
+//     another one cut the file short, or its disk is full or failed.
+//
+// The code in which it happened stopped in the middle, so nothing of the
+// interpreter can run any more, and its other Runs and threads stop too, each
+// as soon as it would run Python code again; a Run whose code waits for a
+// socket or a pipe stops at once when its ctx can be done, and otherwise when
+// the wait ends. Every later Run returns the error too. Close then closes what
+// the interpreter has open, without running atexit functions or finalizers or
 // flushing files. The other interpreters and the rest of the program are
-// unaffected. When the Go code of a Run, or of a host function that it calls,
-// panics by itself meanwhile, its panic goes on, as it does without the end
-// of the interpreter. A panic of a deferred function that the end itself runs,
-// or of a Reader or Writer that is a standard stream of the interpreter, is
-// lost: the Run returns ErrInterpreterEnded. The deferred functions of several
-// threads can run at the same time then. The orochi command ends instead,
-// with Go's report of the fault and the status 2, where python ends with the
-// signal SIGBUS.
-var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended: its code read or wrote memory of a mapped file that is no longer there")
+// unaffected. When the host's Go code panics by itself, in a Run or in a
+// function, a Reader or a Writer that the Python code uses, its panic goes on,
+// also while the interpreter ends. The deferred functions of the host functions
+// in several threads can run at the same time then. The orochi command ends
+// instead, with Go's report of the fault and the status 2.
+var ErrInterpreterEnded = errors.New("orochi: the interpreter has ended")
+
+// errMappedFileGone is the error of a Run whose interpreter ended by the memory of
+// a mapped file.
+var errMappedFileGone = fmt.Errorf("%w: its code read or wrote memory of a mapped file that is no longer there", ErrInterpreterEnded)
+
+// InternalError is the error of a Run whose interpreter ended by a mistake in
+// orochi's own code, such as an index out of range: a panic that comes neither
+// from the Python code nor from the host's Go code. It wraps ErrInterpreterEnded.
+// The program goes on, and so do its other interpreters. Please report it with
+// Value and Stack, which names functions of orochi and of the program.
+//
+// Some mistakes still end the program, as Go does not let a program go on after
+// them or the memory of the whole process is in doubt: a stack overflow of Go,
+// two goroutines that write to one map, no memory left, a fault at a wild
+// address, and a panic inside the code of SQLite.
+type InternalError struct {
+	// Value is what the code panicked with, mostly a runtime.Error.
+	Value any
+	// Stack is the stack of the goroutine that panicked, as debug.Stack formats
+	// it.
+	Stack []byte
+
+	where string
+}
+
+func (e *InternalError) Error() string {
+	return fmt.Sprintf("%v: an internal error in %s: %v", ErrInterpreterEnded, e.where, e.Value)
+}
+
+// Is reports whether target is ErrInterpreterEnded.
+func (e *InternalError) Is(target error) bool { return target == ErrInterpreterEnded }
+
+// Unwrap returns Value if it is an error.
+func (e *InternalError) Unwrap() error {
+	err, _ := e.Value.(error)
+	return err
+}
+
+// endedError returns the error of a Run of the interpreter, which has ended.
+func (i *Interpreter) endedError() error {
+	f := vm.PyInterpreterState_Fault(i.vmInterp)
+	if f == nil {
+		return ErrInterpreterEnded
+	}
+	i.told.Store(true)
+	if f.Mapped {
+		return errMappedFileGone
+	}
+	return &InternalError{Value: f.Value, Stack: f.Stack, where: f.Where}
+}
 
 // guardRun calls fn, and then done, if it is not nil, to end the use of ts:
 // also when fn panics, but not when the interpreter has ended, by a fault
-// of fn or of another thread: guardRun then returns ErrInterpreterEnded. A
-// panic of the host's own Go code goes on in both cases.
-func guardRun(ts *vm.ThreadState, fn func() error, done func()) (err error) {
+// of fn or of another thread: guardRun then returns endedError. A panic of the
+// host's own Go code goes on in both cases.
+func (i *Interpreter) guardRun(ts *vm.ThreadState, fn func() error, done func()) (err error) {
 	old := vm.PyThreadState_EnterRun(ts)
 	defer vm.PyThreadState_LeaveRun(ts, old)
 	defer func() {
@@ -750,7 +816,7 @@ func guardRun(ts *vm.ThreadState, fn func() error, done func()) (err error) {
 			panic(r)
 		}
 		if ended {
-			err = ErrInterpreterEnded
+			err = i.endedError()
 		}
 	}()
 	return fn()
@@ -782,7 +848,7 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 	thread.ts = ts
 	defer thread.active.Store(false)
 	returned := false
-	err = guardRun(ts, func() error {
+	err = i.guardRun(ts, func() error {
 		vm.PyThreadState_WatchContext(ts, ctx, grace)
 		vm.PyEval_RestoreThread(ts)
 		start := vm.PyThreadState_Steps(ts)
@@ -862,7 +928,7 @@ func (i *Interpreter) enterRun(gid uint64, thread *Thread) error {
 		return fmt.Errorf("orochi: interpreter is closed")
 	}
 	if vm.PyInterpreterState_HasEnded(i.vmInterp) {
-		return ErrInterpreterEnded
+		return i.endedError()
 	}
 	if outer := i.active[gid]; outer != nil {
 		if outer.ts == nil || vm.PyThreadState_IsAttached(outer.ts) {

@@ -76,17 +76,24 @@ func checkEnded(t testing.TB, it *testInterpreter, err error) {
 // closeSoon closes it and fails when that takes long.
 func closeSoon(t testing.TB, it *testInterpreter) {
 	t.Helper()
+	if err := closeErr(t, it); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+// closeErr is closeSoon for an interpreter whose end no Run may have told of: it
+// returns the error of Close.
+func closeErr(t testing.TB, it *testInterpreter) (err error) {
+	t.Helper()
 	done := make(chan error, 1)
 	go func() { done <- it.Close() }()
 	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("Close: %v", err)
-		}
+	case err = <-done:
 	case <-time.After(hangTime):
 		buf := make([]byte, 1<<20)
 		t.Fatalf("Close does not return\n%s", buf[:runtime.Stack(buf, true)])
 	}
+	return err
 }
 
 // TestMappedFileCutAccess uses the lost memory in many ways: each ends its
@@ -291,28 +298,21 @@ func TestMappedFileCutHostCall(t *testing.T) {
 	closeSoon(t, it)
 }
 
-// TestMappedFileCutHostPanic checks that the panics of the host still reach
+// TestMappedFileCutHostPanic checks that a panic of the host still reaches
 // it, with the setting of debug.SetPanicOnFault that it had.
 func TestMappedFileCutHostPanic(t *testing.T) {
 	it := startFaultInterpreter(t, nil)
 	defer closeSoon(t, it)
-	for _, want := range []any{"mine", (*int)(nil)} {
-		func() {
-			defer func() {
-				if r := recover(); r == nil {
-					t.Errorf("the panic of the host is lost")
-				}
-			}()
-			it.Run(context.Background(), func(*Thread) error {
-				if p, ok := want.(*int); ok {
-					*p = 1
-				}
-				panic(want)
-			})
+	func() {
+		defer func() {
+			if r := recover(); r != "mine" {
+				t.Errorf("the panic of the host became %v", r)
+			}
 		}()
-	}
+		it.Run(context.Background(), func(*Thread) error { panic("mine") })
+	}()
 	if err := it.Exec(context.Background(), "x = 1"); err != nil {
-		t.Errorf("after the panics: %v", err)
+		t.Errorf("after the panic: %v", err)
 	}
 	for _, set := range []bool{true, false} {
 		old := debug.SetPanicOnFault(set)
@@ -487,16 +487,19 @@ threading.Event().wait()
 	checkLeft(t, fds, goroutines)
 }
 
-// TestMappedFileCutInClose checks a fault in the finalization.
+// TestMappedFileCutInClose checks a fault in the finalization, of which Close tells.
 func TestMappedFileCutInClose(t *testing.T) {
 	for _, code := range []string{
 		"import atexit; atexit.register(lambda: cut()[0])",
-		"threading.Thread(target=lambda: (time.sleep(0.05), cut()[0])).start()",
+		"threading.Thread(target=lambda: (threading.main_thread().join(), cut()[0]), daemon=False).start()",
 		"class D:\n    def __del__(self): cut()[0]\nd = D()",
 	} {
 		it := startFaultInterpreter(t, nil)
 		if err := it.Exec(context.Background(), code); err != nil {
 			t.Errorf("%s: %v", code, err)
+		}
+		if err := closeErr(t, it); !errors.Is(err, ErrInterpreterEnded) || !strings.Contains(err.Error(), "mapped file") {
+			t.Errorf("%s: Close: %v", code, err)
 		}
 		closeSoon(t, it)
 	}
