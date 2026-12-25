@@ -286,3 +286,56 @@ func TestNamesTuples(t *testing.T) {
 	}
 	runtime.KeepAlive(wrong)
 }
+
+// TestMarshalNamesOfManyCodeObjects reads small data in which many code objects
+// refer to one large tuple of names: those that have the same two tuples have
+// one array, and where each needs its own the memory limit ends the load.
+func TestMarshalNamesOfManyCodeObjects(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	const nnames, ncodes = 1000, 1000
+	long := func(n int) string { return string([]byte{byte(n), byte(n >> 8), byte(n >> 16), byte(n >> 24)}) }
+	ref := func(i int) string { return "r" + long(i) }
+	co := marshalTestFunction(t, ts, "def f(self): return self.first\n")
+	// Version 2 has no FLAG_REF, so that the code object can stand anywhere.
+	dump := func(v Value) string { return marshalTestDump(t, ts, v, 2) }
+	names, variables := dump(tupleOfStrs(asCode(co).names()).value()), dump(tupleOfStrs(asCode(co).localsplusnames()).value())
+	code := dump(co)
+	if strings.Count(code, names) != 1 || strings.Count(code, variables) != 1 {
+		t.Fatalf("not once in %q: %q, %q", code, names, variables)
+	}
+	// References 0 to 2: a str, the tuple of names, the tuple of variables.
+	data := func(variables string) string {
+		c := strings.Replace(strings.Replace(code, names, ref(1), 1), dump(tupleOfStrs(asCode(co).localsplusnames()).value()), variables, 1)
+		return "(" + long(3+ncodes) + "\xda\x05first" + "\xa8" + long(nnames) + strings.Repeat(ref(0), nnames) +
+			"\xa8" + long(1) + ref(0) + strings.Repeat(c, ncodes)
+	}
+
+	v, msg := marshalTestLoad(ts, data(ref(2)))
+	if v.IsNULL() {
+		t.Fatal(msg)
+	}
+	codes := asTuple(v).ObItem[3:]
+	for i, c := range codes {
+		if asCode(c).coNamesAt != asCode(codes[0]).coNamesAt {
+			t.Fatalf("code object %d has another array of the same names", i)
+		}
+	}
+	if n := len(asCode(codes[ncodes-1]).names()); n != nnames {
+		t.Errorf("%d names, want %d", n, nnames)
+	}
+
+	own := data(variables)
+	if v, msg = marshalTestLoad(ts, own); v.IsNULL() {
+		t.Fatal(msg)
+	}
+	codes = asTuple(v).ObItem[3:]
+	if asCode(codes[0]).coNamesAt == asCode(codes[1]).coNamesAt {
+		t.Error("code objects with other tuples of variables have one array")
+	}
+	v, codes = NULL, nil
+	runtime.GC()
+	limitMemory(t, 4<<20)
+	if v, msg = marshalTestLoad(ts, own); !v.IsNULL() || !strings.Contains(msg, "MemoryError") {
+		t.Errorf("%d KB of data are read into 8 MB of names over the memory limit: %q", len(own)>>10, msg)
+	}
+}

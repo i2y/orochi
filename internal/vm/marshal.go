@@ -1013,12 +1013,17 @@ type RFILE struct {
 	// orochi: C's ptr and end point into the data read from: here data,
 	// with ptr and end offsets into it; ptr is -1 for C's NULL, when
 	// reading from fp or readable.
-	data       string
-	buf        []byte
-	ptr        int
-	end        int
-	refs       *ListObject  /* a list */
-	names      []*StrObject // orochi: the names of the code object being read (r_names)
+	data string
+	buf  []byte
+	ptr  int
+	end  int
+	refs *ListObject /* a list */
+	// orochi: names are the names of the code object being read (r_names),
+	// lastNames those of the last one that r_code_object made, and namesBytes
+	// the bytes of the arrays of names that it made since it asked for memory.
+	names      []*StrObject
+	lastNames  marshalLastNames
+	namesBytes int
 	allow_code int
 	// trustedCode is set only for code embedded in the executable, which is
 	// as trusted as the executable itself; it skips the hostile-input
@@ -1935,23 +1940,47 @@ func r_object_borrowed(ts *ThreadState, p *RFILE) Value {
 	return v
 }
 
+// marshalLastNames are the names strs of a code object that was read, n of them
+// those of co_names, and the tuples that r_names returned for them.
+type marshalLastNames struct {
+	names, localsplusnames *TupleObject
+	strs                   []*StrObject
+	n                      int
+}
+
+// marshalNamesAsk is how many bytes of arrays of names a load makes without
+// asking whether there is memory for them. The code objects of small data can
+// refer to one large tuple of names and have an array each.
+const marshalNamesAsk = 1 << 20
+
 // r_names reads the tuple co_names or co_localsplusnames of a code object and
 // adds its items to p.names, nil for one that is not a str. It returns whether
 // the object that it read is a tuple, and false as C's NULL. A tuple that the
-// data can refer to again (FLAG_REF) is made as r_object makes it, and dropped
-// with p.refs.
-func r_names(ts *ThreadState, p *RFILE) (tuple, ok bool) {
+// data can refer to again (FLAG_REF) is made as r_object makes it, returned as
+// t, and dropped with p.refs.
+func r_names(ts *ThreadState, p *RFILE) (t *TupleObject, tuple, ok bool) {
 	if p.ptr < 0 || p.end-p.ptr < 2 || p.data[p.ptr] != TYPE_SMALL_TUPLE || p.depth >= MAX_MARSHAL_STACK_DEPTH {
 		v := r_object(ts, p)
 		if v.IsNULL() || !PyTuple_Check(v) {
-			return false, !v.IsNULL()
+			return nil, false, !v.IsNULL()
 		}
-		for _, item := range asTuple(v).ObItem {
+		t = asTuple(v)
+		if n := len(p.names) + len(t.ObItem); n > cap(p.names) {
+			// Code objects among the names of others can add to it, too.
+			if largeRefused(ts, 2*n*sizeofPyObjectPtr) {
+				return nil, false, false
+			}
+			p.names = slices.Grow(p.names, len(t.ObItem))
+		}
+		for _, item := range t.ObItem {
 			p.names = append(p.names, exactStr(item))
 		}
-		return true, true
+		return t, true, true
 	}
 	n := p.data[p.ptr+1]
+	if n == 0 {
+		t = emptyTuple
+	}
 	p.ptr += 2
 	p.depth++
 	for range n {
@@ -1973,12 +2002,12 @@ func r_names(ts *ThreadState, p *RFILE) (tuple, ok bool) {
 				PyErr_SetString(ts, PyExc_TypeError,
 					"NULL object in marshal data for tuple")
 			}
-			return false, false
+			return nil, false, false
 		}
 		p.names = append(p.names, exactStr(v))
 	}
 	p.depth--
-	return true, true
+	return t, true, true
 }
 
 // r_code_object reads the rest of a TYPE_CODE with the flag flag: the case
@@ -1991,6 +2020,7 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	var argcount, posonlyargcount, kwonlyargcount, stacksize, flags int
 	var code, consts, localspluskinds Value
 	var names codeNames
+	var namesTuple, localsplusnames *TupleObject
 	var tuple, ok bool
 	base := len(p.names) // hostile names can be code objects with names
 	var filename, name, qualname Value
@@ -2039,18 +2069,35 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	if consts.IsNULL() {
 		goto code_error
 	}
-	if tuple, ok = r_names(ts, p); !ok {
+	if namesTuple, tuple, ok = r_names(ts, p); !ok {
 		goto code_error
 	}
 	names.noTuple = !tuple
 	names.n = len(p.names) - base
-	if tuple, ok = r_names(ts, p); !ok {
+	if localsplusnames, tuple, ok = r_names(ts, p); !ok {
 		goto code_error
 	}
 	names.noTuple = names.noTuple || !tuple
-	if len(p.names) > base {
-		names.strs = make([]*StrObject, len(p.names)-base)
-		copy(names.strs, p.names[base:])
+	if n := len(p.names) - base; n > 0 {
+		last := &p.lastNames
+		if namesTuple != nil && namesTuple == last.names && localsplusnames != nil && localsplusnames == last.localsplusnames &&
+			names.n == last.n && n == len(last.strs) {
+			// The same tuples, which can have grown if they are still being
+			// read: one array for both code objects.
+			names.strs = last.strs
+		} else {
+			if p.namesBytes += n * sizeofPyObjectPtr; p.namesBytes >= marshalNamesAsk {
+				if largeRefused(ts, p.namesBytes) {
+					goto code_error
+				}
+				p.namesBytes = 0
+			}
+			names.strs = make([]*StrObject, n)
+			copy(names.strs, p.names[base:])
+			if namesTuple != nil && localsplusnames != nil {
+				*last = marshalLastNames{namesTuple, localsplusnames, names.strs, names.n}
+			}
+		}
 		p.names = p.names[:base]
 	}
 	localspluskinds = r_object(ts, p)
