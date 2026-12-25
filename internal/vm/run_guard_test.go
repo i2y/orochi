@@ -92,8 +92,7 @@ func reported(t *testing.T, f func()) string {
 // TestRunGuardLost makes mistakes that belong to no run that the host still asks
 // about: the first one is written to os.Stderr, and nothing else happens.
 func TestRunGuardLost(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	rt := ts.interp.runtime
 	gone := func() *_PyRuntimeState { return nil }
 	for name, f := range map[string]func(){
@@ -127,8 +126,7 @@ func TestRunGuardLost(t *testing.T) {
 	}
 
 	// The host knows of the first mistake, and the second can come from it.
-	ts = newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts = newGuardedThreadState(t)
 	run_guard(ts.interp.runtime, mistake)
 	if f := PyRuntime_Over(ts.interp); f == nil {
 		t.Error("the host is not told of the mistake")
@@ -244,8 +242,7 @@ func TestRunEndGILOfNoThreadState(t *testing.T) {
 			mistake()
 		},
 	} {
-		ts := newTestThreadState(t)
-		endsOnFault(ts.interp)
+		ts := newGuardedThreadState(t)
 		PyEval_SaveThread(ts)
 		within(t, name, endedRun(ts, f))
 		checkMistake(t, ts)
@@ -258,8 +255,7 @@ func TestRunEndGILOfNoThreadState(t *testing.T) {
 // TestRunEndGILTakenByAnother ends a thread that had the GIL while another one takes it:
 // between the two steps in which take_gil locks the GIL and says who has it.
 func TestRunEndGILTakenByAnother(t *testing.T) {
-	first := newTestThreadState(t)
-	endsOnFault(first.interp)
+	first := newGuardedThreadState(t)
 	other := PyThreadState_New(first.interp)
 	other.thread = new(runThread)
 	PyEval_SaveThread(first)
@@ -384,8 +380,7 @@ func (unblocksWithMistake) unblock() { mistake() }
 // run, and is no panic of the host's.
 func TestHostRunMistake(t *testing.T) {
 	for _, dropped := range []bool{false, true} {
-		ts := newTestThreadState(t)
-		endsOnFault(ts.interp)
+		ts := newGuardedThreadState(t)
 		b := newTestHostBell(t)
 		b.home.runtime = weak.Make(ts.interp.runtime)
 		r := newTestHostRun(b)

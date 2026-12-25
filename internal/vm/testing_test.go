@@ -18,8 +18,18 @@ import (
 // types made (pycore_create_interpreter and pycore_init_types) but without
 // the modules, which the start-up of a run adds.
 func newInterpreter() (*Interpreter, *ThreadState, error) {
+	return newGuardedInterpreter(false)
+}
+
+// newGuardedInterpreter is newInterpreter for a run that a mistake ends, if guarded is
+// set.
+func newGuardedInterpreter(guarded bool) (*Interpreter, *ThreadState, error) {
 	runtime := new(_PyRuntimeState)
 	status := _PyRuntimeState_Init(runtime, nil, nil, nil, nil)
+	if guarded { // as _PyRuntime_Initialize does
+		runtime.end.ch = make(chan struct{})
+		runsEnd.Store(true)
+	}
 	if !_PyStatus_EXCEPTION(status) {
 		status = _PyInterpreterState_Enable(runtime)
 	}
@@ -41,10 +51,22 @@ func newInterpreter() (*Interpreter, *ThreadState, error) {
 }
 
 // endsOnFault makes a mistake in the run of interp, which no configuration started, end
-// the run, as PyConfig.EndOnFault does.
+// the run from now on, as PyConfig.EndOnFault does from its start. A collection of Go's
+// can read that meanwhile, so a test that needs no time before it takes its thread state
+// from newGuardedThreadState.
 func endsOnFault(interp *Interpreter) {
 	interp.runtime.end.ch = make(chan struct{})
 	runsEnd.Store(true)
+}
+
+// newGuardedThreadState is newTestThreadState for a run that a mistake ends.
+func newGuardedThreadState(t testing.TB) *ThreadState {
+	t.Helper()
+	_, ts, err := newGuardedInterpreter(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ts
 }
 
 // newTestThreadState returns the thread state of a new interpreter.
@@ -64,9 +86,22 @@ func newTestThreadState(t testing.TB) *ThreadState {
 // nothing and write to a buffer that the test log shows on failure.
 func newInitializedThreadState(t testing.TB) *ThreadState {
 	t.Helper()
+	return newConfiguredThreadState(t, false)
+}
+
+// newInitializedGuardedThreadState is newInitializedThreadState for a run that a mistake
+// ends.
+func newInitializedGuardedThreadState(t testing.TB) *ThreadState {
+	t.Helper()
+	return newConfiguredThreadState(t, true)
+}
+
+func newConfiguredThreadState(t testing.TB, guarded bool) *ThreadState {
+	t.Helper()
 	var out strings.Builder
 	var config PyConfig
 	PyConfig_InitIsolatedConfig(&config)
+	config.EndOnFault = guarded
 	config.Stdin = strings.NewReader("")
 	config.Stdout = &out
 	config.Stderr = &out

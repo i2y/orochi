@@ -13,8 +13,7 @@ import (
 // TestRunGuardOf makes mistakes in a clean-up function of Go: that of an interpreter
 // that is there ends its run, and one that is gone has none.
 func TestRunGuardOf(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	var gone weak.Pointer[Interpreter]
 	reported(t, func() { run_guard_of(gone, mistake) })
 	if PyInterpreterState_HasEnded(ts.interp) {
@@ -40,8 +39,7 @@ func TestRunGuardOf(t *testing.T) {
 // TestWeakrefListMistake: the clean-up function of an object that has weak references
 // with callbacks makes a mistake.
 func TestWeakrefListMistake(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	list := &weakrefList{interp: interpreterWeakPointer(ts.interp)}
 	list.hasCallbacks.Store(true)
 	head := ts.interp.threads.head
@@ -56,8 +54,7 @@ func TestWeakrefListMistake(t *testing.T) {
 // TestTLSWorkerMistake makes a mistake in an operation that the worker of a TLS
 // connection runs: the thread that waits for it is told.
 func TestTLSWorkerMistake(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	var slot sslOpSlot
 	op, _ := slot.getOrStart(ts, sslOpRead, false, func() func() sslOpResult {
 		return func() sslOpResult { mistake(); return sslOpResult{} }
@@ -91,8 +88,7 @@ func codeRun(ts *ThreadState, src string, module Value, f func(ts *ThreadState))
 // TestThreadEndMistake makes a mistake in the last steps of a thread of the program:
 // what waits for the end of the thread is told all the same.
 func TestThreadEndMistake(t *testing.T) {
-	ts := newInitializedThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newInitializedGuardedThreadState(t)
 	PyEval_SaveThread(ts)
 	handles := make(chan *ThreadHandle, 1)
 	done := codeRun(ts, `
@@ -150,8 +146,7 @@ func TestWaitsEndWithRun(t *testing.T) {
 		{"import _signal; _signal.pause()", "pause"},
 		{"import _signal; _signal.sigwait([_signal.SIGUSR1])", "signal_wait"},
 	} {
-		ts := newInitializedThreadState(t)
-		endsOnFault(ts.interp)
+		ts := newInitializedGuardedThreadState(t)
 		PyEval_SaveThread(ts)
 		done := codeRun(ts, wait.src, NULL, nil)
 		if !comesTrue(func() bool { return len(done) != 0 || waitsIn("select", wait.in)() }) || len(done) != 0 {

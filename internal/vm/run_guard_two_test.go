@@ -12,8 +12,7 @@ import (
 // them end.
 func TestRunGuardTwo(t *testing.T) {
 	for range 20 {
-		ts := newTestThreadState(t)
-		endsOnFault(ts.interp)
+		ts := newGuardedThreadState(t)
 		PyEval_SaveThread(ts)
 		const threads = 4
 		var ready sync.WaitGroup

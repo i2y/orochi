@@ -11,8 +11,7 @@ import (
 
 // guardedRun returns a run that a mistake ends.
 func guardedRun(t *testing.T) *ThreadState {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	return ts
 }
 
@@ -92,8 +91,7 @@ func TestSignalMistakeOfOneRun(t *testing.T) {
 	run("import signal\ngot = []\nold = signal.signal(signal.SIGUSR1, lambda *a: got.append(a[0]))")
 	defer run("signal.signal(signal.SIGUSR1, old)")
 
-	ts := newInitializedThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newInitializedGuardedThreadState(t)
 	state := sighub_state(ts.interp)
 	table := state.threads.table
 	with_lock(&sighub.mu, func() {

@@ -57,8 +57,7 @@ func within[T any](t *testing.T, what string, c <-chan T) (v T) {
 // TestRunEndMutexOfProcess ends a run while one of its threads waits for a
 // mutex that all interpreters of the process take: the thread gives it back.
 func TestRunEndMutexOfProcess(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	PyEval_SaveThread(ts)
 	var mu sync.Mutex
 	mu.Lock()
@@ -84,8 +83,7 @@ func TestRunEndMutexOfProcess(t *testing.T) {
 // TestRunEndFinalization ends a run while its finalization waits for a thread
 // that makes a subinterpreter, and that ends with the run.
 func TestRunEndFinalization(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	if !interp_begin_making(ts) {
 		t.Fatal("interp_begin_making")
 	}
@@ -128,8 +126,7 @@ func TestRunEndGILs(t *testing.T) {
 // deleted its thread state and given the GIL back, and its look for the end of
 // the run: the thread that holds the GIL meanwhile keeps it.
 func TestRunEndDeletedThread(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	rt := ts.interp.runtime
 	PyEval_SaveThread(ts)
 	ended := PyThreadState_New(ts.interp)
@@ -159,9 +156,8 @@ func sandboxedRun(t *testing.T) (*ThreadState, *Sandbox) {
 		t.Fatal(err)
 	}
 	t.Cleanup(sb.Release)
-	ts := newInitializedThreadState(t)
+	ts := newInitializedGuardedThreadState(t)
 	ts.interp.sandbox = sb
-	endsOnFault(ts.interp)
 	PyEval_SaveThread(ts)
 	return ts, sb
 }
@@ -263,8 +259,7 @@ func TestRunEndInterpreterBeingDeleted(t *testing.T) {
 // TestRunEndDescriptor ends a run between the opening of a descriptor and the
 // GIL, which its thread wants next: the thread closes the descriptor.
 func TestRunEndDescriptor(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	PyEval_SaveThread(ts)
 	var fds [2]int
 	if err := unix.Pipe(fds[:]); err != nil {
@@ -321,8 +316,7 @@ func TestRunEndPanics(t *testing.T) {
 // TestRunEndPanicsHost checks that the panics of others go on, and which of them do
 // so in a run that has ended.
 func TestRunEndPanicsHost(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	host := &GreenletPanic{Value: "mine", origin: panicOfHost}
 	sqlite := &GreenletPanic{Value: "in C", origin: panicOfSQLite}
 	for _, v := range []any{host, sqlite, &HostPanic{Value: "mine"}} {
@@ -396,8 +390,7 @@ func TestPanicOrigin(t *testing.T) {
 // waits for a mutex that SQLite has for the whole process: the call of
 // SQLite goes on to its end, and the thread ends after it.
 func TestRunEndSQLiteMutex(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	PyEval_SaveThread(ts)
 	const mem = uintptr(sqlite3.SQLITE_MUTEX_STATIC_MEM) + 1
 	holder := libc.NewTLS()
@@ -440,8 +433,7 @@ func TestRunEndSQLiteMutex(t *testing.T) {
 // TestRunEndFaultAddress checks that a fault ends the run only when its
 // address is in memory that the run's code can have mapped.
 func TestRunEndFaultAddress(t *testing.T) {
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	page := unix.Getpagesize()
 	data, err := unix.Mmap(-1, 0, 4*page, unix.PROT_NONE, unix.MAP_PRIVATE|unix.MAP_ANON)
 	if err != nil {
@@ -500,8 +492,7 @@ func TestRunEndFaultElsewhere(t *testing.T) {
 		}
 		return
 	}
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	data, err := unix.Mmap(-1, 0, unix.Getpagesize(), unix.PROT_NONE, unix.MAP_PRIVATE|unix.MAP_ANON)
 	if err != nil {
 		t.Fatal(err)
@@ -543,8 +534,7 @@ func TestRunEndCallOfThread(t *testing.T) {
 			thread.interp.left.threadEnded(thread)
 		},
 	} {
-		ts := newTestThreadState(t)
-		endsOnFault(ts.interp)
+		ts := newGuardedThreadState(t)
 		PyEval_SaveThread(ts)
 		thread := PyThreadState_New(ts.interp)
 		cancel_at_end(thread)
@@ -635,9 +625,8 @@ func TestRunEndWaitingMutex(t *testing.T) {
 // uses them, as the function could, others not, and the closing of the databases
 // unlocks them.
 func TestRunEndMutexInherited(t *testing.T) {
-	ts := newTestThreadState(t)
+	ts := newGuardedThreadState(t)
 	rt := ts.interp.runtime
-	endsOnFault(ts.interp)
 	other := libc.NewTLS()
 	defer other.Close()
 	own := sqliteMutexAlloc(other, sqlite3.SQLITE_MUTEX_RECURSIVE)
@@ -725,8 +714,7 @@ func TestRunEndCompilationLeft(t *testing.T) {
 	step := func(tls *libc.TLS, ctx uintptr, _ int32, _ uintptr) { sqlite3.Xsqlite3_aggregate_context(tls, ctx, 8) }
 	value := func(tls *libc.TLS, ctx uintptr) { sqlite3.Xsqlite3_result_int(tls, ctx, 1) }
 	for _, finalizes := range []bool{false, true} { // whether the interpreter was finalized
-		ts := newTestThreadState(t)
-		endsOnFault(ts.interp)
+		ts := newGuardedThreadState(t)
 		tls := sqliteThreadTLS(ts)
 		db := openSQLite(t, tls)
 		mutex := sqlite3.Xsqlite3_db_mutex(tls, db)

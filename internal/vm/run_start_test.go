@@ -188,8 +188,7 @@ func TestRunStartMistakeSubinterpreter(t *testing.T) {
 // its thread: the run ends, and the thread has no GIL.
 func TestRunFailed(t *testing.T) {
 	for _, after := range []bool{false, true} {
-		ts := newTestThreadState(t)
-		endsOnFault(ts.interp)
+		ts := newGuardedThreadState(t)
 		func() {
 			defer func() {
 				if !PyThreadState_RunFailed(ts, recover()) {
@@ -208,8 +207,7 @@ func TestRunFailed(t *testing.T) {
 			t.Errorf("after %v: the thread has the GIL, or goes on", after)
 		}
 	}
-	ts := newTestThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newGuardedThreadState(t)
 	func() {
 		defer func() {
 			if PyThreadState_RunFailed(ts, recover()) || PyInterpreterState_HasEnded(ts.interp) {

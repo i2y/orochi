@@ -24,8 +24,7 @@ func TestCompiledMistake(t *testing.T) {
 		}
 		return nil
 	}
-	ts := newInitializedThreadState(t)
-	endsOnFault(ts.interp)
+	ts := newInitializedGuardedThreadState(t)
 	PyEval_SaveThread(ts)
 	within(t, "the thread", codeRun(ts, `
 def compiled_mistake(x): return x
