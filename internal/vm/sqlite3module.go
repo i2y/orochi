@@ -395,7 +395,8 @@ func sqliteTSOfTLS(tls *libc.TLS) *ThreadState {
 // sqliteWithCallbackGIL attaches the thread state whose SQLite call invoked a
 // callback, as PyGILState_Ensure does. It returns false when the thread
 // state is gone, or runs no Python code any more (sqliteRefusesCallbacks), and
-// makes the statement fail (sqliteFail); fun is called with
+// makes the statement fail (sqliteFail), as it does when fun
+// panics: the panic goes on when SQLite has returned (panic_waits). fun is called with
 // the GIL and the thread state is detached again before the callback
 // returns to SQLite. All callbacks that run Python code are called here, so
 // that the parsed schema of db, the handle of the connection that calls, is
@@ -408,9 +409,15 @@ func sqliteWithCallbackGIL(tls *libc.TLS, db uintptr, fun func(ts *ThreadState))
 	}
 	sqliteAttach(ts)
 	defer func() {
-		// A panic of fun can have left ts detached.
-		if _PyThreadState_IsAttached(ts) {
-			_PyThreadState_Detach(ts)
+		// SQLite goes on after a panic of fun, and undoes the statement: a panic
+		// through its code would leave it, and the locks of its files, in the middle.
+		if r := recover(); r != nil {
+			panic_waits(ts, r)
+			sqliteFail(tls, db)
+		}
+		// A panic of fun can have left ts detached, or in another interpreter.
+		if t := ts.thread.attached; t != nil {
+			_PyThreadState_Detach(t)
 		}
 	}()
 	if run_has_ended(ts) {

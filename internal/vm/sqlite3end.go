@@ -117,9 +117,10 @@ func sqliteThreadEnds(ts *ThreadState) bool {
 
 // sqliteRefusesCallbacks reports whether a function of the program that SQLite
 // calls with the thread of ts does not run: the thread ends when it wants the GIL,
-// or the program is over and ts closes its databases (run_finalized).
+// the program is over and ts closes its databases (run_finalized), or a panic waits
+// for the end of the call of SQLite (panic_waits).
 func sqliteRefusesCallbacks(ts *ThreadState) bool {
-	return sqliteThreadEnds(ts) || ts.interp.runtime.end.finalized.Load()
+	return sqliteThreadEnds(ts) || ts.interp.runtime.end.finalized.Load() || ts.thread.panicked != nil
 }
 
 // sqliteFail makes the statement of db that is calling a function of the program

@@ -1532,6 +1532,7 @@ func handle_pending(tstate *ThreadState) int {
 
 // handle_unwinding ends the current frame of a greenlet that is unwound.
 func handle_unwinding(tstate *ThreadState) int {
+	panic_goes_on(tstate) // runtime_unwind.go
 	import_release(tstate)
 	greenlet_unwind(tstate)
 	return -1

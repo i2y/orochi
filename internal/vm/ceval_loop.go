@@ -3331,6 +3331,9 @@ handle:
 	for {
 		switch mode {
 		case loopError:
+			if ts.unwinds {
+				panic_goes_on(ts) // orochi: runtime_unwind.go
+			}
 			// Double-check exception status.
 			if PyErr_Occurred(ts) == nil {
 				PyErr_SetString(ts, PyExc_SystemError, "error return without exception set")

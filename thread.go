@@ -424,7 +424,10 @@ func formatExceptionTracebacksAt(t *Thread, err error, depth int) {
 	}
 }
 
-func (t *Thread) pyError() error { return makeException(t.ts, t.interp) }
+func (t *Thread) pyError() error {
+	vm.PyThreadState_PanicGoesOn(t.ts)
+	return makeException(t.ts, t.interp)
+}
 
 func (t *Thread) setException(typeObject vm.Value, msg string) {
 	arg := vm.PyUnicode_FromString(msg)

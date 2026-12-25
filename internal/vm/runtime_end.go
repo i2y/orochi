@@ -144,6 +144,9 @@ type runThread struct {
 	// origin is that of the panic with which the thread ends, set when the panic
 	// is raised again, as the stack then tells it no longer.
 	origin panicOrigin
+	// panicked is the panic that waits for the return of the call of SQLite in which
+	// it came (panic_waits), or nil. Only the thread uses it.
+	panicked *waitingPanic
 	// gone is set while no goroutine runs the thread: the Run is over, or
 	// the thread has ended.
 	gone atomic.Bool
@@ -474,6 +477,7 @@ func PyThreadState_EnterRun(ts *ThreadState) (panicOnFault bool) {
 func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 	rt := ts.interp.runtime
 	var origin panicOrigin
+	p := panic_take(ts)
 	if r != nil {
 		if _, exit := r.(runExit); !exit {
 			var f *RunFault
@@ -483,6 +487,9 @@ func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 				other = r
 			}
 		}
+	}
+	if p != nil && other == nil {
+		other, origin = p.value, panicOfHost
 	}
 	if !rt.end.ended.Load() {
 		return false, other
@@ -537,6 +544,9 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 				continue
 			}
 			pkg, function := function_package(frame.Function)
+			if function == "panic_goes_on" {
+				return panicOfHost, frame // raised again (panic_waits)
+			}
 			if name, ok := strings.CutPrefix(pkg, orochiModule); ok && (name == "" || name[0] == '/') {
 				if name == "" {
 					// The package of the host panics with a text when the host uses it
