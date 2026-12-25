@@ -10,8 +10,6 @@
 
 package vm
 
-import "sync"
-
 type sslOIDInfo struct {
 	nid       int
 	shortName string
@@ -1318,17 +1316,6 @@ var sslOIDByNID = [...]sslOIDInfo{
 	1299: {nid: 1299, shortName: "timeSpecification", longName: "X509v3 Time Specification", oid: "2.5.29.43", hasOID: true},
 }
 
-type sslObjectIndexes struct {
-	byOID  map[string]sslOIDInfo
-	byName map[string]sslOIDInfo
-}
-
-// sslOIDIndexes returns the lookups of sslOIDByNID by OID and by name, which
-// OpenSSL makes with its sorted tables (obj_objs, sn_objs and ln_objs of
-// obj_dat.h). They are built on first use, so that a process that does not
-// use them does not build them.
-var sslOIDIndexes = sync.OnceValue(buildSSLObjectIndexes)
-
 // sslNID2Info returns the entry of nid in sslOIDByNID, and whether OpenSSL
 // assigns nid.
 func sslNID2Info(nid int) (sslOIDInfo, bool) {
@@ -1337,26 +1324,4 @@ func sslNID2Info(nid int) (sslOIDInfo, bool) {
 	}
 	info := sslOIDByNID[nid]
 	return info, info.shortName != ""
-}
-
-func buildSSLObjectIndexes() sslObjectIndexes {
-	r := sslObjectIndexes{byOID: make(map[string]sslOIDInfo), byName: make(map[string]sslOIDInfo)}
-	for nid := 1; nid < len(sslOIDByNID); nid++ {
-		info, ok := sslNID2Info(nid)
-		if !ok {
-			continue
-		}
-		if info.hasOID {
-			if _, ok := r.byOID[info.oid]; !ok {
-				r.byOID[info.oid] = info
-			}
-		}
-		if _, ok := r.byName[info.shortName]; !ok {
-			r.byName[info.shortName] = info
-		}
-		if _, ok := r.byName[info.longName]; !ok {
-			r.byName[info.longName] = info
-		}
-	}
-	return r
 }

@@ -285,7 +285,7 @@ func sslDecodeOID(content []byte) (string, error) {
 }
 
 func sslOIDLongName(oid string) string {
-	if info, ok := sslOIDIndexes().byOID[oid]; ok {
+	if info, ok := sslOID2Info(oid); ok {
 		return info.longName
 	}
 	return oid
@@ -916,7 +916,7 @@ func sslTxt2Obj(ts *ThreadState, txt string, name bool) Value {
 	var info sslOIDInfo
 	ok := false
 	if name {
-		info, ok = sslOIDIndexes().byName[txt]
+		info, ok = sslName2Info(txt)
 	}
 	if !ok {
 		oid, valid := sslParseOIDText(txt)
@@ -927,7 +927,7 @@ func sslTxt2Obj(ts *ThreadState, txt string, name bool) Value {
 			PyErr_Format(ts, PyExc_ValueError, "unknown object '%s'", txt)
 			return NULL
 		}
-		if info, ok = sslOIDIndexes().byOID[oid]; !ok {
+		if info, ok = sslOID2Info(oid); !ok {
 			// A valid identifier that OpenSSL has no NID for: asn1obj2py
 			// refuses a NID_undef object.
 			PyErr_SetString(ts, PyExc_ValueError, "Unknown object")
