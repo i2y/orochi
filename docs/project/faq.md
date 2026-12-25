@@ -4,11 +4,11 @@
 
 It depends on the program:
 
-- **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.59 of CPython's time.
-- **Pure-Python programs of all kinds:** depends on what they do. In the pyperformance benchmarks, small programs take 0.84 of CPython 3.15's time and asyncio programs 0.86, while applications and libraries take 1.17. The mean over all that run the same code on both is 0.99.
-- **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): a little slower, 1.05. These modules are Go translations of C, and they are being optimized.
+- **Small CPU-bound programs:** usually faster. On the 21 programs of `bench/`, orochi takes 0.58 of CPython's time.
+- **Pure-Python programs of all kinds:** depends on what they do. In the pyperformance benchmarks, small programs take 0.82 of CPython 3.15's time and asyncio programs 0.86, while applications and libraries take 1.10. The mean over all that run the same code on both is 0.95.
+- **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): about as fast, 0.98. These modules are Go translations of C, and they are being optimized.
 - **Programs compiled with [`orochi-compile`](../guide/compile.md):** faster. The 27 small programs of its benchmark take 0.18 of CPython's time.
-- **Start-up:** slower, 10.6 ms against 7.8 ms.
+- **Start-up:** slower, 11.2 ms against 8.3 ms.
 
 [Performance](../benchmarks.md) has every number and how they were measured.
 

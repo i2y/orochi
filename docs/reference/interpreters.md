@@ -6,7 +6,7 @@ language, and orochi is built on its source, its standard library and its
 tests. This page compares the implementations: what each one runs, how a Go
 program uses it, what it offers for code you do not trust, and, for those
 measured here, how fast it is. The facts come from each project's
-documentation, linked from its name, and from runs on 2026-12-24. The versions
+documentation, linked from its name, and from runs on 2026-12-26. The versions
 are those of that day.
 
 ## At a glance
@@ -14,7 +14,7 @@ are those of that day.
 | | Written in | Python | From Go | License |
 |---|---|---|---|---|
 | [CPython](https://www.python.org/) 3.15 | C | 3.15, the reference | with cgo, or as a separate process[^cpython-go] | PSF License |
-| **orochi** v0.14.0 | Go | 3.15 (CPython 3.15.3)[^orochi-314] | a Go package, without cgo | MIT, and CPython's PSF License |
+| **orochi** v0.16.0 | Go | 3.15 (CPython 3.15.3)[^orochi-314] | a Go package, without cgo | MIT, and CPython's PSF License |
 | [go-python](https://github.com/goccy/go-python) v0.4.0 | C: CPython 3.14.6, compiled to WebAssembly and then to Go | 3.14 | a Go package, without cgo | MIT, and CPython's PSF License |
 | [gpython](https://github.com/go-python/gpython) v0.2.0 | Go | part of 3.4 | a Go package, without cgo | BSD-3-Clause |
 | [RustPython](https://github.com/RustPython/RustPython) 0.6.1[^rustpython] | Rust | 3.15, not complete | as a separate process | MIT |
@@ -85,11 +85,11 @@ geometric; each program's time is in the table under the summary.
 
 | | `bench/`, against CPython | Start-up | Memory |
 |---|---|---|---|
-| CPython 3.15.3 | 1 | a process: 8.2 ms | a process: 13.5 MiB |
-| **orochi** v0.14.0 | 0.59, from 0.35 to 1.07 | a process: 10.8 ms; in a Go program, `New` takes 3.7 ms, and the first 5.6 ms | a process: 31.9 MiB; in a Go program, an interpreter holds 2.8 MiB of heap |
-| go-python v0.4.0 | 3.72, from 2.75 to 4.46 | in a Go program, `New` takes 9.2 ms, and the first 42 ms | in a Go program, an instance holds 38 MiB of heap |
-| RustPython 0.6.1 | 3.82, from 2.36 to 7.20 | a process: 22.5 ms | a process: 33.1 MiB |
-| Monty 1.7.0 | 1.77, from 0.62 to 5.07, over the 19 programs it runs[^monty-bench] | a session from a running pool: 0.06 ms | not measured |
+| CPython 3.15.3 | 1 | a process: 9.0 ms | a process: 13.3 MiB |
+| **orochi** v0.16.0 | 0.58, from 0.34 to 1.06 | a process: 11.7 ms; in a Go program, `New` takes 2.2 ms, and the first 5.6 ms | a process: 32.2 MiB; in a Go program, an interpreter holds 2.8 MiB of heap |
+| go-python v0.4.0 | 3.75, from 2.70 to 4.59 | in a Go program, `New` takes 9.4 ms, and the first 43 ms | in a Go program, an instance holds 38 MiB of heap |
+| RustPython 0.6.1 | 3.83, from 2.37 to 7.08 | a process: 23.4 ms | a process: 32.9 MiB |
+| Monty 1.7.0 | 1.77, from 0.60 to 5.03, over the 19 programs it runs[^monty-bench] | a session from a running pool: 0.06 ms | not measured |
 | gpython v0.2.0 | not compared: it has no f-strings, which every program of `bench/` uses | not measured | not measured |
 | Starlark | not compared: it is not Python | not measured | not measured |
 | PyPy, GraalPy, MicroPython | not measured | not measured | not measured |
@@ -98,10 +98,10 @@ geometric; each program's time is in the table under the summary.
 
 After importing and using `json`, `re` and `collections`, an interpreter
 holds 4.8 MiB of heap with orochi and 52 MiB with go-python. Ten of
-them in one Go program take 82 MiB and 406 MiB of resident memory at their
+them in one Go program take 82 MiB and 407 MiB of resident memory at their
 peak.
-A Go program that runs `print('hello')` is 64.5 MB with orochi and 36.8 MB with
-go-python, or 50.3 MB and 33.1 MB when built with `-ldflags='-s -w'`.
+A Go program that runs `print('hello')` is 65.3 MB with orochi and 36.8 MB with
+go-python, or 50.8 MB and 33.1 MB when built with `-ldflags='-s -w'`.
 
 ??? note "Each program"
     The best of 9 runs on CPython, in milliseconds, and each interpreter's
@@ -110,33 +110,33 @@ go-python, or 50.3 MB and 33.1 MB when built with `-ldflags='-s -w'`.
 
     | Program | CPython (ms) | orochi | go-python | RustPython | Monty |
     |---|---:|---:|---:|---:|---:|
-    | `01_loop_arithmetic` | 191.6 | 0.42 | 4.35 | 2.67 | 0.62 |
-    | `02_function_calls` | 56.5 | 0.45 | 4.09 | 3.46 | 1.21 |
-    | `03_fib` | 24.3 | 0.81 | 3.78 | 7.20 | 3.00 |
-    | `04_object_attr` | 98.1 | 0.62 | 3.60 | 3.23 | 2.04 |
-    | `05_dict_update` | 46.1 | 0.60 | 4.46 | 3.08 | 1.26 |
-    | `06_instance_method` | 47.8 | 0.71 | 3.89 | 4.15 | 2.77 |
-    | `07_dict_iter` | 38.0 | 0.35 | 3.62 | 3.49 | 0.67 |
-    | `08_str_ops` | 13.1 | 0.92 | 3.98 | 3.63 | 1.40 |
-    | `09_method_calls` | 64.2 | 0.44 | 3.96 | 3.56 | 2.18 |
-    | `10_global_builtin` | 65.5 | 0.38 | 4.39 | 4.10 | 0.82 |
-    | `11_list_ops` | 86.8 | 0.36 | 3.70 | 2.36 | 0.63 |
-    | `12_closures` | 75.4 | 0.46 | 3.90 | 4.20 | 1.70 |
-    | `13_generators` | 38.8 | 0.45 | 3.81 | 3.15 | does not run |
-    | `14_try_except` | 33.3 | 1.07 | 4.01 | 3.80 | does not run |
-    | `15_str_concat_format` | 33.1 | 0.77 | 4.34 | 3.42 | 1.98 |
-    | `16_nbody` | 39.5 | 0.72 | 3.31 | 4.85 | 3.21 |
-    | `17_spectral_norm` | 66.5 | 0.53 | 3.60 | 4.13 | 1.74 |
-    | `18_fannkuch` | 170.8 | 1.04 | 2.75 | 4.04 | 2.93 |
-    | `19_float` | 23.8 | 0.61 | 3.17 | 4.15 | 3.10 |
-    | `20_chaos` | 25.4 | 0.61 | 3.19 | 3.90 | 3.62 |
-    | `21_richards` | 138.0 | 0.69 | 2.81 | 6.19 | 5.07 |
-    | fib(28) | 13.1 | 0.86 | 3.80 | 7.64 | 2.98 |
-    | sum(range(200000)) | 0.80 | 0.73 | 8.40 | 2.37 | 2.95 |
+    | `01_loop_arithmetic` | 198.2 | 0.43 | 4.29 | 2.61 | 0.60 |
+    | `02_function_calls` | 58.8 | 0.43 | 3.99 | 3.35 | 1.18 |
+    | `03_fib` | 24.8 | 0.84 | 3.76 | 7.08 | 2.96 |
+    | `04_object_attr` | 97.0 | 0.65 | 3.71 | 3.30 | 2.08 |
+    | `05_dict_update` | 45.8 | 0.61 | 4.59 | 3.13 | 1.28 |
+    | `06_instance_method` | 48.4 | 0.74 | 3.87 | 4.22 | 2.78 |
+    | `07_dict_iter` | 39.2 | 0.34 | 3.64 | 3.44 | 0.65 |
+    | `08_str_ops` | 13.3 | 0.93 | 4.09 | 3.68 | 1.43 |
+    | `09_method_calls` | 64.7 | 0.45 | 3.99 | 3.58 | 2.20 |
+    | `10_global_builtin` | 65.9 | 0.38 | 4.55 | 4.14 | 0.83 |
+    | `11_list_ops` | 87.5 | 0.37 | 3.93 | 2.37 | 0.64 |
+    | `12_closures` | 75.4 | 0.46 | 3.98 | 4.26 | 1.74 |
+    | `13_generators` | 39.3 | 0.43 | 3.81 | 3.15 | does not run |
+    | `14_try_except` | 33.7 | 1.06 | 4.06 | 3.86 | does not run |
+    | `15_str_concat_format` | 33.5 | 0.79 | 4.37 | 3.44 | 1.97 |
+    | `16_nbody` | 40.4 | 0.69 | 3.31 | 4.82 | 3.14 |
+    | `17_spectral_norm` | 67.6 | 0.51 | 3.59 | 4.11 | 1.73 |
+    | `18_fannkuch` | 174.8 | 1.00 | 2.70 | 4.03 | 2.91 |
+    | `19_float` | 24.0 | 0.62 | 3.21 | 4.19 | 3.12 |
+    | `20_chaos` | 25.9 | 0.58 | 3.22 | 3.88 | 3.63 |
+    | `21_richards` | 141.2 | 0.62 | 2.80 | 6.17 | 5.03 |
+    | fib(28) | 13.2 | 0.89 | 3.85 | 7.80 | 3.07 |
+    | sum(range(200000)) | 0.80 | 0.67 | 8.55 | 2.37 | 2.96 |
 
 ## How it was measured
 
-On an Apple M4 Max with macOS 27.0.1, on 2026-12-24, with the versions in the
+On an Apple M4 Max with macOS 27.0.1, on 2026-12-26, with the versions in the
 first table and CPython 3.15.3, built from its source with profile-guided and
 link-time optimization:
 

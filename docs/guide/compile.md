@@ -155,15 +155,15 @@ These are some of the [27 programs](../benchmarks.md#compiled-programs) that mea
 
 | Program | orochi, interpreted | orochi, compiled | CPython 3.15.3 |
 |---|---:|---:|---:|
-| sums of ints in a loop | 57.1 | 2.5 | 100.2 |
-| recursive Fibonacci numbers | 21.3 | 1.7 | 25.0 |
-| matrix multiplication with lists of lists | 53.5 | 10.8 | 78.1 |
-| planets as objects of a class | 41.9 | 15.0 | 61.4 |
-| a binary heap, heapsort, shortest paths | 45.3 | 19.0 | 69.8 |
-| a ray tracer: classes, inheritance, floats | 49.6 | 26.5 | 58.7 |
-| a tokenizer, character by character | 54.2 | 23.8 | 54.4 |
-| word and letter counts of a text | 54.7 | 33.6 | 61.9 |
-| records as data classes, mostly sorted | 54.2 | 47.1 | 46.2 |
+| sums of ints in a loop | 50.5 | 2.6 | 100.3 |
+| recursive Fibonacci numbers | 21.9 | 1.8 | 25.2 |
+| matrix multiplication with lists of lists | 49.4 | 10.9 | 78.0 |
+| planets as objects of a class | 39.6 | 14.9 | 61.9 |
+| a binary heap, heapsort, shortest paths | 44.0 | 19.5 | 70.4 |
+| a ray tracer: classes, inheritance, floats | 48.9 | 27.0 | 59.3 |
+| a tokenizer, character by character | 54.7 | 24.5 | 55.5 |
+| word and letter counts of a text | 55.1 | 34.8 | 63.1 |
+| records as data classes, mostly sorted | 52.5 | 45.9 | 48.3 |
 
 Compiled code does not make the interpreter's own work faster: a sort with a key function, a method of `str` or `dict` on a large object, or a call into the standard library takes the time that it takes in the interpreter. To see where a program spends its time, run it with `orochi -m profiling.tracing app.py`.
 
