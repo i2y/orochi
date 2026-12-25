@@ -326,9 +326,11 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 	// HAVE_EPOLL_CREATE1: no _Py_set_inheritable.
 	_ = sizehint
 
-	// orochi: see the header.
-	runtime.AddCleanup(self, guarded_cleanup(ts, pyepoll_cleanup), self.pyEpoll_fds)
+	// orochi: see the header. opened gives the descriptor up before the clean-up gets
+	// it: a panic in between would otherwise close it twice, the second time when the
+	// number can be that of another file.
 	opened.taken()
+	runtime.AddCleanup(self, guarded_cleanup(ts, pyepoll_cleanup), self.pyEpoll_fds)
 
 	return valueOf(self)
 }

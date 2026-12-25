@@ -1030,10 +1030,12 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		return NULL
 	}
 
-	// orochi: see the header.
+	// orochi: see the header. opened gives the descriptor up before the clean-up gets
+	// it: a panic in between would otherwise close it twice, the second time when the
+	// number can be that of another file.
+	opened.taken()
 	runtime.AddCleanup(self, guarded_cleanup(ts, kqueue_queue_cleanup),
 		kqueue_queue_cleanup_arg{fds: self.kqueue_queue_fds, state: state._kqueue_tracking})
-	opened.taken()
 
 	return valueOf(self)
 }
