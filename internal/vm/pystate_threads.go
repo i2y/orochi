@@ -780,7 +780,7 @@ func PyThreadState_Clear(tstate *ThreadState) {
 
 	tstate.currentException = NULL
 
-	tstate.excState.excValue = NULL
+	tstate.excState.excValue = nil
 	tstate.forgetHeldTraceback()
 
 	/* The stack of exception states should contain just this thread. */

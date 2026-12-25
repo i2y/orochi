@@ -136,7 +136,7 @@ warm()
 			if in := &fn.funcCode.code[site]; test.op == bytecode.OpSend {
 				f.localsplus[in.A], f.localsplus[in.B] = Py_None, arg // the driver makes the awaitable
 			} else if f2 != f || pc != site+1 {
-				t.Fatalf("%s: evalFast stopped at %d (%v), want %d", test.name, pc-1, asCode(f2.fExecutable).code[pc-1].Op, site)
+				t.Fatalf("%s: evalFast stopped at %d (%v), want %d", test.name, pc-1, cast[PyCodeObject](f2.fExecutable).code[pc-1].Op, site)
 			}
 			return f
 		}

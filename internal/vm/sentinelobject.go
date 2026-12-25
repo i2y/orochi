@@ -28,10 +28,10 @@ func asSentinel(op Value) *pySentinelObject { return cast[pySentinelObject](op.O
 // frame runs the call of the sentinel, or None.
 func sentinel_caller(ts *ThreadState) Value {
 	f := _PyThreadState_GetFrame(ts)
-	if f == nil || f.fFuncobj.IsNULL() || !PyFunction_Check(f.fFuncobj) {
+	if f == nil || f.fFuncobj == nil || !PyFunction_Check(objectValue(f.fFuncobj)) {
 		return Py_None
 	}
-	r := PyFunction_GetModule(ts, f.fFuncobj)
+	r := PyFunction_GetModule(ts, objectValue(f.fFuncobj))
 	if r.IsNULL() {
 		return Py_None
 	}

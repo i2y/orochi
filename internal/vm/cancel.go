@@ -905,7 +905,7 @@ func cancel_handling(ts *ThreadState, c *ThreadCancel) bool {
 		return false
 	}
 	for item := ts.excInfo; item != nil && item != ts.handlersEnd; item = item.previous {
-		if cancel_caused(item.excValue, ts.cancelExc) {
+		if cancel_caused(objectValue(item.excValue), ts.cancelExc) {
 			return true
 		}
 	}

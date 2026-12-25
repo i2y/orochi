@@ -1916,10 +1916,10 @@ func sys__getframemodulename_impl(ts *ThreadState, module Value, depth int) Valu
 	for f != nil && (_PyFrame_IsIncomplete(f) || postDecrement(&depth) > 0) {
 		f = f.previous
 	}
-	if f == nil || f.fFuncobj.IsNULL() {
+	if f == nil || f.fFuncobj == nil {
 		return Py_None
 	}
-	fn := f.fFuncobj
+	fn := objectValue(f.fFuncobj)
 	r := PyFunction_GetModule(ts, fn)
 	if r.IsNULL() {
 		PyErr_Clear(ts)

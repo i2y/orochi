@@ -201,7 +201,7 @@ def g():
 			if in.Op != bytecode.OpStoreGlobal {
 				continue
 			}
-			frame := &AOTFrame{fExecutable: co.value(), fGlobals: asDict(globals)}
+			frame := &AOTFrame{fExecutable: co.value().O, fGlobals: asDict(globals)}
 			if !AOTSetGlobal(ts, frame, pc, int(in.B), v) {
 				t.Fatalf("AOTSetGlobal of %s does nothing", name)
 			}

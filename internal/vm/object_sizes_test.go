@@ -22,6 +22,10 @@ func TestObjectSizes(t *testing.T) {
 		{"FutureObj", unsafe.Sizeof(FutureObj{}), 144},
 		{"TaskObj", unsafe.Sizeof(TaskObj{}), 192},
 		{"ElementObject", unsafe.Sizeof(ElementObject{}), 64},
+		{"_PyInterpreterFrame", unsafe.Sizeof(_PyInterpreterFrame{}), 112},
+		{"genFrame", unsafe.Sizeof(genFrame{}), 128},
+		{"PyFrameObject", unsafe.Sizeof(PyFrameObject{}), 176},
+		{"frameExtras", unsafe.Sizeof(frameExtras{}), 40},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
 	} {
 		if x.size > x.most {
@@ -240,4 +244,95 @@ e = ET.Element('a'); e.__setstate__({'tag': 'z', '_children': [], 'attrib': {}, 
 show(e)
 e.clear(); show(e)
 `)
+}
+
+// TestFrameFields compares with CPython the parts of a frame object that few
+// frames have: a trace function of any type, variables that only f_locals has, and
+// what refers to them.
+func TestFrameFields(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc, sys
+def names(x): return sorted(type(y).__name__ for y in x)
+def f(n):
+    a, b = n, [n]
+    frame = sys._getframe()
+    for trace in 5, 1.5, None, len, 'text':
+        frame.f_trace = trace
+        print(repr(frame.f_trace), frame.f_trace is trace)
+    del frame.f_trace
+    print(frame.f_trace)
+    view = frame.f_locals
+    print(sorted(view), len(view), 'x' in view)
+    view['x'] = 1; view['a'] = 'new'; view[2] = 'two'
+    print(a, sorted(map(str, view)), len(view), view['x'], view[2], view.get('y'), sorted(map(str, frame.f_locals)))
+    print(view.pop('x'), 'x' in view, view.pop('x', 'gone'), view.setdefault('z', 3), dict(view)['z'])
+    for name in 'a', 'nothing':
+        try: view.pop(name)
+        except (ValueError, KeyError) as e: print(type(e).__name__, e)
+    print(sorted(map(str, locals())), sorted(map(str, dict(view))), len(view))
+    return frame
+frame = f(1)
+print(sorted(map(str, frame.f_locals)), frame.f_locals['z'], frame.f_locals['a'], frame.f_lineno)
+frame.f_trace = 7
+print(frame.f_trace, 7 in gc.get_referents(frame), any(isinstance(x, dict) and x.get('z') == 3 for x in gc.get_referents(frame)))
+frame.clear()
+print(sorted(map(str, frame.f_locals)), frame.f_trace)
+def gen(n):
+    x = n
+    try: yield sys._getframe()
+    except KeyError as e: x = e
+    yield x, sys.exception()
+    raise ValueError(x)
+for n in range(3):
+    g = gen(n); fr = next(g)
+    fr.f_locals['extra'] = n
+    print(sorted(fr.f_locals), fr.f_locals['extra'], fr.f_generator is g)
+    try: raise OSError(n)
+    except OSError: print(g.throw(KeyError(n)), repr(sys.exception()))
+    try: next(g)
+    except ValueError as e:
+        tb = e.__traceback__.tb_next
+        print(repr(e), repr(e.__context__), sorted(tb.tb_frame.f_locals), tb.tb_frame is fr, fr.f_generator)
+def many(k):
+    # functions of 0 to 12 variables, whose frames an exception keeps
+    names = [f'v{i}' for i in range(k)]
+    body = ''.join(f'    {v} = [{i}]\n' for i, v in enumerate(names))
+    ns = {}
+    exec('def h():\n' + body + '    1 / 0\n', ns)
+    try: ns['h']()
+    except ZeroDivisionError as e: return e.__traceback__.tb_next.tb_frame.f_locals
+for k in range(13): print(k, dict(many(k)))
+def level(n):
+    try: raise KeyError(n)
+    except KeyError:
+        if n: level(n - 1)
+        print(n, repr(sys.exception()), repr(sys.exception().__context__))
+level(3)
+print(sys.exception())
+`)
+}
+
+// TestFrameSizes checks the frame object with room for its variables: each size of
+// the room fills one of Go's size classes.
+func TestFrameSizes(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		size uintptr
+	}{
+		{"0", unsafe.Sizeof(PyFrameObject{})},
+		{"1", unsafe.Sizeof(frameObjectRoom[[1]Value]{})},
+		{"3", unsafe.Sizeof(frameObjectRoom[[3]Value]{})},
+		{"5", unsafe.Sizeof(frameObjectRoom[[5]Value]{})},
+		{"9", unsafe.Sizeof(frameObjectRoom[[9]Value]{})},
+	} {
+		if class := cap(append([]byte(nil), make([]byte, c.size)...)); class != int(c.size) {
+			t.Errorf("a frame object with room for %s variables: %d bytes in a class of %d", c.name, c.size, class)
+		}
+	}
+	for n := range 12 {
+		f := _PyFrame_New_NoTrack(&PyCodeObject{coNlocalsplus: n})
+		if len(f.data.localsplus) != n || cap(f.data.localsplus) != n {
+			t.Errorf("%d variables: %d of %d", n, len(f.data.localsplus), cap(f.data.localsplus))
+		}
+	}
 }

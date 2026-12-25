@@ -809,7 +809,7 @@ type ThreadState struct {
 // errStackItem is an entry of the stack of exceptions being handled:
 // CPython's _PyErr_StackItem.
 type errStackItem struct {
-	excValue Value
+	excValue *Object // the exception, None or nil
 	previous *errStackItem
 }
 

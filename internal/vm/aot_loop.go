@@ -96,7 +96,7 @@ func newAOTCodeState(co *PyCodeObject) *aotCodeState {
 
 // AOTIsModuleFrame reports whether the locals of frame are its globals.
 func AOTIsModuleFrame(frame *AOTFrame) bool {
-	return frame.fGlobals != nil && frame.fLocals.O == &frame.fGlobals.Object
+	return frame.fGlobals != nil && frame.fLocals == &frame.fGlobals.Object
 }
 
 // aotInstall puts the private operations for the compiled code of co into

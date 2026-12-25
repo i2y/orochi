@@ -82,4 +82,6 @@ func AOTCalleeWith(v Value, f *AOTFunc, fn *PyFunctionObject) *PyFunctionObject 
 }
 
 // AOTFrameFunction returns the function whose code runs in frame.
-func AOTFrameFunction(frame *AOTFrame) *PyFunctionObject { return asFunction(frame.fFuncobj) }
+func AOTFrameFunction(frame *AOTFrame) *PyFunctionObject {
+	return cast[PyFunctionObject](frame.fFuncobj)
+}

@@ -534,7 +534,7 @@ func aotRecorderMethod(f func(r *AOTRecorder, frame *_PyInterpreterFrame, args [
 		MlName: "record",
 		MlMeth: methFastcall(func(ts *ThreadState, self Value, args []Value) Value {
 			r, frame := ts.interp.runtime.aotRecorder, ts.whatFrame
-			if r == nil || frame == nil || !PyCode_Check(frame.fExecutable) {
+			if r == nil || frame == nil || !PyCode_Check(objectValue(frame.fExecutable)) {
 				return monitoringDISABLE
 			}
 			r.ts = ts
@@ -683,7 +683,7 @@ func (p *aotRecParam) value(frame *_PyInterpreterFrame) Value {
 
 // start is PY_START.
 func (r *AOTRecorder) start(frame *_PyInterpreterFrame, args []Value) bool {
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	c := r.codes[co]
 	if c == nil {
 		if name, path := r.dictStr(frame.fGlobals, _Py_ID.__name__), r.path(co.coFilename.goString()); path != "" && co.coFlags&CO_OPTIMIZED == 0 && co.coQualname.goString() == "<module>" {
@@ -733,7 +733,7 @@ func (r *AOTRecorder) start(frame *_PyInterpreterFrame, args []Value) bool {
 
 // result is PY_RETURN, whose third argument is the result.
 func (r *AOTRecorder) result(frame *_PyInterpreterFrame, args []Value) bool {
-	c := r.codes[asCode(frame.fExecutable)]
+	c := r.codes[cast[PyCodeObject](frame.fExecutable)]
 	if c == nil {
 		return false
 	}
@@ -762,7 +762,7 @@ func (r *AOTRecorder) result(frame *_PyInterpreterFrame, args []Value) bool {
 
 // yield is PY_YIELD, whose third argument is the value.
 func (r *AOTRecorder) yield(frame *_PyInterpreterFrame, args []Value) bool {
-	c := r.codes[asCode(frame.fExecutable)]
+	c := r.codes[cast[PyCodeObject](frame.fExecutable)]
 	if c == nil {
 		return false
 	}
@@ -775,7 +775,7 @@ func (r *AOTRecorder) yield(frame *_PyInterpreterFrame, args []Value) bool {
 // jump is JUMP: the types of the variables at the back edge of a loop, as the
 // next turn finds them.
 func (r *AOTRecorder) jump(frame *_PyInterpreterFrame, args []Value) bool {
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	c := r.codes[co]
 	pc := frame.instrPtr
 	if c == nil || co.coMonitoring == nil || pc < 0 || pc >= len(co.coMonitoring.generic) {
@@ -820,7 +820,7 @@ func (r *AOTRecorder) jump(frame *_PyInterpreterFrame, args []Value) bool {
 // call is CALL, whose third argument is the callable and whose fourth is its
 // first argument.
 func (r *AOTRecorder) call(frame *_PyInterpreterFrame, args []Value) bool {
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	c := r.codes[co]
 	if c == nil {
 		return false

@@ -640,7 +640,7 @@ func (r *coroReport) standIn(ts *ThreadState) Value {
 	}
 	gen.giFrame = allocGenFrame(_PyFrame_NumSlotsForCodeObject(r.code))
 	frame := gen.iframe()
-	frame.fExecutable = r.code.value()
+	frame.fExecutable = r.code.value().O
 	frame.fGlobals = asDict(PyDict_New())
 	frame.fBuiltins = ts.interp.builtins
 	frame.instrPtr = r.instrPtr

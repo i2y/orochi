@@ -541,7 +541,7 @@ func neededElsewhere(ts *ThreadState, need func(o *Object) bool) (call *finalize
 func (c *finalizerCall) has(ts *ThreadState, need func(o *Object) bool) bool {
 	frame := ts.currentFrame
 	for n := 0; frame != nil && frame != c.frame && n < 100; n, frame = n+1, frame.previous {
-		if !PyCode_Check(frame.fExecutable) {
+		if !PyCode_Check(objectValue(frame.fExecutable)) {
 			continue
 		}
 		vars := frame.localsplus
@@ -693,7 +693,7 @@ func framesFind(ts *ThreadState, addr uintptr) *Object {
 // frameFind looks among the variables of frame and of the module whose code it
 // runs.
 func frameFind(frame *_PyInterpreterFrame, addr uintptr) *Object {
-	if !PyCode_Check(frame.fExecutable) {
+	if !PyCode_Check(objectValue(frame.fExecutable)) {
 		return nil
 	}
 	// The registers after the variables may still hold what an expression has
@@ -709,12 +709,12 @@ func frameFind(frame *_PyInterpreterFrame, addr uintptr) *Object {
 			return o
 		}
 	}
-	if frame.fLocals.IsNULL() || !PyDict_Check(frame.fLocals) {
+	if frame.fLocals == nil || !PyDict_Check(objectValue(frame.fLocals)) {
 		return nil
 	}
 	pos := 0
 	var key, value Value
-	for n := 0; n < 4096 && PyDict_Next(frame.fLocals, &pos, &key, &value); n++ {
+	for n := 0; n < 4096 && PyDict_Next(objectValue(frame.fLocals), &pos, &key, &value); n++ {
 		if uintptr(unsafe.Pointer(value.O)) == addr {
 			return value.O
 		}

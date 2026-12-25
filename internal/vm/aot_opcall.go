@@ -9,7 +9,7 @@ import "github.com/i2y/orochi/internal/bytecode"
 
 // AOTCall is the CALL at pc.
 func AOTCall(ts *ThreadState, frame *AOTFrame, pc int) Value {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	in := &code.code[pc]
 	if kind := cacheOf(code, in).kind; in.Op == bytecode.OpCallNative && kind != cacheCallInit && kind != cacheCallPyVariadic && kind != cacheCallHandle {
 		out := in.A
@@ -44,7 +44,7 @@ func aotCallResult(frame *AOTFrame, out int32, res Value) Value {
 
 // AOTCallKw is the CALL_KW at pc.
 func AOTCallKw(ts *ThreadState, frame *AOTFrame, pc int) Value {
-	return aotCallAdaptive(ts, frame, asCode(frame.fExecutable), pc)
+	return aotCallAdaptive(ts, frame, cast[PyCodeObject](frame.fExecutable), pc)
 }
 
 // aotCallAdaptive is the CALL or CALL_KW at pc, but for the hits of AOTCall.
@@ -277,7 +277,7 @@ func aotCallClass(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, 
 // AOTCallEx is the CALL_FUNCTION_EX at pc.
 func AOTCallEx(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	framestressBeforeCall(ts)
-	in := &asCode(frame.fExecutable).code[pc]
+	in := &cast[PyCodeObject](frame.fExecutable).code[pc]
 	regs := frame.localsplus
 	out, base := in.A, int(in.B)
 	callable, callargs, kwargs := regs[base], regs[base+2], regs[base+3]

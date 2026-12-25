@@ -86,10 +86,10 @@ const (
 // greenlet that does not run.
 func keepOperands(f *PyFrameObject) {
 	frame := f.fFrame
-	if f.operands != nil || frame.instrPtr < 0 || !PyCode_Check(frame.fExecutable) {
+	if f.extras != nil && f.extras.operands != nil || frame.instrPtr < 0 || !PyCode_Check(objectValue(frame.fExecutable)) {
 		return
 	}
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	if frame.instrPtr >= len(code.code) {
 		return
 	}
@@ -97,7 +97,7 @@ func keepOperands(f *PyFrameObject) {
 	b, c, ok := specialRegisters(instrBaseOp(code, in, frame.instrPtr), in)
 	// frame.clear() can have taken the registers.
 	if ok && int(max(b, c)) < len(frame.localsplus) {
-		f.operands = &[2]Value{frame.localsplus[b], frame.localsplus[c]}
+		f.withExtras().operands = &[2]Value{frame.localsplus[b], frame.localsplus[c]}
 	}
 }
 
@@ -117,9 +117,10 @@ func specialRegisters(op bytecode.Op, in *bytecode.Instr) (b, c int32, ok bool) 
 // specialOperands returns the operands with which in, the instruction op of frame, has
 // entered a special method.
 func specialOperands(frame *_PyInterpreterFrame, op bytecode.Op, in *bytecode.Instr) (b, c Value) {
-	if f := frame.frameObj; f != nil && f.operands != nil {
-		b, c = f.operands[0], f.operands[1]
-		f.operands = nil
+	if f := frame.frameObj; f != nil && f.extras != nil && f.extras.operands != nil {
+		x := f.extras
+		b, c = x.operands[0], x.operands[1]
+		x.operands = nil
 		return b, c
 	}
 	if rb, rc, ok := specialRegisters(op, in); ok {
@@ -245,8 +246,8 @@ func enterSpecialOf(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 		return nativeCallRefused
 	}
 	frame.instrPtr = pc
-	if f := frame.frameObj; f != nil {
-		f.operands = nil
+	if f := frame.frameObj; f != nil && f.extras != nil {
+		f.extras.operands = nil
 	}
 	framestressBeforeCall(ts)
 	next := &fchunk.frames[ftop]
@@ -263,9 +264,9 @@ func enterSpecialOf(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 	if rule != 0 {
 		next.special, next.genSize = frameRule, rule
 	}
-	next.fExecutable.O = &callcode.Object
+	next.fExecutable = &callcode.Object
 	next.previous = frame
-	next.fFuncobj.O = &fn.Object
+	next.fFuncobj = &fn.Object
 	next.fGlobals = globals
 	next.fBuiltins = builtins
 	next.localsplus = locals

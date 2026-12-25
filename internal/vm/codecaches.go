@@ -161,7 +161,7 @@ func bodyEnded(ts *ThreadState, co *PyCodeObject) {
 	for t := interp.threads.head; t != nil; t = t.next {
 		for top := range t.frameChains {
 			for frame := top; frame != nil; frame = frame.previous {
-				if frame.fExecutable.O == &co.Object {
+				if frame.fExecutable == &co.Object {
 					return
 				}
 			}
@@ -188,8 +188,8 @@ func dropYoungCaches(interp *Interpreter) {
 		for ts := interp.threads.head; ts != nil; ts = ts.next {
 			for top := range ts.frameChains {
 				for frame := top; frame != nil; frame = frame.previous {
-					if !frame.fExecutable.IsNULL() && PyCode_Check(frame.fExecutable) {
-						asCode(frame.fExecutable).coRunning = running
+					if frame.fExecutable != nil && PyCode_Check(objectValue(frame.fExecutable)) {
+						cast[PyCodeObject](frame.fExecutable).coRunning = running
 					}
 				}
 			}

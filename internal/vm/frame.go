@@ -40,12 +40,12 @@ const (
 // read; dead ones may be stale until the frame sweep, and clearing a frame
 // (_PyFrame_ClearLocals) sets every register to NULL.
 type _PyInterpreterFrame struct {
-	fExecutable Value // code object or None
+	fExecutable *Object // code object or None
 	previous    *_PyInterpreterFrame
-	fFuncobj    Value       // Only valid if not on C stack
+	fFuncobj    *Object     // Only valid if not on C stack
 	fGlobals    *DictObject // Only valid if not on C stack
 	fBuiltins   *DictObject // Only valid if not on C stack; see builtinsValue
-	fLocals     Value       // may be NULL. Only valid if not on C stack
+	fLocals     *Object     // may be nil. Only valid if not on C stack
 	// The frame object, may be NULL. Only valid if not on C stack
 	frameObj *PyFrameObject
 	instrPtr int // Instruction currently executing (or about to begin)
@@ -83,8 +83,8 @@ type _PyInterpreterFrame struct {
 
 	// initObj is the object a constructor frame initializes. RETURN_VALUE
 	// replaces its None by this object, as CPython's CALL_ALLOC_AND_ENTER_INIT;
-	// it is NULL in every other frame.
-	initObj Value
+	// it is nil in every other frame.
+	initObj *Object
 
 	// localsplus holds the fast locals, the cells and free variables, and
 	// the temporary registers.
@@ -100,12 +100,12 @@ func (frame *_PyInterpreterFrame) atStore() bool {
 	return frame.frameObj != nil && frame.frameObj.fKeptAt == frameAtStore
 }
 
-// keeps reports whether fKept has the value of the variable in the register r.
+// keeps reports whether the extras have the value of the variable in the register r.
 func (f *PyFrameObject) keeps(r int) bool {
 	if f.fKeptAt <= 0 {
 		return false
 	}
-	co := asCode(f.fFrame.fExecutable)
+	co := cast[PyCodeObject](f.fFrame.fExecutable)
 	in := &monitoringBaseInstructions(co)[f.fKeptAt-1]
 	return int(in.A) == r && in.StoresVariable(co.coNlocalsplus)
 }
@@ -179,21 +179,21 @@ func (frame *_PyInterpreterFrame) isEntry() bool { return frame.special&frameEnt
 // setLocals sets the locals mapping of frame.
 func (frame *_PyInterpreterFrame) setLocals(locals Value) {
 	frame.special |= frameRare
-	frame.fLocals = locals
+	frame.fLocals = locals.O
 }
 
 // setInitObj makes frame, that of an __init__, return obj.
 func (frame *_PyInterpreterFrame) setInitObj(obj Value) {
 	frame.special |= frameRare
-	frame.initObj = obj
+	frame.initObj = obj.O
 }
 
 // clearSpecial makes frame, which is popped, one without rare fields.
 func (frame *_PyInterpreterFrame) clearSpecial() {
-	frame.fLocals = NULL
+	frame.fLocals = nil
 	frame.frameObj = nil
 	frame.gen = nil
-	frame.initObj = NULL
+	frame.initObj = nil
 	frame.owner = FRAME_OWNED_BY_THREAD
 	frame.special, frame.genSize = 0, 0
 }
@@ -210,7 +210,9 @@ func (frame *_PyInterpreterFrame) ofGenerator() bool {
 }
 
 // _PyFrame_GetCode returns the code object that frame runs.
-func _PyFrame_GetCode(frame *_PyInterpreterFrame) *PyCodeObject { return asCode(frame.fExecutable) }
+func _PyFrame_GetCode(frame *_PyInterpreterFrame) *PyCodeObject {
+	return cast[PyCodeObject](frame.fExecutable)
+}
 
 // _PyFrame_NumSlotsForCodeObject returns the number of Values of the
 // localsplus of a frame that runs code. orochi: CPython's co_framesize
@@ -253,9 +255,9 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 // frame is a new or a popped one, whose rare fields are zero (frameRare).
 func _PyFrame_Initialize(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObject, locals Value, code *PyCodeObject, previous *_PyInterpreterFrame) {
 	frame.previous = previous
-	frame.fFuncobj = valueOf(fn)
+	frame.fFuncobj = valueOf(fn).O
 	codeReady(ts, code)
-	frame.fExecutable = code.value()
+	frame.fExecutable = code.value().O
 	frame.fBuiltins = fn.funcBuiltins
 	frame.fGlobals = fn.funcGlobals
 	frame.instrPtr = 0
@@ -278,9 +280,9 @@ func pushCallFrame(ts *ThreadState, fn *PyFunctionObject, previous *_PyInterpret
 	framestressCheckFree(frame)
 	globals, builtins := fn.funcGlobals, fn.funcBuiltins
 	frame.instrPtr = 0
-	frame.fExecutable = code.value()
+	frame.fExecutable = code.value().O
 	frame.previous = previous
-	frame.fFuncobj = valueOf(fn)
+	frame.fFuncobj = valueOf(fn).O
 	frame.fGlobals = globals
 	frame.fBuiltins = builtins
 	return frame
@@ -382,7 +384,7 @@ type frameChunk struct {
 // use since the last sweep.
 func (chunk *frameChunk) usedAbove() int {
 	end := chunk.top
-	for end < frameChunkLen && chunk.frames[end].fExecutable.O != nil {
+	for end < frameChunkLen && chunk.frames[end].fExecutable != nil {
 		end++
 	}
 	return end
@@ -528,7 +530,7 @@ type PyFrameObject struct {
 	Object
 	fBack         *PyFrameObject       // previous frame, or NULL
 	fFrame        *_PyInterpreterFrame // points to the frame data
-	fTrace        Value                // Trace function
+	fTrace        valueRef             // Trace function
 	fLineno       int                  // Current line number. Only valid if non-zero
 	fTraceLines   bool                 // Emit per-line trace events?
 	fTraceOpcodes bool                 // Emit per-opcode trace events?
@@ -538,22 +540,14 @@ type PyFrameObject struct {
 	fLocalsWritten bool
 	// fKeptAt is one more than the index of the instruction that runs while that one
 	// has an INSTRUCTION event after it (monitoringPendInstruction), and if it writes
-	// a variable, fKept points to the value that the variable had, or to NULL.
+	// a variable, the extras keep the value that the variable had (kept).
 	// fKeptAt is frameAtStore while the frame is at the store that the instruction at
 	// its instrPtr does itself: in the callbacks of the INSTRUCTION event of the
 	// store, and when one has raised, until the frame goes on. Else it is zero, and
-	// fKept is nil or points to NULL.
+	// kept is NULL.
 	fKeptAt int32
-	fKept   *Value
-	// operands are those of an instruction that can enter a special method, as they
-	// were before f_locals wrote a register of the frame while it ran, or nil
-	// (keepOperands in specials.go).
-	operands     *[2]Value
-	fExtraLocals Value // Dict for locals set by users using f_locals, could be NULL
-	// This is purely for backwards compatibility for PyEval_GetLocals.
-	// PyEval_GetLocals requires a borrowed reference so the actual reference
-	// is stored here
-	fLocalsCache Value
+	// extras are the parts that few frame objects have, or nil.
+	extras *frameExtras
 	// fGenerator is the generator of the frame while that is suspended.
 	// orochi: a frame object does not own the generator whose frame it shows;
 	// in C it points into the generator without a reference.
@@ -562,6 +556,40 @@ type PyFrameObject struct {
 	// of has ended (C's _f_frame_data). Its localsplus are the slots that
 	// _PyFrame_New_NoTrack allocates with the frame object.
 	data _PyInterpreterFrame
+}
+
+// frameExtras are the parts of a frame object that few have: a traceback keeps a
+// frame object for each frame that an exception has left.
+type frameExtras struct {
+	// locals is f_extra_locals: the dict for the locals that users set through
+	// f_locals, or nil.
+	locals *Object
+	// localsCache is f_locals_cache: PyEval_GetLocals returns a borrowed reference,
+	// so the frame object keeps the dict. It is nil when there is none.
+	localsCache *Object
+	// operands are those of an instruction that can enter a special method, as they
+	// were before f_locals wrote a register of the frame while it ran, or nil
+	// (keepOperands in specials.go).
+	operands *[2]Value
+	// kept is the value that a variable had before its store
+	// (PyFrameObject.fKeptAt), or NULL.
+	kept Value
+}
+
+// extraLocals returns f_extra_locals, a dict or NULL.
+func (f *PyFrameObject) extraLocals() Value {
+	if f.extras == nil {
+		return NULL
+	}
+	return objectValue(f.extras.locals)
+}
+
+// withExtras returns the extras of f to set one.
+func (f *PyFrameObject) withExtras() *frameExtras {
+	if f.extras == nil {
+		f.extras = new(frameExtras)
+	}
+	return f.extras
 }
 
 // PyFrame_Check reports whether op is a frame object.
@@ -622,7 +650,7 @@ func _PyFrame_ClearLocals(frame *_PyInterpreterFrame) {
 	// orochi: every register (C clears the values below the stack pointer
 	// and moves the stack pointer down to the localsplus).
 	clear(frame.localsplus)
-	frame.fLocals = NULL
+	frame.fLocals = nil
 }
 
 // _PyFrame_ClearExceptCode clears frame, a frame of the thread, handing its
@@ -646,14 +674,14 @@ func _PyFrame_ClearExceptCode(ts *ThreadState, frame *_PyInterpreterFrame) {
 		return
 	}
 	_PyFrame_ClearLocals(frame)
-	frame.fFuncobj = NULL
+	frame.fFuncobj = nil
 }
 
 /* Unstable API functions */
 
 // PyUnstable_InterpreterFrame_GetCode returns the code object of frame.
 func PyUnstable_InterpreterFrame_GetCode(frame *_PyInterpreterFrame) Value {
-	return frame.fExecutable
+	return objectValue(frame.fExecutable)
 }
 
 // PyUnstable_InterpreterFrame_GetLasti returns the offset of the

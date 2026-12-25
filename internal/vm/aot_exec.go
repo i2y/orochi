@@ -10,7 +10,7 @@ import "github.com/i2y/orochi/internal/bytecode"
 //
 // orochi: none of this is CPython's.
 func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	in := &code.code[pc]
 	// Read once: the operation in the code changes when the Python code that
 	// the instruction calls turns tracing or monitoring on or off. The
@@ -241,11 +241,11 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, i
 	switch in.Op {
 	case bytecode.OpDeleteName:
 		name := code.coNames.ObItem[in.B]
-		if frame.fLocals.IsNULL() {
+		if frame.fLocals == nil {
 			PyErr_Format(ts, PyExc_SystemError, "no locals when deleting %R", name)
 			return false
 		}
-		if PyObject_DelItem(ts, frame.fLocals, name) != 0 {
+		if PyObject_DelItem(ts, objectValue(frame.fLocals), name) != 0 {
 			_PyEval_FormatExcCheckArg(ts, PyExc_NameError, NAME_ERROR_MSG, name)
 			return false
 		}
@@ -284,19 +284,19 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, i
 		}
 
 	case bytecode.OpLoadLocals:
-		if res = frame.fLocals; res.IsNULL() {
+		if res = objectValue(frame.fLocals); res.IsNULL() {
 			PyErr_SetString(ts, PyExc_SystemError, "no locals found")
 		}
 
 	case bytecode.OpSetupAnnotations:
-		if frame.fLocals.IsNULL() {
+		if frame.fLocals == nil {
 			PyErr_Format(ts, PyExc_SystemError, "no locals found when setting up annotations")
 			return false
 		}
-		if PyMapping_GetOptionalItem(ts, frame.fLocals, _Py_ID.__annotations__.value(), &res) < 0 {
+		if PyMapping_GetOptionalItem(ts, objectValue(frame.fLocals), _Py_ID.__annotations__.value(), &res) < 0 {
 			return false
 		}
-		return !res.IsNULL() || PyObject_SetItem(ts, frame.fLocals, _Py_ID.__annotations__.value(), PyDict_New()) == 0
+		return !res.IsNULL() || PyObject_SetItem(ts, objectValue(frame.fLocals), _Py_ID.__annotations__.value(), PyDict_New()) == 0
 
 	case bytecode.OpLoadSuperAttr:
 		return loadSuperAttr(ts, code, regs, in, pc)

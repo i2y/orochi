@@ -137,7 +137,7 @@ func host_mark(ts *ThreadState, mark *HostMark) {
 	mark.call, mark.host = call, ts.hostDepth
 	mark.depth, mark.cRemaining = int32(interp.recursionLimit-ts.pyRecursionRemaining), int32(ts.cRecursionRemaining)
 	frame, excInfo, context, loop, task := ts.currentFrame, ts.excInfo, ts.contextState.context.O, ts.asyncioRunningLoop.O, ts.asyncioRunningTask.O
-	exc := excInfo.excValue.O
+	exc := excInfo.excValue
 	mark.frame, mark.excInfo, mark.exc, mark.context, mark.loop, mark.task = frame, excInfo, exc, context, loop, task
 	if data := ts.datastack; data != nil {
 		mark.data, mark.dataTop = data, int32(data.top)
@@ -360,7 +360,7 @@ func thread_unwind(ts *ThreadState, mark *HostMark) {
 	ts.forgetHeldTraceback()
 	ts.currentException, ts.excFresh = NULL, false
 	ts.excInfo = mark.excInfo
-	ts.excInfo.excValue = Value{O: mark.exc}
+	ts.excInfo.excValue = mark.exc
 	ts.pyRecursionRemaining, ts.cRecursionRemaining = interp.recursionLimit-int(mark.depth), int(mark.cRemaining)
 	if n := had.reprs; len(ts.reprStack) > n {
 		clear(ts.reprStack[n:])
@@ -438,7 +438,7 @@ func locks_unwind(ts *ThreadState, frame *_PyInterpreterFrame) {
 	if frame.owner == FRAME_OWNED_BY_INTERPRETER || _PyFrame_IsIncomplete(frame) {
 		return
 	}
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	if code.coAOT != nil {
 		return // the locks can be in variables of the compiled code
 	}

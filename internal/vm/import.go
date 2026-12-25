@@ -2980,7 +2980,7 @@ func _PyImport_LazyImportModuleLevelObject(ts *ThreadState,
 	}
 
 	frame := _PyEval_GetFrame(ts)
-	if frame == nil || !Is(frame.fLocals, frame.fGlobals.value()) {
+	if frame == nil || !Is(objectValue(frame.fLocals), frame.fGlobals.value()) {
 		PyErr_SetString(ts, PyExc_SyntaxError,
 			"'lazy import' is only allowed at module level")
 		return NULL

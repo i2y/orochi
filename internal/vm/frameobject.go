@@ -190,7 +190,7 @@ func framelocalsproxy_getitem(ts *ThreadState, self, key Value) Value {
 
 	// Okay not in the fast locals, try extra locals
 
-	extra := frame.fExtraLocals
+	extra := frame.extraLocals()
 	if !extra.IsNULL() {
 		if PyDict_GetItemRef(ts, extra, key, &value) < 0 {
 			return NULL
@@ -253,7 +253,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 			fast[i] = value
 			frame.fLocalsWritten = true
 			if frame.keeps(i) {
-				*frame.fKept = value
+				frame.withExtras().kept = value
 			}
 		}
 		return 0
@@ -261,7 +261,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 
 	// Okay not in the fast locals, try extra locals
 
-	extra := frame.fExtraLocals
+	extra := frame.extraLocals()
 
 	if extra.IsNULL() {
 		if value.IsNULL() {
@@ -269,7 +269,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 			return -1
 		}
 		extra = PyDict_New()
-		frame.fExtraLocals = extra
+		frame.withExtras().locals = extra.O
 	}
 
 	if value.IsNULL() {
@@ -336,11 +336,11 @@ func framelocalsproxy_keys(ts *ThreadState, self Value) Value {
 	}
 
 	// Iterate through the extra locals
-	if !frame.fExtraLocals.IsNULL() {
+	if extra := frame.extraLocals(); !extra.IsNULL() {
 		i := 0
 		var key, value Value
 
-		for PyDict_Next(frame.fExtraLocals, &i, &key, &value) {
+		for PyDict_Next(extra, &i, &key, &value) {
 			if PyList_Append(ts, names, key) < 0 {
 				return NULL
 			}
@@ -491,10 +491,10 @@ func framelocalsproxy_values(ts *ThreadState, self Value) Value {
 	}
 
 	// Iterate through the extra locals
-	if !frame.fExtraLocals.IsNULL() {
+	if extra := frame.extraLocals(); !extra.IsNULL() {
 		j := 0
 		var key, value Value
-		for PyDict_Next(frame.fExtraLocals, &j, &key, &value) {
+		for PyDict_Next(extra, &j, &key, &value) {
 			if PyList_Append(ts, values, value) < 0 {
 				return NULL
 			}
@@ -524,10 +524,10 @@ func framelocalsproxy_items(ts *ThreadState, self Value) Value {
 	}
 
 	// Iterate through the extra locals
-	if !frame.fExtraLocals.IsNULL() {
+	if extra := frame.extraLocals(); !extra.IsNULL() {
 		j := 0
 		var key, value Value
-		for PyDict_Next(frame.fExtraLocals, &j, &key, &value) {
+		for PyDict_Next(extra, &j, &key, &value) {
 			pair := PyTuple_Pack(key, value)
 
 			if PyList_Append(ts, items, pair) < 0 {
@@ -545,8 +545,8 @@ func framelocalsproxy_length(ts *ThreadState, self Value) int {
 	co := _PyFrame_GetCode(frame.fFrame)
 	size := 0
 
-	if !frame.fExtraLocals.IsNULL() {
-		size += PyDict_Size(ts, frame.fExtraLocals)
+	if extra := frame.extraLocals(); !extra.IsNULL() {
+		size += PyDict_Size(ts, extra)
 	}
 
 	for i := 0; i < co.coNlocalsplus; i++ {
@@ -569,7 +569,7 @@ func framelocalsproxy_contains(ts *ThreadState, self, key Value) int {
 		return 1
 	}
 
-	extra := frame.fExtraLocals
+	extra := frame.extraLocals()
 	if !extra.IsNULL() {
 		return PyDict_Contains(ts, extra, key)
 	}
@@ -684,7 +684,8 @@ func framelocalsproxy_pop(ts *ThreadState, self Value, args []Value) Value {
 
 	var result Value
 
-	if frame.fExtraLocals.IsNULL() {
+	extra := frame.extraLocals()
+	if extra.IsNULL() {
 		if !defaultValue.IsNULL() {
 			return defaultValue
 		}
@@ -692,7 +693,7 @@ func framelocalsproxy_pop(ts *ThreadState, self Value, args []Value) Value {
 		return NULL
 	}
 
-	if PyDict_Pop(ts, frame.fExtraLocals, key, &result) < 0 {
+	if PyDict_Pop(ts, extra, key, &result) < 0 {
 		return NULL
 	}
 
@@ -756,13 +757,13 @@ func frame_locals_get_impl(ts *ThreadState, self *PyFrameObject) Value {
 	co := _PyFrame_GetCode(self.fFrame)
 
 	if co.coFlags&CO_OPTIMIZED == 0 && !_PyFrame_HasHiddenLocals(self.fFrame) {
-		if self.fFrame.fLocals.IsNULL() {
+		if self.fFrame.fLocals == nil {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
 			self.fFrame.setLocals(PyDict_New())
 		}
-		return self.fFrame.fLocals
+		return objectValue(self.fFrame.fLocals)
 	}
 
 	return _PyFrameLocalsProxy_New(ts, self)
@@ -949,7 +950,7 @@ func frame_trace_opcodes_set_impl(ts *ThreadState, self *PyFrameObject, value Va
 	}
 	if Is(value, Py_True) {
 		self.fTraceOpcodes = true
-		if !self.fTrace.IsNULL() {
+		if !self.fTrace.isNULL() {
 			return _PyEval_SetOpcodeTrace(ts, self, true)
 		}
 	} else {
@@ -2029,9 +2030,9 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 		if popped.kind == jumpExcept && popped.reg >= 0 {
 			/* Pop exception stack as well as the evaluation stack */
 			if exc := self.fFrame.localsplus[popped.reg]; Is(exc, Py_None) {
-				ts.excInfo.excValue = NULL
+				ts.excInfo.excValue = nil
 			} else if !exc.IsNULL() && PyExceptionInstance_Check(exc) {
-				ts.excInfo.excValue = exc
+				ts.excInfo.excValue = exc.O
 			}
 		}
 		startSlots = startSlots[:len(startSlots)-1]
@@ -2069,7 +2070,7 @@ Return the trace function for this frame, or None if no trace function is set.
 [clinic start generated code]*/
 
 func frame_trace_get_impl(ts *ThreadState, self *PyFrameObject) Value {
-	trace := self.fTrace
+	trace := self.fTrace.value()
 	if trace.IsNULL() {
 		trace = Py_None
 	}
@@ -2093,8 +2094,8 @@ func frame_trace_set_impl(ts *ThreadState, self *PyFrameObject, value Value) int
 	if Is(value, Py_None) {
 		value = NULL
 	}
-	if !Is(value, self.fTrace) {
-		self.fTrace = value
+	if !Is(value, self.fTrace.value()) {
+		self.fTrace = valueRefOf(value)
 		if !value.IsNULL() && self.fTraceOpcodes {
 			return _PyEval_SetOpcodeTrace(ts, self, true)
 		}
@@ -2131,15 +2132,16 @@ func frame_generator_get(ts *ThreadState, self Value, closure any) Value {
 // locals of the frame object op, which owns its frame.
 func frame_tp_clear(ts *ThreadState, op Value) int {
 	f := asFrame(op)
-	f.fTrace = NULL
-	f.fExtraLocals = NULL
-	f.fLocalsCache = NULL
+	f.fTrace = valueRef{}
+	if x := f.extras; x != nil {
+		x.locals, x.localsCache = nil, nil
+	}
 
 	/* locals and stack */
 	// orochi: every register (C clears the values below the stack pointer
 	// and moves the stack pointer down to the localsplus).
 	clear(f.fFrame.localsplus)
-	f.fFrame.fLocals = NULL
+	f.fFrame.fLocals = nil
 	return 0
 }
 
@@ -2329,7 +2331,8 @@ func init_frame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFunctionObjec
 	_PyFrame_Initialize(ts, frame, fn, locals, code, nil)
 }
 
-// frameObjectRoom is a frame object with room for a few locals.
+// frameObjectRoom is a frame object with room for a few locals. The sizes of the
+// room fill Go's size classes.
 type frameObjectRoom[T any] struct {
 	PyFrameObject
 	room T
@@ -2343,14 +2346,17 @@ func _PyFrame_New_NoTrack(code *PyCodeObject) *PyFrameObject {
 	switch n := code.coNlocalsplus; {
 	case n == 0:
 		f = new(PyFrameObject)
-	case n <= 2:
-		o := new(frameObjectRoom[[2]Value])
+	case n == 1:
+		o := new(frameObjectRoom[[1]Value])
 		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
-	case n <= 4:
-		o := new(frameObjectRoom[[4]Value])
+	case n <= 3:
+		o := new(frameObjectRoom[[3]Value])
 		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
-	case n <= 8:
-		o := new(frameObjectRoom[[8]Value])
+	case n <= 5:
+		o := new(frameObjectRoom[[5]Value])
+		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
+	case n <= 9:
+		o := new(frameObjectRoom[[9]Value])
 		f, o.data.localsplus = &o.PyFrameObject, o.room[:n:n]
 	default:
 		f = new(PyFrameObject)
@@ -2358,12 +2364,10 @@ func _PyFrame_New_NoTrack(code *PyCodeObject) *PyFrameObject {
 	}
 	f.ObType = &PyFrame_Type
 	f.fBack = nil
-	f.fTrace = NULL
+	f.fTrace = valueRef{}
 	f.fTraceLines = true
 	f.fTraceOpcodes = false
 	f.fLineno = 0
-	f.fExtraLocals = NULL
-	f.fLocalsCache = NULL
 	return f
 }
 
@@ -2483,13 +2487,13 @@ func _PyFrame_GetLocals(ts *ThreadState, frame *_PyInterpreterFrame) Value {
 	co := _PyFrame_GetCode(frame)
 
 	if co.coFlags&CO_OPTIMIZED == 0 && !_PyFrame_HasHiddenLocals(frame) {
-		if frame.fLocals.IsNULL() {
+		if frame.fLocals == nil {
 			// We found cases when f_locals is NULL for non-optimized code.
 			// We fill the f_locals with an empty dict to avoid crash until
 			// we find the root cause.
 			frame.setLocals(PyDict_New())
 		}
-		return frame.fLocals
+		return objectValue(frame.fLocals)
 	}
 
 	f := _PyFrame_GetFrameObject(frame)
@@ -2636,10 +2640,11 @@ func PyEval_GetLocals(ts *ThreadState) Value {
 	if PyFrameLocalsProxy_Check(locals) {
 		f := _PyFrame_GetFrameObject(currentFrame)
 
-		ret := f.fLocalsCache
+		x := f.withExtras()
+		ret := objectValue(x.localsCache)
 		if ret.IsNULL() {
 			ret = PyDict_New()
-			f.fLocalsCache = ret
+			x.localsCache = ret.O
 		}
 		if PyDict_Update(ts, ret, locals) < 0 {
 			// At this point, if the cache dict is broken, it will stay broken, as

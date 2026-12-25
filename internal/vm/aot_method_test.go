@@ -198,7 +198,7 @@ f, other = A.m, lambda self: 0
 `)
 	g := m.compiled("a.py", nil, "g")
 	am := m.compiled("a.py", []*AOTGlobal{{Kind: AOTGlobalFunc, Path: "a.py", Name: "g", Func: g}}, "A.m")
-	frame := &AOTFrame{fGlobals: m.entry.funcGlobals, fBuiltins: m.entry.funcBuiltins, fExecutable: valueOf(m.entry.funcCode)}
+	frame := &AOTFrame{fGlobals: m.entry.funcGlobals, fBuiltins: m.entry.funcBuiltins, fExecutable: valueOf(m.entry.funcCode).O}
 	ready := func(fn string) bool { return AOTMakeReady(m.ts, frame, m.k, m.eval(fn), am) }
 	m.enter()
 	if f := m.eval("f"); AOTReady(m.ts, f, am) || !ready("f") || !AOTReady(m.ts, f, am) {

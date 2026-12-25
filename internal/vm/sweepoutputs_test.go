@@ -17,7 +17,7 @@ type callOutput struct {
 // the running frame on.
 func callOutputs(ts *ThreadState) (outputs []callOutput) {
 	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
-		if frame.fExecutable.IsNULL() || !PyCode_Check(frame.fExecutable) {
+		if frame.fExecutable == nil || !PyCode_Check(objectValue(frame.fExecutable)) {
 			continue
 		}
 		code, pc := _PyFrame_GetCode(frame), frame.instrPtr

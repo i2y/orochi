@@ -163,10 +163,10 @@ func gcTypeTraverse(s *gcReferentScanner, t *TypeObject) {
 // instruction, or poison in a framestress build.
 func gcTraverseInterpreterFrame(s *gcReferentScanner, frame *_PyInterpreterFrame) {
 	visitPointer(s, frame.frameObj)
-	s.visit(frame.fLocals)
-	s.visit(frame.fFuncobj)
-	s.visit(frame.fExecutable)
-	if frame.fExecutable.IsNULL() {
+	s.visit(objectValue(frame.fLocals))
+	s.visit(objectValue(frame.fFuncobj))
+	s.visit(objectValue(frame.fExecutable))
+	if frame.fExecutable == nil {
 		return
 	}
 	code := _PyFrame_GetCode(frame)
@@ -402,9 +402,11 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		// frame_traverse, without f_overwritten_fast_locals (frame.go).
 		f := asFrame(obj)
 		visitPointer(s, f.fBack)
-		s.visit(f.fTrace)
-		s.visit(f.fExtraLocals)
-		s.visit(f.fLocalsCache)
+		s.visit(f.fTrace.value())
+		if x := f.extras; x != nil {
+			s.visit(objectValue(x.locals))
+			s.visit(objectValue(x.localsCache))
+		}
 		if f.fFrame != nil && f.fFrame.owner == FRAME_OWNED_BY_FRAME_OBJECT {
 			gcTraverseInterpreterFrame(s, f.fFrame)
 		}
@@ -422,7 +424,7 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 			if gen.giFrame.special&frameSelf != 0 {
 				gen.hideSelf()
 			}
-			s.visit(gen.giFrame.excState.excValue)
+			s.visit(objectValue(gen.giFrame.excState.excValue))
 		} else {
 			s.visit(gen.giCode.value())
 		}

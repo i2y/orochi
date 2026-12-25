@@ -229,7 +229,7 @@ E3 = type('E3', (Exception,), {'__module__': 5})
 func testFrame(ts *ThreadState, filename, name string) *PyFrameObject {
 	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type},
 		coFilename: internedStr(ts, filename), coName: internedStr(ts, name), coQualname: internedStr(ts, name)}
-	f := &_PyInterpreterFrame{fExecutable: valueOf(co)}
+	f := &_PyInterpreterFrame{fExecutable: valueOf(co).O}
 	frame := &PyFrameObject{Object: Object{ObType: &PyFrame_Type}, fFrame: f}
 	f.frameObj = frame
 	return frame

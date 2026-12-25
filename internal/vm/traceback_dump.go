@@ -148,7 +148,7 @@ func dump_frame(fd io.Writer, frame *_PyInterpreterFrame) int {
 	// _PyFrame_SafeGetCode: the executable of a frame is the code object, or
 	// None where there is none yet.
 	// The thread that runs the frame can take it away at any time.
-	executable := frame.fExecutable
+	executable := objectValue(frame.fExecutable)
 	if executable.IsNULL() || !PyCode_Check(executable) {
 		return -1
 	}

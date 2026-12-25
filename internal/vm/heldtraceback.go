@@ -44,7 +44,7 @@ func (ts *ThreadState) forgetHeldTraceback() {
 //go:noinline
 func settleHeldTraceback(ts *ThreadState) {
 	frame, pc := ts.heldFrame, ts.heldPc
-	exc := ts.heldItem.excValue
+	exc := objectValue(ts.heldItem.excValue)
 	ts.forgetHeldTraceback()
 	if exc.IsNULL() || !PyExceptionInstance_Check(exc) {
 		return
@@ -88,10 +88,10 @@ func holdTraceback(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObje
 	regs[h.Reg] = exc
 	saved := &regs[code.code[h.Target].A]
 	item := ts.excInfo
-	if *saved = item.excValue; saved.IsNULL() {
+	if *saved = objectValue(item.excValue); saved.IsNULL() {
 		*saved = Py_None
 	}
-	item.excValue = exc
+	item.excValue = exc.O
 	ts.heldFrame, ts.heldItem, ts.heldPc = frame, item, pc
 	frame.instrPtr = int(h.Target) + 1
 	frame.monPending = 0

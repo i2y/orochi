@@ -162,10 +162,10 @@ func _PyErr_GetTopmostException(ts *ThreadState) Value {
 	}
 	excInfo := ts.excInfo
 
-	for excInfo.excValue.IsNULL() && excInfo.previous != nil {
+	for excInfo.excValue == nil && excInfo.previous != nil {
 		excInfo = excInfo.previous
 	}
-	return excInfo.excValue
+	return objectValue(excInfo.excValue)
 }
 
 // PyErr_SetObject raises an exception of type exception with value value.
@@ -397,7 +397,7 @@ func _PyErr_SetHandledException(ts *ThreadState, exc Value) {
 	if ts.heldFrame != nil {
 		settleHeldTraceback(ts)
 	}
-	ts.excInfo.excValue = exc
+	ts.excInfo.excValue = exc.O
 }
 
 // PyErr_SetHandledException makes exc (None or NULL: no exception) the
@@ -405,7 +405,7 @@ func _PyErr_SetHandledException(ts *ThreadState, exc Value) {
 func PyErr_SetHandledException(ts *ThreadState, exc Value) { _PyErr_SetHandledException(ts, exc) }
 
 // _PyErr_ClearExcState clears the exception that excState handles.
-func _PyErr_ClearExcState(excState *errStackItem) { excState.excValue = NULL }
+func _PyErr_ClearExcState(excState *errStackItem) { excState.excValue = nil }
 
 // _PyErr_ChainStackItem sets the currently set exception's context to the
 // exception being handled.
@@ -415,7 +415,7 @@ func _PyErr_ClearExcState(excState *errStackItem) { excState.excValue = NULL }
 // the extent that _PyErr_SetObject ensures this.
 func _PyErr_ChainStackItem(ts *ThreadState) {
 	excInfo := ts.excInfo
-	if excInfo.excValue.IsNULL() || Is(excInfo.excValue, Py_None) {
+	if excInfo.excValue == nil || excInfo.excValue == Py_None.O {
 		return
 	}
 	exc := PyErr_GetRaisedException(ts)

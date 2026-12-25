@@ -396,7 +396,7 @@ func aotPushRecord(ts *ThreadState, fn *PyFunctionObject, pc int, regs []aotRecR
 // AOTMakeCells makes the cells of a frame that AOTPush has pushed; see
 // aotrt.MakeCells.
 func AOTMakeCells(frame *AOTFrame) {
-	_PyFrame_MakeCellsAndFreeVars(frame, _PyFrame_GetCode(frame), asFunction(frame.fFuncobj))
+	_PyFrame_MakeCellsAndFreeVars(frame, _PyFrame_GetCode(frame), cast[PyFunctionObject](frame.fFuncobj))
 }
 
 // aotRefused is the object of AOTRefused, which no Python code sees.

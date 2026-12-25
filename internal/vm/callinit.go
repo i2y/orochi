@@ -93,12 +93,12 @@ func callInit(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, p
 	next.instrPtr = 0
 	next.special = frameRare
 	next.monNext, next.monPending = 0, 0
-	next.fExecutable.O = &callcode.Object
+	next.fExecutable = &callcode.Object
 	next.previous = frame
-	next.fFuncobj.O = &fn.Object
+	next.fFuncobj = &fn.Object
 	next.fGlobals = globals
 	next.fBuiltins = builtins
-	next.initObj = obj
+	next.initObj = obj.O
 	next.localsplus = locals
 	ts.currentFrame = next
 	locals[0] = obj

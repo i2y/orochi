@@ -912,8 +912,8 @@ func instrumentExecutingCode(interp *Interpreter, only *PyCodeObject) {
 func executingFrames(interp *Interpreter, only *PyCodeObject, f func(frame *_PyInterpreterFrame, co *PyCodeObject, waits bool)) {
 	chain := func(frame *_PyInterpreterFrame, waits bool) {
 		for ; frame != nil; frame = frame.previous {
-			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
-				if co := asCode(frame.fExecutable); only == nil || co == only {
+			if Py_IS_TYPE(objectValue(frame.fExecutable), &PyCode_Type) {
+				if co := cast[PyCodeObject](frame.fExecutable); only == nil || co == only {
 					f(frame, co, waits)
 				}
 			}
@@ -1015,19 +1015,19 @@ func codeOfWaitingGreenlets(interp *Interpreter) map[*PyCodeObject]bool {
 	for t := interp.threads.head; t != nil; t = t.next {
 		for r := range t.waitingGreenlets {
 			for frame := r.currentFrame; frame != nil; frame = frame.previous {
-				if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
+				if Py_IS_TYPE(objectValue(frame.fExecutable), &PyCode_Type) {
 					if waiting == nil {
 						waiting = map[*PyCodeObject]bool{}
 					}
-					waiting[asCode(frame.fExecutable)] = true
+					waiting[cast[PyCodeObject](frame.fExecutable)] = true
 				}
 			}
 		}
 	}
 	for t := interp.threads.head; t != nil; t = t.next {
 		for frame := t.currentFrame; frame != nil; frame = frame.previous {
-			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
-				delete(waiting, asCode(frame.fExecutable))
+			if Py_IS_TYPE(objectValue(frame.fExecutable), &PyCode_Type) {
+				delete(waiting, cast[PyCodeObject](frame.fExecutable))
 			}
 		}
 	}
@@ -1193,7 +1193,7 @@ func monitoringFire(ts *ThreadState, frame *_PyInterpreterFrame, event, pc int, 
 	if ts.tracing != 0 || ts.unwinds {
 		return 0
 	}
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	tools := monitoringToolsForLocation(ts, co, event, pc)
 	if tools == 0 {
 		return 0
@@ -1359,7 +1359,7 @@ func monitoringJumpFrom(ts *ThreadState, frame *_PyInterpreterFrame, event, src,
 	if ts.tracing != 0 || ts.unwinds {
 		return dest
 	}
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	if co.coMonitoring.eventTools(event, src) == 0 {
 		frame.monNext = co.coMonitoring.arriveWatched(co, dest, monitoringLine(co, from))
 		return dest
@@ -1412,7 +1412,7 @@ func monitoringRedirected(frame *_PyInterpreterFrame) bool {
 // the def runs RESUME again, with its event.
 func monitoringRedirect(ts *ThreadState, frame *_PyInterpreterFrame) (int, bool) {
 	pc := frame.instrPtr
-	if pc != int(asCode(frame.fExecutable).coFirsttraceable) {
+	if pc != int(cast[PyCodeObject](frame.fExecutable).coFirsttraceable) {
 		return pc, false
 	}
 	return monitoringFrameEntry(ts, frame, pc)
@@ -1433,7 +1433,7 @@ func monitoringBranch(ts *ThreadState, frame *_PyInterpreterFrame, event, src, d
 // instrumentation and fires PY_START or PY_RESUME. It returns the pc to use
 // and whether an exception is pending.
 func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (int, bool) {
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	ensureCodeInstrumentation(ts.interp, co)
 	md := co.coMonitoring
 	if md == nil {
@@ -2005,7 +2005,7 @@ func monitoringCallArguments(ts *ThreadState, regs []Value, in *bytecode.Instr) 
 // yield at pc: its previous instruction is the RESUME after the yield, which
 // hides a line event on its line only if it has run before without an event.
 func monitoringThrown(frame *_PyInterpreterFrame, pc int) {
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	md := co.coMonitoring
 	// A generator without an instruction for RETURN_GENERATOR (code of older
 	// pyc files) waits at -1 before its start.
@@ -2034,7 +2034,7 @@ const (
 // the returned pc: the one that the callback has jumped to before it raised, if
 // it has, as the registers are the ones for it.
 func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (int, int) {
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	regs := frame.localsplus
 	md := co.coMonitoring
 	if md == nil || pc >= len(md.wrappers) || pc >= len(md.generic) {
@@ -2228,10 +2228,7 @@ func monitoringPendInstruction(frame *_PyInterpreterFrame, co *PyCodeObject, md 
 	f := _PyFrame_GetFrameObject(frame)
 	f.fKeptAt = int32(pc + 1)
 	if in := &md.generic[pc]; in.StoresVariable(co.coNlocalsplus) {
-		if f.fKept == nil {
-			f.fKept = new(Value)
-		}
-		*f.fKept = frame.localsplus[in.A]
+		f.withExtras().kept = frame.localsplus[in.A]
 	}
 }
 
@@ -2243,9 +2240,10 @@ func monitoringPendInstruction(frame *_PyInterpreterFrame, co *PyCodeObject, md 
 func monitoringStore(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeObject, md *pyCodeMonitoring, pc int) int {
 	a := md.generic[pc].A
 	f := _PyFrame_GetFrameObject(frame)
+	x := f.withExtras()
 	res := frame.localsplus[a]
-	frame.localsplus[a] = *f.fKept
-	f.fKeptAt, *f.fKept = frameAtStore, NULL
+	frame.localsplus[a] = x.kept
+	f.fKeptAt, x.kept = frameAtStore, NULL
 	n := ts.holdResult(res)
 	frame.monPending = 0
 	failed := monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, monitoringStoreIndex(co, pc)) != 0
@@ -2272,7 +2270,7 @@ func monitoringStoreIndex(co *PyCodeObject, pc int) int {
 // store, for the RERAISE of a handler, which gives it to monitoringSetLasti.
 func monitoringLasti(frame *_PyInterpreterFrame) int {
 	if frame.atStore() {
-		return monitoringStoreIndex(asCode(frame.fExecutable), frame.instrPtr)
+		return monitoringStoreIndex(cast[PyCodeObject](frame.fExecutable), frame.instrPtr)
 	}
 	return frame.instrPtr
 }
@@ -2280,7 +2278,7 @@ func monitoringLasti(frame *_PyInterpreterFrame) int {
 // monitoringSetLasti puts frame back at the instruction or the store lasti.
 func monitoringSetLasti(frame *_PyInterpreterFrame, lasti int) {
 	frame.instrPtr, frame.monPending = lasti, monKeepRegisters
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	store := len(co.code)
 	if lasti < store {
 		return
@@ -2307,8 +2305,8 @@ func monitoringForgetStore(frame *_PyInterpreterFrame) {
 	frame.monPending &^= monPendingInstruction
 	if f := frame.frameObj; f != nil && f.fKeptAt > 0 {
 		f.fKeptAt = 0
-		if f.fKept != nil {
-			*f.fKept = NULL
+		if f.extras != nil {
+			f.extras.kept = NULL
 		}
 	}
 }
@@ -2360,7 +2358,7 @@ func monitoringCCallInfo(ts *ThreadState, frame *_PyInterpreterFrame, pc int, ba
 	if PyFunction_Check(callable) || PyMethod_Check(callable) {
 		return false
 	}
-	return monitoringEventTools(asCode(frame.fExecutable), PY_MONITORING_EVENT_CALL, pc) != 0
+	return monitoringEventTools(cast[PyCodeObject](frame.fExecutable), PY_MONITORING_EVENT_CALL, pc) != 0
 }
 
 // monitoringFinishCCall reports C_RETURN or C_RAISE for a completed non-Python
@@ -2369,7 +2367,7 @@ func monitoringCCallInfo(ts *ThreadState, frame *_PyInterpreterFrame, pc int, ba
 // The callable and the first argument are those of the CALL event: the
 // registers of the call window still hold them.
 func monitoringFinishCCall(ts *ThreadState, frame *_PyInterpreterFrame, pc int, raised bool) bool {
-	in := &asCode(frame.fExecutable).coMonitoring.generic[pc]
+	in := &cast[PyCodeObject](frame.fExecutable).coMonitoring.generic[pc]
 	if !monitoringCCallInfo(ts, frame, pc, int(in.B)) {
 		return false
 	}
@@ -2396,7 +2394,7 @@ func monitoringFinishCCall(ts *ThreadState, frame *_PyInterpreterFrame, pc int, 
 // callbacks see the line of the instruction that raised as f_lineno, as in
 // CPython, whose frame is still there, and the handler as the offset.
 func monitoringExceptionHandled(ts *ThreadState, frame *_PyInterpreterFrame, pc int, reg int) int {
-	co := asCode(frame.fExecutable)
+	co := cast[PyCodeObject](frame.fExecutable)
 	raised := frame.instrPtr
 	frame.instrPtr = pc
 	// The previous instruction of the handler is the one that raised.
@@ -2454,7 +2452,7 @@ func monitoringFireCurrentExceptionActive(ts *ThreadState, frame *_PyInterpreter
 	PyErr_SetRaisedException(ts, exc)
 	if frame.atStore() {
 		if pc == frame.instrPtr { // not that of a RERAISE
-			pc = monitoringStoreIndex(asCode(frame.fExecutable), pc)
+			pc = monitoringStoreIndex(cast[PyCodeObject](frame.fExecutable), pc)
 		}
 	} else {
 		monitoringForgetStore(frame)
@@ -2559,7 +2557,7 @@ func monitoringEndForIterGen(ts *ThreadState, frame *_PyInterpreterFrame, pc int
 // monitorStopIteration is monitor_stop_iteration: report a StopIteration
 // that optimized generator completion did not actually materialize.
 func monitorStopIteration(ts *ThreadState, frame *_PyInterpreterFrame, pc int, value Value) int {
-	if monitoringEventTools(asCode(frame.fExecutable), PY_MONITORING_EVENT_STOP_ITERATION, pc) == 0 {
+	if monitoringEventTools(cast[PyCodeObject](frame.fExecutable), PY_MONITORING_EVENT_STOP_ITERATION, pc) == 0 {
 		return 0
 	}
 	PyErr_SetObject(ts, PyExc_StopIteration, value)
@@ -2596,7 +2594,7 @@ func monitoringLoadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, 
 	frame := ts.currentFrame
 	pc := frame.instrPtr
 	md := code.coMonitoring
-	if frame == nil || md == nil || asCode(frame.fExecutable) != code || pc >= len(md.wrappers) ||
+	if frame == nil || md == nil || cast[PyCodeObject](frame.fExecutable) != code || pc >= len(md.wrappers) ||
 		in != &md.generic[pc] || md.wrappers[pc]&(monWrapEvent|monWrapInstruction) == 0 &&
 		frame.monPending&monPendingWarmup == 0 && !md.lineInstrumented(code, pc) {
 		return false, false

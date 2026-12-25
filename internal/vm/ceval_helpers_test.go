@@ -528,8 +528,8 @@ def dr8():
 		}
 	}
 	reraise := func() string {
-		ts.excInfo.excValue = exc(PyExc_KeyError, MakeInt(3))
-		defer func() { ts.excInfo.excValue = NULL }()
+		ts.excInfo.excValue = exc(PyExc_KeyError, MakeInt(3)).O
+		defer func() { ts.excInfo.excValue = nil }()
 		if do_raise(ts, NULL, NULL) != 1 {
 			t.Error("do_raise of the handled exception did not return 1")
 		}
@@ -639,7 +639,7 @@ def ub2():
 `
 	ln := func(name string, globals, builtins, locals *DictObject) func() string {
 		return func() string {
-			frame := &_PyInterpreterFrame{fLocals: locals.value(), fGlobals: globals, fBuiltins: builtins}
+			frame := &_PyInterpreterFrame{fLocals: locals.value().O, fGlobals: globals, fBuiltins: builtins}
 			v := _PyEval_LoadName(ts, frame, internedStr(ts, name))
 			if v.IsNULL() {
 				exc := PyErr_GetRaisedException(ts)
@@ -903,7 +903,7 @@ def si(kind):
 	stop := func(flags int, typ *TypeObject) func() string {
 		return func() string {
 			co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}, coFlags: flags}
-			frame := &_PyInterpreterFrame{fExecutable: co.value(), owner: FRAME_OWNED_BY_GENERATOR}
+			frame := &_PyInterpreterFrame{fExecutable: co.value().O, owner: FRAME_OWNED_BY_GENERATOR}
 			saved := ts.currentFrame
 			ts.currentFrame = frame
 			defer func() { ts.currentFrame = saved }()
@@ -945,7 +945,7 @@ def si(kind):
 	// An exception other than StopIteration comes back as it is.
 	exc := mustOK(t, ts, _PyObject_CallNoArgs(ts, typeValue(PyExc_ValueError)))
 	ts.currentFrame = &_PyInterpreterFrame{fExecutable: (&PyCodeObject{Object: Object{ObType: &PyCode_Type},
-		coFlags: CO_GENERATOR}).value(), owner: FRAME_OWNED_BY_GENERATOR}
+		coFlags: CO_GENERATOR}).value().O, owner: FRAME_OWNED_BY_GENERATOR}
 	if res := stopiteration_error(ts, exc); !Is(res, exc) {
 		t.Errorf("stopiteration_error(ValueError()) = %s, want the exception itself", valueOutcome(t, ts, res))
 	}
@@ -1043,7 +1043,7 @@ def egm2():
     return res
 `
 	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}
-	frame := &_PyInterpreterFrame{fExecutable: co.value()}
+	frame := &_PyInterpreterFrame{fExecutable: co.value().O}
 	match := func(exc, matchType Value) func() string {
 		return func() string {
 			var m, rest Value

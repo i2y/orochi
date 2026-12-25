@@ -248,8 +248,9 @@ This section follows Ekuma's approach where Go and Python allow it.
   int or a float needs. A `valueRef` to one of these points to a small box, so it suits fields
   that a program can set to a number but rarely does, such as `__doc__` of a function, the
   result of a future or the text of an XML element. Fields that few objects of a type have are
-  in a struct of their own, made when the first of them is set (`functionRare`): a function has
-  112 bytes, a future 144, an element 64.
+  in a struct of their own, made when the first of them is set (`functionRare`,
+  `frameExtras`): a function has 112 bytes, a frame object 176 and its variables, a future 144,
+  an element 64.
 - Errors inside the runtime follow CPython's convention, which keeps translations line by
   line: a function returns the zero Value (or -1) and the exception is stored in the
   thread state that every runtime function takes as its first argument.
@@ -514,13 +515,13 @@ This section follows Ekuma's approach where Go and Python allow it.
   budget pays nothing for it.
 - Generators and coroutines are shallow in Python, as in JavaScript: a suspended generator
   keeps its registers and pc on the heap, as Ekuma's generator does. The generator object has
-  64 bytes, and its frame with the registers (up to 69) and the exception state is an allocation
+  64 bytes, and its frame with the registers (up to 71) and the exception state is an allocation
   of its own (`genframe.go`). When the generator finishes, the frame leaves it and serves the
   next generator of the thread, as CPython's allocator gives the memory of a freed one to the
   next, where Go's collector would have to find it: a request of a web framework awaits dozens
   of coroutines. The object is never used again, so nothing depends on who refers to it. A frame
   with a frame object stays with that. A thread keeps at most 16 frames of each of 11 sizes
-  (94 KB), cleared, until the next collection.
+  (86 KB), cleared, until the next collection.
 - A call of a generator, coroutine or async generator function makes the object from the flags
   of the code (`makeGenerator`), without entering the loop. CPython's `RETURN_GENERATOR` is a
   NOP in the code, marked by a flag: a frame that has not started waits at it, starts at the
@@ -1443,7 +1444,7 @@ Python/legacy_tracing.c of CPython 3.15.3.
   array in the same dispatch. No other instruction pays a test for it. The driver's frame
   grew by 32 bytes for it, and evalFast's stayed 128: every cold path of the monitoring is a
   function of monitoring.go. The state of the events is in the padding of the frame's flags
-  (a frame is still 144 bytes and still pushed without being cleared; the entry of a frame that
+  (a frame is 112 bytes and still pushed without being cleared; the entry of a frame that
   monitoring sees resets it): `_PyInterpreterFrame.monNext`, how the frame comes to its next
   instruction where that is not known from the code (below), and `monPending`, the event that
   the next instruction fires for this one.

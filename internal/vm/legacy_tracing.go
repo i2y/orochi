@@ -81,7 +81,7 @@ func legacyTraceHook(ts *ThreadState, frame *PyFrameObject, what int, arg Value)
 	}
 	callback := ts.traceObj
 	if what != PyTrace_CALL {
-		callback = frame.fTrace
+		callback = frame.fTrace.value()
 	}
 	if callback.IsNULL() {
 		return 0
@@ -91,11 +91,11 @@ func legacyTraceHook(ts *ThreadState, frame *PyFrameObject, what int, arg Value)
 		if !ts.unwinds { // orochi: as above
 			_PyEval_SetTrace(ts, NULL)
 		}
-		frame.fTrace = NULL
+		frame.fTrace = valueRef{}
 		return -1
 	}
 	if !Is(result, Py_None) {
-		frame.fTrace = result
+		frame.fTrace = valueRefOf(result)
 	}
 	return 0
 }

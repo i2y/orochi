@@ -42,7 +42,7 @@ func asGenFrame(frame *_PyInterpreterFrame) *genFrame {
 
 // genFreeMax is the number of frames of each size that a thread keeps for the
 // next generators: the depth of the awaits of a large application, or a few
-// requests. All of them together have 94 KB.
+// requests. All of them together have 86 KB.
 const genFreeMax = 16
 
 // genSizes is the number of the sizes of frames that are one allocation with
@@ -59,58 +59,65 @@ type genFreeList struct {
 // The frames with the room for registers that exactly fills one of Go's small
 // size classes.
 type (
-	genFrameSlots3 struct {
+	genFrameSlots4 struct {
 		genFrame
-		slots [3]Value
+		slots [4]Value
 	}
-	genFrameSlots5 struct {
+	genFrameSlots6 struct {
 		genFrame
-		slots [5]Value
+		slots [6]Value
 	}
-	genFrameSlots7 struct {
+	genFrameSlots8 struct {
 		genFrame
-		slots [7]Value
+		slots [8]Value
 	}
-	genFrameSlots9 struct {
+	genFrameSlots10 struct {
 		genFrame
-		slots [9]Value
+		slots [10]Value
 	}
-	genFrameSlots13 struct {
+	genFrameSlots12 struct {
 		genFrame
-		slots [13]Value
+		slots [12]Value
 	}
-	genFrameSlots17 struct {
+	genFrameSlots16 struct {
 		genFrame
-		slots [17]Value
+		slots [16]Value
 	}
-	genFrameSlots21 struct {
+	genFrameSlots20 struct {
 		genFrame
-		slots [21]Value
+		slots [20]Value
 	}
-	genFrameSlots25 struct {
+	genFrameSlots24 struct {
 		genFrame
-		slots [25]Value
+		slots [24]Value
 	}
-	genFrameSlots33 struct {
+	genFrameSlots35 struct {
 		genFrame
-		slots [33]Value
+		slots [35]Value
 	}
-	genFrameSlots45 struct {
+	genFrameSlots47 struct {
 		genFrame
-		slots [45]Value
+		slots [47]Value
 	}
-	genFrameSlots69 struct {
+	genFrameSlots71 struct {
 		genFrame
-		slots [69]Value
+		slots [71]Value
 	}
 )
 
 // genSizeOf has the index of the size of a frame with n registers. One with
 // more has an array of its own.
 var genSizeOf = [...]uint8{
-	0, 0, 0, 0, 1, 1, 2, 2, 3, 3,
-	4, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 6, 7, 7, 7, 7,
-	8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
+	0, 0, 0, 0, 0,
+	1, 1,
+	2, 2,
+	3, 3,
+	4, 4,
+	5, 5, 5, 5,
+	6, 6, 6, 6,
+	7, 7, 7, 7,
+	8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
+	9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
 	10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10, 10,
 }
 
@@ -139,38 +146,38 @@ func allocGenFrame(n int) *genFrame {
 	var f *genFrame
 	var slots []Value
 	switch {
-	case n <= 3:
-		x := &genFrameSlots3{}
+	case n <= 4:
+		x := &genFrameSlots4{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 5:
-		x := &genFrameSlots5{}
+	case n <= 6:
+		x := &genFrameSlots6{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 7:
-		x := &genFrameSlots7{}
+	case n <= 8:
+		x := &genFrameSlots8{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 9:
-		x := &genFrameSlots9{}
+	case n <= 10:
+		x := &genFrameSlots10{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 13:
-		x := &genFrameSlots13{}
+	case n <= 12:
+		x := &genFrameSlots12{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 17:
-		x := &genFrameSlots17{}
+	case n <= 16:
+		x := &genFrameSlots16{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 21:
-		x := &genFrameSlots21{}
+	case n <= 20:
+		x := &genFrameSlots20{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 25:
-		x := &genFrameSlots25{}
+	case n <= 24:
+		x := &genFrameSlots24{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 33:
-		x := &genFrameSlots33{}
+	case n <= 35:
+		x := &genFrameSlots35{}
 		f, slots = &x.genFrame, x.slots[:]
-	case n <= 45:
-		x := &genFrameSlots45{}
+	case n <= 47:
+		x := &genFrameSlots47{}
 		f, slots = &x.genFrame, x.slots[:]
 	case n < len(genSizeOf):
-		x := &genFrameSlots69{}
+		x := &genFrameSlots71{}
 		f, slots = &x.genFrame, x.slots[:]
 	default:
 		return &genFrame{_PyInterpreterFrame: _PyInterpreterFrame{localsplus: make([]Value, n)}}

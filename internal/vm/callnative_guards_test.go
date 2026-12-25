@@ -221,7 +221,7 @@ func (g *nativeGuardTest) check(label string, callable, selfSlot Value, args []V
 		regs[base+1] = selfSlot
 		copy(regs[base+2:], args)
 		in := &bytecode.Instr{Op: bytecode.OpCallNative, A: dst, B: base, C: int32(len(args))}
-		frame := &_PyInterpreterFrame{fExecutable: g.code.value(), localsplus: regs}
+		frame := &_PyInterpreterFrame{fExecutable: g.code.value().O, localsplus: regs}
 		c := &inlineCache{kind: k.kind}
 		args0, total := nativeCallArgs(regs, in)
 

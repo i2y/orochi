@@ -13,8 +13,8 @@ func TestChunkPoolsRecycle(t *testing.T) {
 	// push pushes a frame of n registers and fills it, as a call does.
 	push := func(ts *ThreadState, n int) *_PyInterpreterFrame {
 		frame := _PyThreadState_PushFrame(ts, n)
-		frame.fFuncobj = obj
-		frame.fExecutable = obj
+		frame.fFuncobj = obj.O
+		frame.fExecutable = obj.O
 		for i := range frame.localsplus {
 			frame.localsplus[i] = obj
 		}
@@ -74,7 +74,7 @@ func TestChunkPoolsRecycle(t *testing.T) {
 		pop(ts, frames[1:])
 		var p chunkPools
 		p.recycle(ts)
-		if !Is(ts.datastack.data[0], obj) || !Is(ts.frameChunks.frames[0].fFuncobj, obj) {
+		if !Is(ts.datastack.data[0], obj) || !Is(objectValue(ts.frameChunks.frames[0].fFuncobj), obj) {
 			t.Error("recycle cleared the chunks of a thread state with a frame pushed")
 		}
 		if p.data.Get() != nil || p.frames.Get() != nil {

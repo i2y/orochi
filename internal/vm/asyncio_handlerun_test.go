@@ -276,7 +276,7 @@ func TestHandleRunRegisters(t *testing.T) {
 	callback := PyCFunction_NewEx(&PyMethodDef{MlName: "callback", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
 		ran++
 		frame := ts.currentFrame
-		code := asCode(frame.fExecutable)
+		code := cast[PyCodeObject](frame.fExecutable)
 		if code.coQualname.goString() != "Handle._run" || code.code[frame.instrPtr].Op.Base() != bytecode.OpCallEx {
 			t.Errorf("the callback runs in %s at %d", code.coQualname.goString(), frame.instrPtr)
 			return Py_None

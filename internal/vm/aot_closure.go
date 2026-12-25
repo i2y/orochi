@@ -223,7 +223,7 @@ func AOTCheck(ts *ThreadState, fn *PyFunctionObject, k *AOTClosure) bool {
 // are looked up in locals of its own first (a class body, code run by exec
 // with two dicts) does not pass.
 func AOTCheckFrame(ts *ThreadState, frame *AOTFrame, k *AOTClosure) bool {
-	if frame.fGlobals == nil || frame.fLocals.O != nil && frame.fLocals.O != &frame.fGlobals.Object {
+	if frame.fGlobals == nil || frame.fLocals != nil && frame.fLocals != &frame.fGlobals.Object {
 		return false
 	}
 	if env := ts.aotEnv; env != nil && uint(k.slot) < uint(len(env.closures)) {
@@ -232,7 +232,7 @@ func AOTCheckFrame(ts *ThreadState, frame *AOTFrame, k *AOTClosure) bool {
 			return s.ok
 		}
 	}
-	return aotCheckSlow(ts, k, asCode(frame.fExecutable), frame.fGlobals, frame.fBuiltins)
+	return aotCheckSlow(ts, k, cast[PyCodeObject](frame.fExecutable), frame.fGlobals, frame.fBuiltins)
 }
 
 // aotCheckSlow looks the names of k up, for code whose globals and builtins

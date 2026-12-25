@@ -35,7 +35,7 @@ func _PyEval_EvalFrame(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bo
 	frame.previous = ts.currentFrame
 	ts.currentFrame = frame
 	pc := frame.instrPtr
-	pc = skipInitialNop(instrAt(asCode(frame.fExecutable).code, pc), pc)
+	pc = skipInitialNop(instrAt(cast[PyCodeObject](frame.fExecutable).code, pc), pc)
 	// Only ts is live across the call.
 	frame, pc, _ = evalFast(ts, frame, pc, frame.localsplus)
 	return endEntry(ts, frame, pc)
@@ -49,7 +49,7 @@ func _PyEval_EvalFrame(ts *ThreadState, frame *_PyInterpreterFrame, throwflag bo
 func endEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) Value {
 	for pc > 0 {
 		// An instruction with events is opMonitoring here.
-		code := asCode(frame.fExecutable)
+		code := cast[PyCodeObject](frame.fExecutable)
 		in := instrAt(code.code, pc-1)
 		if framestressCheckReads(ts, code, code.code, frame.localsplus, pc-1) {
 			break
@@ -164,7 +164,7 @@ func entryStep(ts *ThreadState, frame *_PyInterpreterFrame) bool {
 	if ts.evalBreakerBits.Load() != _PY_STEPS_BIT {
 		return false
 	}
-	_, periodic := resumeChecksPeriodic(asCode(frame.fExecutable), frame.instrPtr)
+	_, periodic := resumeChecksPeriodic(cast[PyCodeObject](frame.fExecutable), frame.instrPtr)
 	return !periodic || ts.countEntry()
 }
 
@@ -183,7 +183,7 @@ func popEntry(ts *ThreadState, frame *_PyInterpreterFrame) {
 // yieldFromEntry is the YIELD_VALUE in at pc of frame, with which the
 // evaluation was entered: see OpYield in _PyEval_EvalFrameDefault.
 func yieldFromEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytecode.Instr) Value {
-	yl := asCode(frame.fExecutable).coYieldLiveness.Load()
+	yl := cast[PyCodeObject](frame.fExecutable).coYieldLiveness.Load()
 	if yl == nil {
 		return _PyEval_EvalFrameDefault(ts, frame, false, pc+1)
 	}
@@ -250,9 +250,9 @@ func callExact(ts *ThreadState, f *PyFunctionObject, args []Value) (res Value, o
 	frame.special |= frameEntry
 	frame.monNext, frame.monPending = 0, 0
 	// N is 0 in the Value of every object.
-	frame.fExecutable.O = &code.Object
+	frame.fExecutable = &code.Object
 	frame.previous = previous
-	frame.fFuncobj.O = &f.Object
+	frame.fFuncobj = &f.Object
 	frame.fGlobals = globals
 	frame.fBuiltins = builtins
 	frame.localsplus = regs
@@ -274,7 +274,7 @@ func callExact(ts *ThreadState, f *PyFunctionObject, args []Value) (res Value, o
 
 	frame, pc, regs := evalFast(ts, frame, int(code.coEntry), regs)
 	if pc > 0 && frame.special == frameEntry && !framestressBuild {
-		if in := instrAt(asCode(frame.fExecutable).code, pc-1); in.Op == bytecode.OpReturn {
+		if in := instrAt(cast[PyCodeObject](frame.fExecutable).code, pc-1); in.Op == bytecode.OpReturn {
 			retval := regLoad(regs, in.A)
 			popEntry(ts, frame)
 			return retval, true
@@ -296,7 +296,7 @@ func gen_iternext(ts *ThreadState, self Value) Value {
 	frame := &f._PyInterpreterFrame
 	regs := frame.localsplus
 	pc := frame.instrPtr
-	instrs := asCode(frame.fExecutable).code
+	instrs := cast[PyCodeObject](frame.fExecutable).code
 	if state != FRAME_CREATED {
 		// The value of the yield.
 		regStore(regs, instrAt(instrs, pc).A, Py_None)
@@ -327,7 +327,7 @@ func gen_iternext(ts *ThreadState, self Value) Value {
 
 	frame, pc, _ = evalFast(ts, frame, pc, regs)
 	if pc > 0 && frame.special&frameEntry != 0 && !framestressBuild {
-		if in := instrAt(asCode(frame.fExecutable).code, pc-1); in.Op == bytecode.OpYield {
+		if in := instrAt(cast[PyCodeObject](frame.fExecutable).code, pc-1); in.Op == bytecode.OpYield {
 			return yieldFromEntry(ts, frame, pc-1, in)
 		}
 	}

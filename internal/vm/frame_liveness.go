@@ -35,7 +35,7 @@ func python_clear_dead_frame_registers(frame *_PyInterpreterFrame) {
 // generator resumes, so neither is live while it is suspended.
 func python_clear_dead_frame_registers_at(frame *_PyInterpreterFrame, pc int, preserve int32) {
 	dead := framestressDeadValue()
-	if frame.fExecutable.IsNULL() {
+	if frame.fExecutable == nil {
 		return
 	}
 	code := _PyFrame_GetCode(frame)
@@ -299,7 +299,7 @@ func python_sweep_stack(r *greenletRegs, checked []*_PyInterpreterFrame) {
 // frame whose instructions have events is left out here, as their callbacks run
 // after the call too, and one of compiled code.
 func python_clear_output_register(frame *_PyInterpreterFrame) {
-	if frame.fExecutable.IsNULL() || !PyCode_Check(frame.fExecutable) {
+	if frame.fExecutable == nil || !PyCode_Check(objectValue(frame.fExecutable)) {
 		return
 	}
 	code, pc := _PyFrame_GetCode(frame), frame.instrPtr

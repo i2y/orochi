@@ -66,7 +66,7 @@ func interrupt_handles(ts *ThreadState, self Value, args []Value) Value {
 		return NULL
 	}
 	for _, gen := range awaitChain(args[0]) {
-		if cancel_caused(gen.giFrame.excState.excValue, args[1]) {
+		if cancel_caused(objectValue(gen.giFrame.excState.excValue), args[1]) {
 			return Py_True
 		}
 	}

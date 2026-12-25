@@ -907,10 +907,10 @@ func caller(ts *ThreadState) Value {
 	if f == nil {
 		return Py_None
 	}
-	if f == nil || f.fFuncobj.IsNULL() {
+	if f == nil || f.fFuncobj == nil {
 		return Py_None
 	}
-	r := PyFunction_GetModule(ts, f.fFuncobj)
+	r := PyFunction_GetModule(ts, objectValue(f.fFuncobj))
 	if r.IsNULL() {
 		PyErr_Clear(ts)
 		return Py_None

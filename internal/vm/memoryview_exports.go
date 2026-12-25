@@ -986,7 +986,7 @@ func (s *memoryview_scan) variable(v Value, near bool) bool {
 // test uses the code object's cached dataflow result; it does not clear or
 // mutate the frame.
 func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
-	if frame.fExecutable.IsNULL() {
+	if frame.fExecutable == nil {
 		return false
 	}
 	code := _PyFrame_GetCode(frame)
@@ -1011,7 +1011,7 @@ func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 	// every function would make every global view block every resize, which
 	// is precisely the object-graph case the scan excludes; class and eval
 	// frames with a separate locals mapping are not module namespaces.
-	if !frame.fLocals.IsNULL() && frame.fGlobals != nil && Is(frame.fLocals, frame.fGlobals.value()) {
+	if frame.fLocals != nil && frame.fGlobals != nil && Is(objectValue(frame.fLocals), frame.fGlobals.value()) {
 		d := frame.fGlobals
 		if d.maKeys != nil {
 			entries := DK_ENTRIES(d.maKeys)

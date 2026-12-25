@@ -811,7 +811,7 @@ func AOTCallee(v Value, f *AOTFunc) *PyFunctionObject {
 // is not exact, a table with keys that are not str, a missing name). A
 // missing cache entry is filled as the interpreter fills it.
 func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, bool) {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	name := code.coNames.ObItem[nameIndex]
 	c := cacheAt(code, pc)
 	switch c.kind {
@@ -869,7 +869,7 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, c *
 // cache, which a miss fills as the interpreter fills it. ok is false
 // otherwise: the instruction is to run.
 func AOTLoadModuleAttr(ts *ThreadState, frame *AOTFrame, pc, nameIndex int, module Value) (Value, bool) {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	name := asStr(code.coNames.ObItem[nameIndex])
 	c := cacheAt(code, pc)
 	if c.kind == cacheModuleAttr {
@@ -928,7 +928,7 @@ const (
 // interpreter's); and where math_1 would raise. The interpreter then makes
 // the call.
 func AOTSqrt(ts *ThreadState, frame *AOTFrame, pc int, x float64) (float64, bool) {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	if code.code[pc].Op != bytecode.OpCallNative || cacheAt(code, pc).kind != cacheCallNativeBuiltinO || ts.cRecursionRemaining <= 1 {
 		return 0, false
 	}
@@ -1141,7 +1141,7 @@ func AOTHitO(ts *ThreadState, frame *AOTFrame, pc int) bool {
 // the cache of a CALL that has not run, AOTFillO, and stops with
 // StopCallCache where the cache is still not the hit).
 func AOTCacheO(frame *AOTFrame, pc int) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinO
 }
 
@@ -1155,13 +1155,13 @@ func AOTCallRoom(ts *ThreadState) bool { return ts.cRecursionRemaining > 1 }
 // AOTHitFast is AOTHitO for CALL_BUILTIN_FAST, whose hit has no condition on
 // the recursion.
 func AOTHitFast(frame *AOTFrame, pc int) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinFast
 }
 
 // AOTHitFastKw is AOTHitFast for CALL_BUILTIN_FAST_WITH_KEYWORDS (min, max).
 func AOTHitFastKw(frame *AOTFrame, pc int) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	return code.code[pc].Op == bytecode.OpCallNative && cacheAt(code, pc).kind == cacheCallNativeBuiltinFastKw
 }
 
@@ -1262,7 +1262,7 @@ func AOTFillRoom(ts *ThreadState, n int) bool { return ts.cRecursionRemaining > 
 // the failed fill of the interpreter's run of the instruction, which
 // follows the stop, leaves them again. See the comment above.
 func aotFillNativeCall(ts *ThreadState, frame *AOTFrame, pc int, kind uint8) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	in := &code.code[pc]
 	c := cacheAt(code, pc)
 	// The test of the driver's CALL for fillEmptyCallSite. Compiled code
@@ -1334,7 +1334,7 @@ func AOTFillFastKw(ts *ThreadState, frame *AOTFrame, pc int) bool {
 // the cache of a CALL that has not run, AOTFillLen, and stops with
 // StopCallCache where the cache is still not the hit: of another kind.)
 func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	c := cacheAt(code, pc)
 	return code.code[pc].Op == bytecode.OpCallLen && c.kind == cacheCallLen && c.value.is(callable)
 }
@@ -1347,7 +1347,7 @@ func AOTHitLen(frame *AOTFrame, pc int, callable Value) bool {
 // It reports whether AOTHitLen holds now; where it reports false, nothing
 // changed.
 func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	in := &code.code[pc]
 	c := cacheAt(code, pc)
 	// As in aotFillNativeCall: an instruction with events is not OpCall
@@ -1375,7 +1375,7 @@ func AOTFillLen(ts *ThreadState, frame *AOTFrame, pc int) bool {
 // recursion and makes no pending work. It reports whether AOTHitLen holds
 // now; where it reports false, nothing changed.
 func AOTRefillLen(ts *ThreadState, frame *AOTFrame, pc int, callable Value) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	in := &code.code[pc]
 	c := cacheAt(code, pc)
 	if in.Op != bytecode.OpCallLen || c.kind != cacheEmpty || in.C != 1 || !builtinLenCallable(callable) {

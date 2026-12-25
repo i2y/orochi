@@ -1153,7 +1153,7 @@ func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, froml
 	// default __import__, here, where it saves a call that passes seven
 	// values.
 	if _PyImport_IsDefaultImportFunc(ts.interp, importFunc) {
-		locals := frame.fLocals
+		locals := objectValue(frame.fLocals)
 		if locals.IsNULL() {
 			locals = Py_None
 		}
@@ -1164,7 +1164,7 @@ func _PyEval_ImportName(ts *ThreadState, frame *_PyInterpreterFrame, name, froml
 		return PyImport_ImportModuleLevelObject(ts, name, frame.fGlobals.value(), locals, fromlist, ilevel)
 	}
 	return _PyEval_ImportNameWithImport(ts, importFunc,
-		frame.fGlobals.value(), frame.fLocals, name, fromlist, level)
+		frame.fGlobals.value(), objectValue(frame.fLocals), name, fromlist, level)
 }
 
 // _PyEval_ImportNameWithImport calls importFunc as __import__, with the
@@ -1229,7 +1229,7 @@ error:
 // module level.
 func is_lazy_import_module_level(ts *ThreadState) bool {
 	frame := _PyEval_GetFrame(ts)
-	return frame != nil && frame.fGlobals != nil && Is(frame.fLocals, frame.fGlobals.value())
+	return frame != nil && frame.fGlobals != nil && Is(objectValue(frame.fLocals), frame.fGlobals.value())
 }
 
 // _PyEval_LazyImportName is IMPORT_NAME when the import may be lazy: the
@@ -1239,7 +1239,7 @@ func _PyEval_LazyImportName(ts *ThreadState, frame *_PyInterpreterFrame,
 	name, fromlist, level Value, lazy int) Value {
 	builtins := builtinsValue(frame.fBuiltins)
 	globals := frame.fGlobals.value()
-	locals := frame.fLocals
+	locals := objectValue(frame.fLocals)
 
 	res := NULL
 	var lazyImportFunc Value
@@ -1709,13 +1709,13 @@ func _PyEval_GetAwaitable(ts *ThreadState, iterable Value, oparg int) Value {
 func _PyEval_LoadName(ts *ThreadState, frame *_PyInterpreterFrame, name *StrObject) Value {
 	var value Value
 	var namespace Value
-	if frame.fLocals.IsNULL() {
+	if frame.fLocals == nil {
 		PyErr_SetString(ts, PyExc_SystemError,
 			"no locals found")
 		return NULL
 	}
-	namespace = frame.fLocals
-	if PyMapping_GetOptionalItem(ts, frame.fLocals, name.value(), &value) < 0 {
+	namespace = objectValue(frame.fLocals)
+	if PyMapping_GetOptionalItem(ts, objectValue(frame.fLocals), name.value(), &value) < 0 {
 		return NULL
 	}
 	if !value.IsNULL() {

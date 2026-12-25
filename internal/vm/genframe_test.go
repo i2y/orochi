@@ -494,7 +494,8 @@ print(many() == first)
 }
 
 // TestGenSizes: genSizeOf agrees with what allocGenFrame makes, and each size
-// fills one of Go's size classes, whose larger ones have a header of 8 bytes.
+// fills one of Go's size classes, but for less than one register. Objects of more
+// than 512 bytes have a header of 8 bytes.
 func TestGenSizes(t *testing.T) {
 	for n := range 80 {
 		f := allocGenFrame(n)
@@ -509,8 +510,11 @@ func TestGenSizes(t *testing.T) {
 			t.Errorf("%d registers: the index %d, genSize %d, %d registers", n, genSizeOf[n], f.genSize, cap(regs))
 		}
 		size := int(unsafe.Sizeof(genFrame{})) + cap(regs)*int(unsafe.Sizeof(Value{}))
-		if class := cap(append([]byte(nil), make([]byte, size)...)); class != size+8 {
-			t.Errorf("%d registers: %d bytes in a class of %d", cap(regs), size, class)
+		if size > 512 {
+			size += 8
+		}
+		if class := cap(append([]byte(nil), make([]byte, size)...)); class-size >= int(unsafe.Sizeof(Value{})) {
+			t.Errorf("%d registers: %d bytes in a class of %d, which has room for more", cap(regs), size, class)
 		}
 	}
 	if size := unsafe.Sizeof(PyGenObject{}); size != 64 {

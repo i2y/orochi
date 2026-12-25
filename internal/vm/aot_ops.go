@@ -62,7 +62,7 @@ func AOTBinaryOp(ts *ThreadState, frame *AOTFrame, pc int, op bytecode.Op, a, b 
 func aotNaNs(ts *ThreadState, op bytecode.Op, a, b Value) Value {
 	code := &PyCodeObject{coFramesize: 2, code: []bytecode.Instr{{Op: op, A: 0, B: 0, C: 1}, {Op: opStartAOT}}}
 	regs := []Value{a, b}
-	if _, pc, _ := evalFast(ts, &_PyInterpreterFrame{fExecutable: code.value()}, 0, regs); pc != 2 {
+	if _, pc, _ := evalFast(ts, &_PyInterpreterFrame{fExecutable: code.value().O}, 0, regs); pc != 2 {
 		return NULL
 	}
 	return regs[0]
@@ -131,7 +131,7 @@ func AOTGetItem(ts *ThreadState, frame *AOTFrame, pc int, obj, key Value) Value 
 		}
 	}
 	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
-		code := asCode(frame.fExecutable)
+		code := cast[PyCodeObject](frame.fExecutable)
 		c := cacheAt(code, pc)
 		if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 			// BINARY_OP_SUBSCR_GETITEM
@@ -222,7 +222,7 @@ func AOTStoreSlice(ts *ThreadState, frame *AOTFrame, pc int, obj, start, stop, v
 
 // AOTLoadAttr is the LOAD_ATTR at pc of the object obj.
 func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	c := cacheAt(code, pc)
 	tp := Py_TYPE(obj)
 	for i := -1; i < 3; i++ {
@@ -261,7 +261,7 @@ func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
 // AOTLoadMethod is the LOAD_ATTR with the method flag at pc of the object
 // obj.
 func AOTLoadMethod(ts *ThreadState, frame *AOTFrame, pc int, obj Value) (meth, self Value) {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	c := cacheAt(code, pc)
 	if c.kind == cacheAttrMethod && attrCacheTypeValid(c, Py_TYPE(obj)) {
 		if _, ok := attrCacheShape(c, obj); ok {
@@ -280,7 +280,7 @@ func AOTLoadMethod(ts *ThreadState, frame *AOTFrame, pc int, obj Value) (meth, s
 
 // AOTStoreAttr is the STORE_ATTR at pc of the value v on the object obj.
 func AOTStoreAttr(ts *ThreadState, frame *AOTFrame, pc int, obj, v Value) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
 	err := storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[code.code[pc].B]), v, code, pc)
 	ts.cRecursionRemaining++
@@ -289,7 +289,7 @@ func AOTStoreAttr(ts *ThreadState, frame *AOTFrame, pc int, obj, v Value) bool {
 
 // AOTDeleteAttr is the DELETE_ATTR at pc on the object obj.
 func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
 	err := PyObject_DelAttr(ts, obj, code.coNames.ObItem[code.code[pc].B])
 	ts.cRecursionRemaining++
@@ -298,7 +298,7 @@ func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
 
 // AOTGetGlobal is the LOAD_GLOBAL at pc.
 func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
 	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], cacheAt(code, pc), code, pc)
 	ts.cRecursionRemaining++
@@ -307,7 +307,7 @@ func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 
 // AOTStoreGlobal is the STORE_GLOBAL at pc of the value v.
 func AOTStoreGlobal(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
 	err := storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[code.code[pc].B], v, cacheAt(code, pc))
 	ts.cRecursionRemaining++
@@ -317,7 +317,7 @@ func AOTStoreGlobal(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
 // aotLocalsAreGlobals reports whether the locals of frame are its globals, in
 // an exact dict: the code of a module.
 func aotLocalsAreGlobals(frame *AOTFrame) bool {
-	return frame.fGlobals != nil && frame.fLocals.O == &frame.fGlobals.Object && PyDict_CheckExact(frame.fLocals)
+	return frame.fGlobals != nil && frame.fLocals == &frame.fGlobals.Object && PyDict_CheckExact(objectValue(frame.fLocals))
 }
 
 // AOTLoadName is the LOAD_NAME at pc.
@@ -325,7 +325,7 @@ func AOTLoadName(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	if aotLocalsAreGlobals(frame) {
 		return AOTGetGlobal(ts, frame, pc)
 	}
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
 	res := _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[code.code[pc].B]))
 	ts.cRecursionRemaining++
@@ -337,14 +337,14 @@ func AOTStoreName(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
 	if aotLocalsAreGlobals(frame) {
 		return AOTStoreGlobal(ts, frame, pc, v)
 	}
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	name := code.coNames.ObItem[code.code[pc].B]
-	if frame.fLocals.IsNULL() {
+	if frame.fLocals == nil {
 		PyErr_Format(ts, PyExc_SystemError, "no locals found when storing %R", name)
 		return false
 	}
 	ts.cRecursionRemaining--
-	err := PyObject_SetItem(ts, frame.fLocals, name, v)
+	err := PyObject_SetItem(ts, objectValue(frame.fLocals), name, v)
 	ts.cRecursionRemaining++
 	return err == 0
 }
@@ -352,11 +352,11 @@ func AOTStoreName(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
 // AOTNameRef is the place of the value of the name of the instruction at pc
 // in the dict that holds it; see aotrt.NameRef.
 func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	in := &code.code[pc]
 	mp := frame.fGlobals
 	if mp == nil || !PyDict_CheckExact(mp.value()) || !DK_IS_UNICODE(mp.maKeys) ||
-		(in.Op.Base() == bytecode.OpLoadName || in.Op == bytecode.OpStoreName) && frame.fLocals.O != &mp.Object {
+		(in.Op.Base() == bytecode.OpLoadName || in.Op == bytecode.OpStoreName) && frame.fLocals != &mp.Object {
 		return nil
 	}
 	name := code.coNames.ObItem[in.B]
@@ -401,7 +401,9 @@ func AOTCellValue(frame *AOTFrame, reg int) Value {
 func AOTSetCell(frame *AOTFrame, reg int, v Value) { PyCell_SET(asCell(frame.localsplus[reg]), v) }
 
 // AOTLoadConst is item i of co_consts of the frame's code.
-func AOTLoadConst(frame *AOTFrame, i int) Value { return asCode(frame.fExecutable).coConsts.ObItem[i] }
+func AOTLoadConst(frame *AOTFrame, i int) Value {
+	return cast[PyCodeObject](frame.fExecutable).coConsts.ObItem[i]
+}
 
 // AOTGetIter is iter(v).
 func AOTGetIter(ts *ThreadState, frame *AOTFrame, pc int, v Value) Value {
@@ -544,7 +546,7 @@ func AOTFormatWithSpec(ts *ThreadState, frame *AOTFrame, pc int, v, spec Value) 
 
 // AOTUnpack is the UNPACK_SEQUENCE at pc of v.
 func AOTUnpack(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
-	in := &asCode(frame.fExecutable).code[pc]
+	in := &cast[PyCodeObject](frame.fExecutable).code[pc]
 	n := int(in.C)
 	out := frame.localsplus[in.A : int(in.A)+n]
 	if items, ok := tupleOrListItems(v); ok && len(items) == n {

@@ -39,7 +39,7 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	kind := flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR)
 	// The register that gets the generator from the next instruction.
 	awaits := int32(-1)
-	if instrs := asCode(frame.fExecutable).code; pc+1 < len(instrs) {
+	if instrs := cast[PyCodeObject](frame.fExecutable).code; pc+1 < len(instrs) {
 		if next := &instrs[pc+1]; next.B == a {
 			switch next.Op {
 			case bytecode.OpGetAwaitable:
@@ -94,8 +94,8 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	// All of the frame is zero but for the slice of its registers. The pointers
 	// are stored one after the other, for one test of the write barrier.
 	locals := genFrame.localsplus
-	genFrame.fExecutable.O = code.value().O
-	genFrame.fFuncobj.O = valueOf(fn).O
+	genFrame.fExecutable = code.value().O
+	genFrame.fFuncobj = valueOf(fn).O
 	genFrame.fGlobals = fn.funcGlobals
 	genFrame.fBuiltins = fn.funcBuiltins
 	genFrame.instrPtr = int(code.coFirsttraceable) - 1

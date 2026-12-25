@@ -48,9 +48,9 @@ func enterProperty(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	}
 	globals, builtins := fn.funcGlobals, fn.funcBuiltins
 	next.instrPtr = 0
-	next.fExecutable.O = &callcode.Object
+	next.fExecutable = &callcode.Object
 	next.previous = frame
-	next.fFuncobj.O = &fn.Object
+	next.fFuncobj = &fn.Object
 	next.fGlobals = globals
 	next.fBuiltins = builtins
 	next.localsplus = locals

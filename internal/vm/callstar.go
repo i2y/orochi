@@ -95,7 +95,7 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 		return nil
 	}
 	counted := ts.entryBreaker()
-	if counted && (monitoringWatches(asCode(frame.fExecutable), pc+1, pc+4) || !ts.mayEnter(fn.funcCode)) {
+	if counted && (monitoringWatches(cast[PyCodeObject](frame.fExecutable), pc+1, pc+4) || !ts.mayEnter(fn.funcCode)) {
 		return nil
 	}
 	var next *_PyInterpreterFrame

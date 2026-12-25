@@ -128,7 +128,7 @@ const (
 //
 //go:noinline
 func throwIntoFrame(ts *ThreadState, frame *_PyInterpreterFrame, aotError bool) {
-	ensureCodeInstrumentation(ts.interp, asCode(frame.fExecutable))
+	ensureCodeInstrumentation(ts.interp, cast[PyCodeObject](frame.fExecutable))
 	if !aotError {
 		monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_PY_THROW, frame.instrPtr)
 		monitoringThrown(frame, frame.instrPtr)
@@ -202,7 +202,7 @@ func _PyEval_EvalFrameDefault(ts *ThreadState, frame *_PyInterpreterFrame, throw
 		}
 		regs = frame.localsplus
 		if mode < 0 {
-			pc = skipInitialNop(instrAt(asCode(frame.fExecutable).code, pc), pc)
+			pc = skipInitialNop(instrAt(cast[PyCodeObject](frame.fExecutable).code, pc), pc)
 		}
 	}
 
@@ -218,7 +218,7 @@ resume:
 			mode = loopError
 			goto handle
 		}
-		code := asCode(frame.fExecutable)
+		code := cast[PyCodeObject](frame.fExecutable)
 		instrs := code.code
 		// evalFast returns with pc after the pending instruction; the slow
 		// switch below expects pc at that instruction.
@@ -635,7 +635,7 @@ resume:
 
 			case bytecode.OpLoadName: // LOAD_NAME
 				var v Value
-				if Is(frame.fLocals, frame.fGlobals.value()) && (Py_TYPE(frame.fLocals) == &PyDict_Type || Py_TYPE(frame.fLocals) == &PyFrozenDict_Type) {
+				if Is(objectValue(frame.fLocals), frame.fGlobals.value()) && (Py_TYPE(objectValue(frame.fLocals)) == &PyDict_Type || Py_TYPE(objectValue(frame.fLocals)) == &PyFrozenDict_Type) {
 					// Module-level locals are the globals dict. When it is an
 					// exact dict, the first two namespaces of LOAD_NAME are one
 					// lookup, exactly the lookup LOAD_GLOBAL performs. A dict
@@ -673,7 +673,7 @@ resume:
 
 			case bytecode.OpStoreName: // STORE_NAME
 				name := code.coNames.ObItem[in.B]
-				ns := frame.fLocals
+				ns := objectValue(frame.fLocals)
 				if ns.IsNULL() {
 					PyErr_Format(ts, PyExc_SystemError, "no locals found when storing %R", name)
 					goto fail
@@ -707,7 +707,7 @@ resume:
 
 			case bytecode.OpDeleteName: // DELETE_NAME
 				name := code.coNames.ObItem[in.B]
-				ns := frame.fLocals
+				ns := objectValue(frame.fLocals)
 				if ns.IsNULL() {
 					PyErr_Format(ts, PyExc_SystemError, "no locals when deleting %R", name)
 					goto fail
@@ -784,7 +784,7 @@ resume:
 				regs[in.A] = v
 
 			case bytecode.OpLoadLocals: // LOAD_LOCALS
-				l := frame.fLocals
+				l := objectValue(frame.fLocals)
 				if l.IsNULL() {
 					PyErr_SetString(ts, PyExc_SystemError, "no locals found")
 					goto fail
@@ -792,7 +792,7 @@ resume:
 				regs[in.A] = l
 
 			case bytecode.OpSetupAnnotations: // SETUP_ANNOTATIONS
-				locals := frame.fLocals
+				locals := objectValue(frame.fLocals)
 				if locals.IsNULL() {
 					PyErr_Format(ts, PyExc_SystemError, "no locals found when setting up annotations")
 					goto fail
@@ -2012,7 +2012,7 @@ resume:
 						// call below owns those cases.
 						if newFrame := pushGeneralCall(ts, frame, c, pc, regs, callable, args0, positional, nil); newFrame != nil {
 							frame = newFrame
-							code = asCode(frame.fExecutable)
+							code = cast[PyCodeObject](frame.fExecutable)
 							instrs = code.code
 							regs = frame.localsplus
 							pc = skipInitialNop(instrAt(instrs, frame.instrPtr), frame.instrPtr)
@@ -2141,7 +2141,7 @@ resume:
 				if in.Op == bytecode.OpCallKw && cacheOf(code, in).kind != cacheCallPySimpleMegamorphic && !runsGeneric(code, instrs) {
 					if newFrame := callKwSite(ts, frame, code, pc, in, regs); newFrame != nil {
 						frame = newFrame
-						code = asCode(frame.fExecutable)
+						code = cast[PyCodeObject](frame.fExecutable)
 						instrs = code.code
 						regs = frame.localsplus
 						pc = skipInitialNop(instrAt(instrs, frame.instrPtr), frame.instrPtr)
@@ -2248,7 +2248,7 @@ resume:
 						frame = newFrame
 						ts.currentFrame = frame
 						// start_frame
-						code = asCode(frame.fExecutable)
+						code = cast[PyCodeObject](frame.fExecutable)
 						instrs = code.code
 						regs = frame.localsplus
 						pc = frame.instrPtr
@@ -2530,7 +2530,7 @@ resume:
 					if newFrame := callStar(ts, frame, pc, fn, callargs, kwargs); newFrame != nil {
 						// CALL_EX_PY
 						frame = newFrame
-						code = asCode(frame.fExecutable)
+						code = cast[PyCodeObject](frame.fExecutable)
 						instrs = code.code
 						regs = frame.localsplus
 						pc = int(code.coEntry)
@@ -2753,7 +2753,7 @@ resume:
 				} else if fn := regs[in.A-3]; Py_IS_TYPE(fn, &PyFunction_Type) && asFunction(fn).funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 || Py_IS_TYPE(fn, &PyMethod_Type) {
 					if newFrame := callStarStar(ts, frame, pc, in, regs); newFrame != nil {
 						frame = newFrame
-						code = asCode(frame.fExecutable)
+						code = cast[PyCodeObject](frame.fExecutable)
 						instrs = code.code
 						regs = frame.localsplus
 						pc = int(code.coEntry)
@@ -2926,9 +2926,9 @@ resume:
 				// call instruction, and __init__'s frame and its handlers are
 				// gone: the check follows the frame's removal below.
 				badInit := ""
-				if !frame.initObj.IsNULL() {
+				if frame.initObj != nil {
 					if Is(retval, Py_None) {
-						retval = frame.initObj
+						retval = objectValue(frame.initObj)
 					} else {
 						badInit = Py_TYPE(retval).TpName
 					}
@@ -2960,7 +2960,7 @@ resume:
 					_Py_LeaveRecursiveCallTstate(ts)
 					return retval
 				}
-				code = asCode(frame.fExecutable)
+				code = cast[PyCodeObject](frame.fExecutable)
 				instrs = code.code
 				regs = frame.localsplus
 				pc = frame.instrPtr
@@ -3093,7 +3093,7 @@ resume:
 				}
 				// SEND and FOR_ITER resume their own frame here: the yielded
 				// value is the instruction's result, and execution falls through.
-				code = asCode(frame.fExecutable)
+				code = cast[PyCodeObject](frame.fExecutable)
 				instrs = code.code
 				regs = frame.localsplus
 				pc = frame.instrPtr
@@ -3221,23 +3221,23 @@ resume:
 					settleHeldTraceback(ts)
 				}
 				excInfo := ts.excInfo
-				if !excInfo.excValue.IsNULL() {
-					regs[in.A] = excInfo.excValue
+				if excInfo.excValue != nil {
+					regs[in.A] = objectValue(excInfo.excValue)
 				} else {
 					regs[in.A] = Py_None
 				}
-				excInfo.excValue = regs[in.B]
+				excInfo.excValue = regs[in.B].O
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
 				if ts.heldFrame == frame {
 					ts.forgetHeldTraceback()
 				}
-				handled := ts.excInfo.excValue
+				handled := objectValue(ts.excInfo.excValue)
 				excValue := regs[in.A]
 				if Is(excValue, Py_None) {
 					excValue = NULL
 				}
-				ts.excInfo.excValue = excValue
+				ts.excInfo.excValue = excValue.O
 				// orochi: a handler that ends without raising, while the
 				// Run of ts has a cancellation, may have swallowed its
 				// interrupt, which is then raised again (cancel.go). A
@@ -3389,7 +3389,7 @@ handle:
 			if ts.excFresh {
 				ts.excFresh = false
 				if !ts.unwinds { // no handler runs then (loopUnwind)
-					if next := holdTraceback(ts, frame, asCode(frame.fExecutable), regs, pc); next >= 0 {
+					if next := holdTraceback(ts, frame, cast[PyCodeObject](frame.fExecutable), regs, pc); next >= 0 {
 						pc = next
 						goto resume
 					}
@@ -3408,7 +3408,7 @@ handle:
 		case loopUnwind:
 			// We can't use frame->instr_ptr here, as RERAISE may have
 			// set it
-			hcode := asCode(frame.fExecutable)
+			hcode := cast[PyCodeObject](frame.fExecutable)
 			h := get_exception_handler(hcode, pc)
 			if h == nil || ts.unwinds && !import_undoes(ts, hcode) { // orochi: greenletThread.end
 				// No handlers, so exit.
@@ -3442,7 +3442,7 @@ handle:
 							settleHeldTraceback(ts)
 						}
 						regs[in.A] = Py_None
-						if handled := ts.excInfo.excValue; !handled.IsNULL() {
+						if handled := objectValue(ts.excInfo.excValue); !handled.IsNULL() {
 							regs[in.A] = handled
 						}
 					}
@@ -3479,7 +3479,7 @@ handle:
 			pc = frame.instrPtr
 			if asyncGen != nil {
 				// The async for gets the exception (async_gen_asend_result).
-				anextDone(regs[asCode(frame.fExecutable).code[pc].B])
+				anextDone(regs[cast[PyCodeObject](frame.fExecutable).code[pc].B])
 				async_gen_unwrap_value(ts, asyncGen, NULL)
 			}
 			mode = loopError
@@ -3529,7 +3529,7 @@ func functionSetAttributes(ts *ThreadState, fv Value, regs []Value, in *bytecode
 //
 //go:noinline
 func resumeWork(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (int, bool) {
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	if ts.monitoringActive {
 		return monitoringResumeAndPending(ts, frame, code, pc)
 	}

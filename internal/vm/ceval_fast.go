@@ -25,7 +25,7 @@ func evalFast(ts *ThreadState, frame *_PyInterpreterFrame, pc int, regs []Value)
 		// cold here avoids counting a cold instruction once in each loop.
 		return frame, pc + 1, regs
 	}
-	code := asCode(frame.fExecutable)
+	code := cast[PyCodeObject](frame.fExecutable)
 	instrs := code.code
 frames:
 	// ts, frame, code, instrs and regs are what they are here for the whole loop
@@ -1993,7 +1993,7 @@ eval:
 				gen := _PyGen_CAST(iter)
 				if gen.giFrameState < FRAME_EXECUTING && ts.pyRecursionRemaining > 0 {
 					genFrame := gen.iframe()
-					genCode := asCode(genFrame.fExecutable)
+					genCode := cast[PyCodeObject](genFrame.fExecutable)
 					genInstrs := genCode.code
 					genPC := genFrame.instrPtr + 1
 					created := gen.giFrameState == FRAME_CREATED
@@ -2097,7 +2097,7 @@ eval:
 				parent := frame.previous
 				yl := code.coYieldLiveness.Load()
 				if parent != nil && yl != nil && instrAt(instrs, pc+1).Op == bytecode.OpYield {
-					parentCode := asCode(parent.fExecutable)
+					parentCode := cast[PyCodeObject](parent.fExecutable)
 					to := instrAt(parentCode.code, parent.instrPtr)
 					if to.Op != bytecode.OpSend {
 						return frame, pc + 1, regs
@@ -2152,7 +2152,7 @@ eval:
 					if parent == nil || yl == nil {
 						break
 					}
-					parentCode := asCode(parent.fExecutable)
+					parentCode := cast[PyCodeObject](parent.fExecutable)
 					to := instrAt(parentCode.code, parent.instrPtr)
 					if to.Op != bytecode.OpSend && to.Op != bytecode.OpForIter {
 						break
@@ -2216,7 +2216,7 @@ eval:
 						break
 					}
 					genFrame := gen.iframe()
-					genCode := asCode(genFrame.fExecutable)
+					genCode := cast[PyCodeObject](genFrame.fExecutable)
 					genPC := genFrame.instrPtr
 					at := instrAt(genCode.code, genPC)
 					created := gen.giFrameState == FRAME_CREATED
@@ -2298,7 +2298,7 @@ eval:
 			c := cacheOf(code, in)
 			hit := false
 			var v Value
-			if Is(frame.fLocals, frame.fGlobals.value()) && (Py_TYPE(frame.fLocals) == &PyDict_Type || Py_TYPE(frame.fLocals) == &PyFrozenDict_Type) {
+			if Is(objectValue(frame.fLocals), frame.fGlobals.value()) && (Py_TYPE(objectValue(frame.fLocals)) == &PyDict_Type || Py_TYPE(objectValue(frame.fLocals)) == &PyFrozenDict_Type) {
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
@@ -2321,7 +2321,7 @@ eval:
 
 		case bytecode.OpStoreName:
 			name := code.coNames.ObItem[in.B]
-			ns := frame.fLocals
+			ns := objectValue(frame.fLocals)
 			if !ns.IsNULL() && PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), cacheOf(code, in), regs[in.A]
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
@@ -2478,9 +2478,9 @@ eval:
 					globals, builtins := fn.funcGlobals, fn.funcBuiltins
 					frame.instrPtr = pc
 					next.instrPtr = 0
-					next.fExecutable.O = &callcode.Object
+					next.fExecutable = &callcode.Object
 					next.previous = frame
-					next.fFuncobj.O = callable
+					next.fFuncobj = callable
 					next.fGlobals = globals
 					next.fBuiltins = builtins
 					*(*registerSlice)(unsafe.Pointer(&next.localsplus)) = registerSlice{locals, size, size}
@@ -2601,9 +2601,9 @@ eval:
 					}
 					globals, builtins := fn.funcGlobals, fn.funcBuiltins
 					newFrame.instrPtr = 0
-					newFrame.fExecutable.O = &callcode.Object
+					newFrame.fExecutable = &callcode.Object
 					newFrame.previous = frame
-					newFrame.fFuncobj.O = callable.O
+					newFrame.fFuncobj = callable.O
 					newFrame.fGlobals = globals
 					newFrame.fBuiltins = builtins
 					*(*registerSlice)(unsafe.Pointer(&newFrame.localsplus)) = registerSlice{registers, size, size}
@@ -2783,7 +2783,7 @@ eval:
 			var res int
 			res, ts = callNativeRun(ts, frame, pc, in, c)
 			regs = frame.localsplus
-			code = asCode(frame.fExecutable)
+			code = cast[PyCodeObject](frame.fExecutable)
 			if res == nativeCallHit {
 				pc++
 				goto frames
@@ -2794,7 +2794,7 @@ eval:
 				goto frames
 			case nativeCallEntered:
 				frame = ts.currentFrame
-				code = asCode(frame.fExecutable)
+				code = cast[PyCodeObject](frame.fExecutable)
 				instrs = code.code
 				regs = frame.localsplus
 				pc = int(code.coEntry)
@@ -2805,7 +2805,7 @@ eval:
 				if !ts.currentException.IsNULL() {
 					return frame, evalFastFailed, regs
 				}
-				code = asCode(frame.fExecutable)
+				code = cast[PyCodeObject](frame.fExecutable)
 				instrs = code.code
 				pc = frame.instrPtr + 1
 				goto frames
@@ -2822,12 +2822,12 @@ eval:
 		case bytecode.OpReturn:
 			retval := regLoad(regs, in.A)
 			if frame.special != 0 {
-				if frame.special == frameRare && frame.owner == FRAME_OWNED_BY_THREAD && !frame.initObj.IsNULL() &&
-					frame.fLocals.IsNULL() && frame.frameObj == nil && retval.O == Py_None.O && retval.N == Py_None.N {
+				if frame.special == frameRare && frame.owner == FRAME_OWNED_BY_THREAD && frame.initObj != nil &&
+					frame.fLocals == nil && frame.frameObj == nil && retval.O == Py_None.O && retval.N == Py_None.N {
 					// The __init__ of a constructor call returns the new
 					// object. This clears all that is special in the frame.
-					retval = frame.initObj
-					frame.initObj = NULL
+					retval = objectValue(frame.initObj)
+					frame.initObj = nil
 					frame.special = 0
 				} else if frame.special == frameRule {
 					// A special method: the ordinary values of the instruction
@@ -2835,7 +2835,7 @@ eval:
 					// that has events since, are the driver's.
 					parent := frame.previous
 					parentPC := parent.instrPtr
-					parentInstr := instrAt(asCode(parent.fExecutable).code, parentPC)
+					parentInstr := instrAt(cast[PyCodeObject](parent.fExecutable).code, parentPC)
 					truth := retval.O == &_Py_TrueStruct.Object
 					if frame.genSize == ruleTruth {
 						if !truth && retval.O != &_Py_FalseStruct.Object {
@@ -2872,7 +2872,7 @@ eval:
 					ts.pyRecursionRemaining++
 					ts.currentFrame = parent
 					frame = parent
-					code = asCode(parent.fExecutable)
+					code = cast[PyCodeObject](parent.fExecutable)
 					instrs = code.code
 					regs = parent.localsplus
 					pc = parentPC
@@ -2883,7 +2883,7 @@ eval:
 					if gen := frame.gen; gen != nil && frame.special&(frameEntry|frameAsyncGen) == 0 && frame.frameObj == nil {
 						parent := frame.previous
 						if parent != nil && frame.genSize-1 < genSizes {
-							parentCode := asCode(parent.fExecutable)
+							parentCode := cast[PyCodeObject](parent.fExecutable)
 							parentInstrs := parentCode.code
 							parentPC := parent.instrPtr
 							parentInstr := instrAt(parentInstrs, parentPC)
@@ -2902,16 +2902,16 @@ eval:
 								ts.excInfo = excState.previous
 								ts.currentFrame = parent
 								excState.previous = nil
-								excState.excValue.O = nil
+								excState.excValue = nil
 								if waits {
 									free.frames[free.n] = gen.giFrame
 								}
 								gen.giFrame = nil
 								frame.gen = nil
 								frame.previous = nil
-								frame.fLocals.O = nil
-								frame.fFuncobj.O = nil
-								frame.fExecutable.O = nil
+								frame.fLocals = nil
+								frame.fFuncobj = nil
+								frame.fExecutable = nil
 								frame.fGlobals = nil
 								frame.fBuiltins = nil
 								if waits {
@@ -2945,7 +2945,7 @@ eval:
 			ts.pyRecursionRemaining++
 			ts.currentFrame = parent
 			frame = parent
-			code = asCode(parent.fExecutable)
+			code = cast[PyCodeObject](parent.fExecutable)
 			instrs = code.code
 			regs = parent.localsplus
 			pc = parent.instrPtr

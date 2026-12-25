@@ -1415,7 +1415,7 @@ func testcapimodule_PyEval_SetTrace(ts *ThreadState, fn testcapimodule_Py_tracef
 			frame := cast[PyFrameObject](args[0].O)
 			if !Is(ts.traceObj, callback) {
 				// The trace function has changed since frame got this one.
-				frame.fTrace = NULL
+				frame.fTrace = valueRef{}
 				return Py_None
 			}
 			for what := PyTrace_CALL; what <= PyTrace_OPCODE; what++ {
@@ -1433,7 +1433,7 @@ func testcapimodule_PyEval_SetTrace(ts *ThreadState, fn testcapimodule_Py_tracef
 		return -1
 	}
 	for f := PyThreadState_GetFrame(ts); f != nil; f = PyFrame_GetBack(f) {
-		f.fTrace = callback
+		f.fTrace = valueRefOf(callback)
 	}
 	return 0
 }

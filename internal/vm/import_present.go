@@ -108,7 +108,7 @@ func import_release(ts *ThreadState) {
 		if frame == nil || _PyFrame_IsIncomplete(frame) || len(frame.localsplus) == 0 {
 			return false
 		}
-		code, self = asCode(frame.fExecutable), frame.localsplus[0]
+		code, self = cast[PyCodeObject](frame.fExecutable), frame.localsplus[0]
 		return code != nil && !self.IsNULL()
 	}
 	if !look() {
