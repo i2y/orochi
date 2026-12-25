@@ -1,6 +1,11 @@
 package vm
 
-import "unsafe"
+import (
+	"maps"
+	"slices"
+	"unsafe"
+	"weak"
+)
 
 // The names of a code object: co_names and co_localsplusnames, which CPython
 // keeps as two tuples, are one array of strs here, 8 bytes for each and nothing
@@ -41,9 +46,39 @@ func (co *PyCodeObject) namesTuple(ts *ThreadState) *TupleObject {
 		if co.coNnames == 0 {
 			return emptyTuple
 		}
-		co.rare().coNamesTuple = tupleOfStrs(co.names())
+		co.rare().coNamesTuple = ts.interp.namesTuples.get(co.names())
 	}
 	return co.coNamesTuple
+}
+
+// namesTuples finds the tuples that an interpreter has made for co_names, by
+// their hash. The functions of a compilation whose names are equal have one
+// tuple, as CPython's compiler merges them. It keeps none of them alive. Only the
+// thread that holds the GIL of the interpreter uses it, so it needs no lock.
+type namesTuples struct {
+	tuples map[Py_hash_t]weak.Pointer[TupleObject]
+	at     int // the number of entries at which to drop the dead ones
+}
+
+// get returns a tuple of names, those of a code object: an earlier one, if a
+// program can still have it, or a new one. The names of a code object are
+// interned, so equal ones are the same objects. A tuple that a program gave to
+// replace() does not come here.
+func (n *namesTuples) get(names []*StrObject) *TupleObject {
+	hash := tuple_hash_strs(names)
+	if t := n.tuples[hash].Value(); t != nil && slices.EqualFunc(names, t.ObItem, (*StrObject).is) {
+		return t
+	}
+	if n.tuples == nil {
+		n.tuples, n.at = make(map[Py_hash_t]weak.Pointer[TupleObject]), 256
+	}
+	if len(n.tuples) >= n.at {
+		maps.DeleteFunc(n.tuples, func(_ Py_hash_t, p weak.Pointer[TupleObject]) bool { return p.Value() == nil })
+		n.at = max(256, 2*len(n.tuples))
+	}
+	t := tupleOfStrs(names)
+	n.tuples[hash] = weak.Make(t)
+	return t
 }
 
 // is reports whether v is s.

@@ -688,7 +688,10 @@ This section follows Ekuma's approach where Go and Python allow it.
   `codeLazy`. The names of a code object (`co_names`, then those of its variables) are one array of
   strs without a header (`codenames.go`), where CPython has two tuples: it holds 8 bytes for each
   name, where a tuple takes 40 and 16 for each. The tuple `co_names` is made when a program first
-  asks for it. pyc files hold generic instructions, and `bytecode.Specialize`
+  asks for it, and code objects with equal names get the same one as long as it is in use
+  (`namesTuples`, a table of weak pointers of the interpreter), as CPython's compiler merges the
+  equal ones of a compilation. orochi's is the same for two compilations as well, and a constant
+  that is equal to `co_names` is another object. pyc files hold generic instructions, and `bytecode.Specialize`
   (`internal/bytecode/specialize.go`) rewrites them in place, without
   moving any index, through a table of rules that each have an inverse (constant-operand
   forms, fusion flags, move chains). The code units, marshal and code comparison see the generic

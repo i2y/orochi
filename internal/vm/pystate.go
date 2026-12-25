@@ -50,6 +50,8 @@ type Interpreter struct {
 	// typeCache is the type attribute lookup cache (interp->types.type_cache,
 	// typeobject.go).
 	typeCache typeCache
+	// namesTuples are the tuples co_names that programs have asked for.
+	namesTuples namesTuples
 
 	// started is set at the end of the start, the import of site included: what
 	// the interpreter reads until then every other one reads too.

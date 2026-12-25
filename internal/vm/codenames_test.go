@@ -1,8 +1,11 @@
 package vm
 
 import (
+	"fmt"
+	"runtime"
 	"strings"
 	"testing"
+	"weak"
 )
 
 // TestCodeNames compares what a program sees of the names of code objects, which
@@ -225,4 +228,61 @@ func TestReplaceSharesNames(t *testing.T) {
 	if other.coNamesAt == co.coNamesAt || co.names()[0].goString() != "first" || other.names()[0].goString() != "second" || other.varNameAt(0).O != co.varNameAt(0).O {
 		t.Errorf("names %v of the new code object, %v of the old one", other.names()[0].goString(), co.names()[0].goString())
 	}
+}
+
+// TestNamesTuples: code objects with equal names have one tuple co_names while
+// one of them or a program has it. The table that finds it keeps it no longer, and
+// does not grow with those that are gone.
+func TestNamesTuples(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	table := &ts.interp.namesTuples
+	compiled := func(a, b string) *PyCodeObject {
+		return asCode(marshalTestFunction(t, ts, fmt.Sprintf("def f(self): return self.%s, self.%s\n", a, b)))
+	}
+	one, two := compiled("first", "second"), compiled("first", "second")
+	if one.namesTuple(ts) != two.namesTuple(ts) {
+		t.Error("equal names have two tuples")
+	}
+	if one.namesTuple(ts) == compiled("second", "first").namesTuple(ts) {
+		t.Error("names in another order have the same tuple")
+	}
+
+	freed := func() weak.Pointer[TupleObject] {
+		tuple := compiled("third", "fourth").namesTuple(ts)
+		if table.get([]*StrObject{asStr(tuple.ObItem[0]), asStr(tuple.ObItem[1])}) != tuple {
+			t.Error("the tuple is not in the table")
+		}
+		return weak.Make(tuple)
+	}()
+	for range 3 {
+		runtime.GC()
+	}
+	if freed.Value() != nil {
+		t.Error("a tuple that no code object has is not freed")
+	}
+
+	// Two compilations in each round, and the table of 256 entries.
+	for round := range 1000 {
+		if compiled(fmt.Sprintf("a%d", round), "x").namesTuple(ts) != compiled(fmt.Sprintf("a%d", round), "x").namesTuple(ts) {
+			t.Fatalf("round %d: equal names have two tuples", round)
+		}
+		if round%100 == 99 {
+			runtime.GC()
+		}
+	}
+	if n := len(table.tuples); n > 256 {
+		t.Errorf("%d entries after 1000 tuples that are gone", n)
+	}
+	runtime.KeepAlive(two)
+	if table.get(one.names()) != one.namesTuple(ts) {
+		t.Error("a tuple that is in use is no longer in the table")
+	}
+
+	// Two tuples of one hash.
+	wrong := compiled("fifth", "sixth").namesTuple(ts)
+	table.tuples[tuple_hash_strs(one.names())] = weak.Make(wrong)
+	if table.get(one.names()) == wrong {
+		t.Error("the tuple of other names with the same hash is taken")
+	}
+	runtime.KeepAlive(wrong)
 }
