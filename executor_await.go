@@ -111,6 +111,7 @@ class Loop:
     exc = None  # the interrupt that ended the loop, which run() raises
     where = None  # the traceback of what waited when it came, after the end of the code
     waits = generators = ()
+    ending = None  # the last coroutine that finish() has made
 
     def run(self, module, expr, namespace):
         self.loop = loop = asyncio.new_event_loop()
@@ -207,9 +208,9 @@ class Loop:
                 self.cancel_waits()
         finally:
             try:
-                self.finish(loop.shutdown_asyncgens())
+                self.finish(loop.shutdown_asyncgens)
             finally:
-                self.finish(loop.shutdown_default_executor(constants.THREAD_JOIN_TIMEOUT))
+                self.finish(loop.shutdown_default_executor, constants.THREAD_JOIN_TIMEOUT)
         events.set_event_loop(None)
         loop.close()
         self.loop = None
@@ -232,11 +233,16 @@ class Loop:
                     'task': task,
                 })
 
-    def finish(self, work):
-        """Run the loop until work is done. An interrupt or SystemExit that ends the
-        loop before that is raised then, but not self.exc, which a caller handles
-        and raises. The first interrupt cancels what work waits for. The handlers of
-        all tasks run, within the grace."""
+    def finish(self, work, *args):
+        """Run the loop until work is done: a future, or the coroutine that
+        work(*args) returns. An interrupt or SystemExit that ends the loop before
+        that is raised then, but not self.exc, which a caller handles and raises.
+        The first interrupt cancels what work waits for. The handlers of all tasks
+        run, within the grace."""
+        if not asyncio.isfuture(work):
+            # Made here, as after the grace each call is interrupted at its start:
+            # nothing would await the coroutine that such a call gets.
+            self.ending = work = work(*args)
         future = tasks.ensure_future(work, loop=self.loop)
         left = None
         while True:
@@ -294,9 +300,10 @@ class Loop:
         events.set_event_loop(None)
         loop.close()
         self.loop = None
-        for task in left:
+        # Nothing may have begun the last coroutine of finish().
+        for coro in (self.ending, *[task.get_coro() for task in left]):
             try:
-                task.get_coro().close()
+                coro.close()
             except BaseException:
                 pass
 `

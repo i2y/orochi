@@ -194,6 +194,11 @@ func (i *interrupter) run(t *testing.T, ctx context.Context, e *Executor, code s
 func shortGrace(t *testing.T, mk mkExec, opts ExecOptions) *Executor {
 	t.Helper()
 	opts.CancelGrace = 100 * time.Millisecond
+	return withoutKill(t, mk, opts)
+}
+
+func withoutKill(t *testing.T, mk mkExec, opts ExecOptions) *Executor {
+	t.Helper()
 	e := mk(t, opts)
 	if e.cfg != nil {
 		e.cfg.killGrace = time.Minute
@@ -490,14 +495,18 @@ await asyncio.sleep(0)`
 		opts := ExecOptions{Tools: i.tools(), Limits: Limits{Timeout: 3 * time.Minute}, CancelGrace: 2 * time.Minute}
 		e := mk(t, opts)
 		short := shortGrace(t, mk, opts)
+		// Without a grace each call is interrupted: in the end of the event loop too.
+		opts.CancelGrace = -1
+		none := withoutKill(t, mk, opts)
 		goesOn := func(e *Executor, code string) {
 			t.Helper()
-			if res := execute(t, e, "await asyncio.sleep(0, 42)"); res.Stop != StopFinished || res.Value != "42" || res.Stderr != "" {
+			if res := execute(t, e, "import gc; gc.collect()\nawait asyncio.sleep(0, 42)"); res.Stop != StopFinished || res.Value != "42" || res.Stderr != "" {
 				t.Fatalf("after %s\n%s", code, resultJSON(res))
 			}
 		}
 		checkStop(t, execute(t, e, setup), StopFinished, "")
 		checkStop(t, execute(t, short, setup), StopFinished, "")
+		checkStop(t, execute(t, none, setup), StopFinished, "")
 		for _, c := range cases {
 			for _, delay := range interruptDelays {
 				res, stop := i.execute(t, e, c.code, delay)
@@ -506,6 +515,10 @@ await asyncio.sleep(0)`
 					t.Errorf("%s\n%s\nwant %q, and the traceback to have %q", c.code, resultJSON(res), stop, c.trace)
 				}
 				goesOn(e, c.code)
+				if res, stop := i.execute(t, none, c.code, delay); res.Stop != stop || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
+					t.Errorf("without a grace: %s\n%s\nwant %q", c.code, resultJSON(res), stop)
+				}
+				goesOn(none, c.code)
 			}
 			res := i.executeLimited(t, short, c.code, 30*time.Millisecond)
 			if res.Stop != StopTime || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
