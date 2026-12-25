@@ -71,7 +71,8 @@ func methodCall(m *PyMethodObject, args, room []Value) (Value, []Value) {
 // that binds the keywords to parameters, or that has none, does without. It
 // returns the callee's frame as callStar does, or nil, with nothing changed, when
 // the four instructions have to run one after the other: whenever one of them
-// would raise, or do more than read an exact dict of strs.
+// would raise, or do more than read an exact dict of strs, or has an event of
+// sys.monitoring.
 //
 //go:noinline
 func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytecode.Instr, regs []Value) *_PyInterpreterFrame {
@@ -94,7 +95,7 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 		return nil
 	}
 	counted := ts.entryBreaker()
-	if counted && !ts.mayEnter(fn.funcCode) {
+	if counted && (monitoringWatches(asCode(frame.fExecutable), pc+1, pc+4) || !ts.mayEnter(fn.funcCode)) {
 		return nil
 	}
 	var next *_PyInterpreterFrame

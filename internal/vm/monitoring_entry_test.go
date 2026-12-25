@@ -122,6 +122,35 @@ calls(); calls()
 show('local alone')
 stop()
 `},
+		// The caller has events between the first instruction of such a call and
+		// the call, in which the callee has none at its start.
+		{"calls with the keywords of one variable", `
+start()
+def forward(f, *args, **kwargs):
+    return f(*args, **kwargs)
+def lines(f, *args, **kwargs):
+    return f(*args,
+             **kwargs)
+class Forward:
+    def method(self, f, *args, **kwargs):
+        x = f(*args, **kwargs); return x
+names[forward.__code__], names[lines.__code__], names[Forward.method.__code__] = 'forward', 'lines', 'method'
+def use():
+    for f in forward, lines, Forward().method:
+        f(star, 1, 2); f(both, 1, k=2); f(two, 1, b=2); f(default, 1); f(C, 1); f(C(1).method, 1); f(len, 'a')
+for i in range(20): use()
+for events in (E.CALL, E.LINE, E.CALL | E.LINE, E.PY_RETURN, E.RAISE, 0, E.CALL):
+    for f in forward, lines, Forward.method: mon.set_local_events(T, f.__code__, events)
+    use(); use(); use()
+    show(events)
+mon.set_events(T, E.RAISE)
+use(); use()
+show('and all functions')
+for f in forward, lines, Forward.method: mon.set_local_events(T, f.__code__, 0)
+use(); use()
+show('all functions')
+stop()
+`},
 		{"changed in the callee and the caller", `
 start()
 def turn(events): mon.set_events(T, events)

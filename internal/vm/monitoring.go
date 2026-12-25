@@ -2228,6 +2228,13 @@ func instrBaseOp(code *PyCodeObject, in *bytecode.Instr, pc int) bytecode.Op {
 	return in.Op.Base()
 }
 
+// monitoringWatches reports whether one of the instructions from up to, but not
+// with, to of co has work of sys.monitoring.
+func monitoringWatches(co *PyCodeObject, from, to int) bool {
+	md := co.coMonitoring
+	return md != nil && md.inPlace && slices.ContainsFunc(md.wrappers[from:to], func(wrap uint16) bool { return wrap != 0 })
+}
+
 // monitoringBaseOp returns the uninstrumented operation at pc, not in a
 // run-time form.
 func monitoringBaseOp(co *PyCodeObject, pc int) bytecode.Op {
