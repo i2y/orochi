@@ -457,7 +457,7 @@ func func_set_code(ts *ThreadState, self, value Value, closure any) int {
 	if PySys_Audit(ts, "object.__setattr__", self, "__code__", value) < 0 {
 		return -1
 	}
-	nfree := asCode(value).coNfreevars
+	nfree := int(asCode(value).coNfreevars)
 	nclosure := 0
 	if op.funcClosure != nil {
 		nclosure = len(op.funcClosure.ObItem)
@@ -467,8 +467,8 @@ func func_set_code(ts *ThreadState, self, value Value, closure any) int {
 			op.funcName, nclosure, nfree)
 		return -1
 	}
-	oldFlags := op.funcCode.coFlags
-	newFlags := asCode(value).coFlags
+	oldFlags := int(op.funcCode.coFlags)
+	newFlags := int(asCode(value).coFlags)
 	mask := CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR
 	if oldFlags&mask != newFlags&mask {
 		if PyErr_WarnEx(ts, PyExc_DeprecationWarning,
@@ -777,9 +777,9 @@ func func_new_impl(ts *ThreadState, t *TypeObject, code *PyCodeObject, globals *
 	if !Is(closure, Py_None) {
 		nclosure = len(asTuple(closure).ObItem)
 	}
-	if code.coNfreevars != nclosure {
+	if int(code.coNfreevars) != nclosure {
 		return PyErr_Format(ts, PyExc_ValueError, "%U requires closure of length %d, not %zd",
-			code.coName, code.coNfreevars, nclosure)
+			code.coName, int(code.coNfreevars), nclosure)
 	}
 	if nclosure != 0 {
 		for _, o := range asTuple(closure).ObItem {

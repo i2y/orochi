@@ -18,7 +18,7 @@ func generatorCallee(callable Value) bool {
 		return false
 	}
 	fn := asFunction(callable)
-	flags := fn.funcCode.coFlags
+	flags := int(fn.funcCode.coFlags)
 	return flags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 && flags&CO_OPTIMIZED != 0 && fn.plainVectorcall()
 }
 
@@ -34,7 +34,7 @@ func generatorCallee(callable Value) bool {
 func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, pc int, regs []Value, args0, total int32) int {
 	fn := asFunction(regLoad(regs, in.B))
 	code := fn.funcCode
-	flags := code.coFlags
+	flags := int(code.coFlags)
 	a := in.A
 	kind := flags & (CO_GENERATOR | CO_COROUTINE | CO_ASYNC_GENERATOR)
 	// The register that gets the generator from the next instruction.

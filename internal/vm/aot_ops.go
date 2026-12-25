@@ -60,7 +60,7 @@ func AOTBinaryOp(ts *ThreadState, frame *AOTFrame, pc int, op bytecode.Op, a, b 
 // does the operation, in a code of its own. It returns NULL when that leaves
 // the operation to the driver.
 func aotNaNs(ts *ThreadState, op bytecode.Op, a, b Value) Value {
-	code := &PyCodeObject{coFramesize: 2, code: []bytecode.Instr{{Op: op, A: 0, B: 0, C: 1}, {Op: opStartAOT}}}
+	code := &PyCodeObject{codeRare: &noCodeRare, coFramesize: 2, code: []bytecode.Instr{{Op: op, A: 0, B: 0, C: 1}, {Op: opStartAOT}}}
 	regs := []Value{a, b}
 	if _, pc, _ := evalFast(ts, &_PyInterpreterFrame{fExecutable: code.value().O}, 0, regs); pc != 2 {
 		return NULL

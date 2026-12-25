@@ -33,6 +33,6 @@ doc = f.co_consts[0]
 	within("a str", asStr(g.get("s")).data)
 	within("a docstring", asStr(g.get("doc")).data)
 	co := cast[PyCodeObject](g.get("f").O)
-	within("the positions", co.coLinetable)
-	within("the kinds of the variables", PyBytes_AS_STRING(valueOf(co.coLocalspluskindsObject)))
+	within("the positions", co.linetableData())
+	within("the kinds of the variables", string(co.kinds()))
 }

@@ -118,12 +118,12 @@ type pythonYieldLiveness struct {
 }
 
 // python_compute_yield_liveness_slow computes and publishes the table of
-// code. The fast path is an atomic load of coYieldLiveness at OpYield.
+// code. The fast path is yieldLiveness at OpYield.
 func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness {
 	mu := &code.lazy().yieldLiveMu
 	mu.Lock()
 	defer mu.Unlock()
-	if y := code.coYieldLiveness.Load(); y != nil {
+	if y := code.yieldLiveness(); y != nil {
 		return y
 	}
 	y := &pythonYieldLiveness{
@@ -137,14 +137,14 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 				y.live[pc] = all
 			}
 		}
-		code.coYieldLiveness.Store(y)
+		code.coLazy.Load().yieldLive.Store(y)
 		return y
 	}
 	liveIn := bytecode.LiveInRegisters(&bytecode.Code{
 		Instrs:          base,
 		Handlers:        code.coExceptiontable,
-		NRegs:           code.coStacksize,
-		LocalsPlusKinds: code.coLocalspluskinds,
+		NRegs:           code.stacksize(),
+		LocalsPlusKinds: code.kinds(),
 	}, code.coNlocalsplus)
 	for pc, in := range base {
 		if in.Op != bytecode.OpYield {
@@ -162,13 +162,21 @@ func python_compute_yield_liveness_slow(code *PyCodeObject) *pythonYieldLiveness
 			}
 		}
 	}
-	code.coYieldLiveness.Store(y)
+	code.coLazy.Load().yieldLive.Store(y)
 	return y
+}
+
+// yieldLiveness returns the table of code, or nil when it has none yet.
+func (co *PyCodeObject) yieldLiveness() *pythonYieldLiveness {
+	if l := co.coLazy.Load(); l != nil {
+		return l.yieldLive.Load()
+	}
+	return nil
 }
 
 // python_yield_liveness returns the table of code, computing it on first use.
 func python_yield_liveness(code *PyCodeObject) *pythonYieldLiveness {
-	if y := code.coYieldLiveness.Load(); y != nil {
+	if y := code.yieldLiveness(); y != nil {
 		return y
 	}
 	return python_compute_yield_liveness_slow(code)
@@ -354,13 +362,13 @@ func (code *PyCodeObject) livenessLen() int {
 
 // livenessTooLarge reports whether code is above maxLivenessWords.
 func (code *PyCodeObject) livenessTooLarge() bool {
-	return code.livenessLen()*((code.coNlocalsplus+code.coStacksize+63)/64) > maxLivenessWords
+	return code.livenessLen()*((code.coNlocalsplus+code.stacksize()+63)/64) > maxLivenessWords
 }
 
 // everyRegisterLive returns the liveness of code when every register counts as
 // live at every instruction: the same bit set for all.
 func everyRegisterLive(code *PyCodeObject) [][]uint64 {
-	all := make([]uint64, (code.coNlocalsplus+code.coStacksize+63)/64)
+	all := make([]uint64, (code.coNlocalsplus+code.stacksize()+63)/64)
 	for i := range all {
 		all[i] = ^uint64(0)
 	}
@@ -404,8 +412,8 @@ func (code *PyCodeObject) liveness() *codeLiveIn {
 		l.regs, l.stale = bytecode.LiveInOrWrittenRegisters(&bytecode.Code{
 			Instrs:          monitoringBaseInstructions(code),
 			Handlers:        code.coExceptiontable,
-			NRegs:           code.coStacksize,
-			LocalsPlusKinds: code.coLocalspluskinds,
+			NRegs:           code.stacksize(),
+			LocalsPlusKinds: code.kinds(),
 		}, code.coNlocalsplus)
 	})
 	return l

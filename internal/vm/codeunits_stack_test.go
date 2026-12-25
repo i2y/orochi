@@ -620,13 +620,13 @@ func TestCodeUnitsOperands(t *testing.T) {
 					reason, pc = tr.why, tr.pc
 				}
 				if why[reason]++; why[reason] <= 3 {
-					t.Logf("%s: %s, line %d: no program: %s at %d", file, co.coQualname.goString(), co.coFirstlineno, reason, pc)
+					t.Logf("%s: %s, line %d: no program: %s at %d", file, co.coQualname.goString(), int(co.coFirstlineno), reason, pc)
 				}
 				return
 			}
 			for i, s := range checkOperands(in, p) {
 				if wrong++; i < 2 && wrong < 40 {
-					t.Errorf("%s: %s, line %d: %s", file, co.coQualname.goString(), co.coFirstlineno, s)
+					t.Errorf("%s: %s, line %d: %s", file, co.coQualname.goString(), int(co.coFirstlineno), s)
 				}
 			}
 		})

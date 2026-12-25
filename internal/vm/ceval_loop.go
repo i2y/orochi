@@ -3067,7 +3067,7 @@ resume:
 				// temporaries dead at suspension here. The common path is
 				// only an atomic load of the per-code table and writes to
 				// the dead registers; the first use computes it out of line.
-				yl := code.coYieldLiveness.Load()
+				yl := code.yieldLiveness()
 				if yl == nil {
 					yl = python_compute_yield_liveness_slow(code)
 				}

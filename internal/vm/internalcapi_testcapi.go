@@ -559,7 +559,7 @@ func testinternalcapi_get_co_localskinds(ts *ThreadState, self, arg Value) Value
 	kinds := PyDict_New()
 	for offset := 0; offset < co.coNlocalsplus; offset++ {
 		name := co.coLocalsplusnames.ObItem[offset]
-		k := _PyLocals_GetKind(co.coLocalspluskinds, offset)
+		k := _PyLocals_GetKind(co.kinds(), offset)
 		if PyDict_SetItem(ts, kinds, name, PyLong_FromLong(int64(k))) < 0 {
 			return NULL
 		}

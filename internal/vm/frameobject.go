@@ -49,7 +49,7 @@ var PyFrame_Type TypeObject
 // runs co, or NULL when it has none.
 func framelocalsproxy_getval(frame *_PyInterpreterFrame, co *PyCodeObject, i int) Value {
 	fast := _PyFrame_GetLocalsArray(frame)
-	kind := _PyLocals_GetKind(co.coLocalspluskinds, i)
+	kind := _PyLocals_GetKind(co.kinds(), i)
 
 	value := fast[i]
 	var cell Value
@@ -131,7 +131,7 @@ func framelocalsproxy_getkeyindex(ts *ThreadState, frame *PyFrameObject, key Val
 					return i
 				}
 			} else {
-				if _PyLocals_GetKind(co.coLocalspluskinds, i)&CO_FAST_HIDDEN == 0 {
+				if _PyLocals_GetKind(co.kinds(), i)&CO_FAST_HIDDEN == 0 {
 					return i
 				}
 			}
@@ -165,7 +165,7 @@ func framelocalsproxy_getkeyindex(ts *ThreadState, frame *PyFrameObject, key Val
 					return i
 				}
 			} else {
-				if _PyLocals_GetKind(co.coLocalspluskinds, i)&CO_FAST_HIDDEN == 0 {
+				if _PyLocals_GetKind(co.kinds(), i)&CO_FAST_HIDDEN == 0 {
 					return i
 				}
 			}
@@ -225,7 +225,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 			return -1
 		}
 
-		kind := _PyLocals_GetKind(co.coLocalspluskinds, i)
+		kind := _PyLocals_GetKind(co.kinds(), i)
 		oldvalue := fast[i]
 		var cell Value
 		if kind == CO_FAST_FREE {
@@ -1051,7 +1051,7 @@ func jumpLiveInRegisters(code *PyCodeObject, handlers []bytecode.Handler) [][]ui
 		Instrs:          monitoringBaseInstructions(code),
 		NRegs:           code.coFramesize - code.coNlocalsplus,
 		Handlers:        handlers,
-		LocalsPlusKinds: code.coLocalspluskinds,
+		LocalsPlusKinds: code.kinds(),
 	}, code.coNlocalsplus)
 }
 
@@ -1172,7 +1172,7 @@ func mark_stacks(code *PyCodeObject, instrs []bytecode.Instr) *jumpStacks {
 	s := &jumpStacks{
 		code:   code,
 		instrs: instrs,
-		view:   &bytecode.Code{Instrs: instrs, NRegs: code.coStacksize},
+		view:   &bytecode.Code{Instrs: instrs, NRegs: code.stacksize()},
 		blocks: make([][]jumpSlot, n),
 		marked: make([]bool, n),
 	}
@@ -1878,7 +1878,7 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	}
 	newLineno = int(lNewLineno)
 
-	if newLineno < code.coFirstlineno {
+	if newLineno < int(code.coFirstlineno) {
 		PyErr_Format(ts, PyExc_ValueError,
 			"line %d comes before the current code block",
 			newLineno)
@@ -2412,7 +2412,7 @@ func frame_init_get_vars(frame *_PyInterpreterFrame) {}
 // in *pvalue (NULL when it is unbound), and returns 1; it returns 0 for a
 // free variable of a frame that is not optimized.
 func frame_get_var(frame *_PyInterpreterFrame, co *PyCodeObject, i int, pvalue *Value) int {
-	kind := _PyLocals_GetKind(co.coLocalspluskinds, i)
+	kind := _PyLocals_GetKind(co.kinds(), i)
 
 	/* If the namespace is unoptimized, then one of the
 	   following cases applies:
@@ -2466,7 +2466,7 @@ func _PyFrame_HasHiddenLocals(frame *_PyInterpreterFrame) bool {
 	co := _PyFrame_GetCode(frame)
 
 	for i := 0; i < co.coNlocalsplus; i++ {
-		kind := _PyLocals_GetKind(co.coLocalspluskinds, i)
+		kind := _PyLocals_GetKind(co.kinds(), i)
 
 		if kind&CO_FAST_HIDDEN != 0 {
 			if framelocalsproxy_hasval(frame, co, i) {

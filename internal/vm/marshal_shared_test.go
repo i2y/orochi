@@ -20,7 +20,7 @@ func TestCodeDataShared(t *testing.T) {
 			if err := g.run(g.ts, source); err != "" {
 				t.Fatal(err)
 			}
-			p := unsafe.StringData(asCode(g.get("mod")).coInstrs)
+			p := unsafe.StringData(asCode(g.get("mod")).instrsData())
 			if first == nil {
 				first = p
 			} else if p != first {
@@ -29,7 +29,7 @@ func TestCodeDataShared(t *testing.T) {
 			if err := g.run(g.ts, "del mod, compare, codes, view; mod2 = marshal.loads(data)"); err != "" {
 				t.Fatal(err)
 			}
-			if p := unsafe.StringData(asCode(g.get("mod2")).coInstrs); p != first {
+			if p := unsafe.StringData(asCode(g.get("mod2")).instrsData()); p != first {
 				t.Error("marshal.loads of a bytes object has another copy of the same data")
 			}
 			if err := g.run(g.ts, "del mod2, data"); err != "" {

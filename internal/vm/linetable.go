@@ -131,7 +131,7 @@ func assemble_location_info(positions []bytecode.Position, firstlineno int) stri
 // code_linetable is co.co_linetable, as a string.
 func code_linetable(co *PyCodeObject) string {
 	if co.coRawLinetable {
-		return co.coLinetable
+		return co.linetableData()
 	}
 	return co.units().linetable
 }
@@ -414,8 +414,8 @@ func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, v
 		return res
 	}
 	if made.linetable != u.linetable {
-		// The positions are decoded now (units), and coLinetable is free.
-		co.coLinetable = u.linetable
+		// The positions are decoded now (units), and linetableData is free.
+		co.setLinetableData(u.linetable)
 		co.coRawLinetable = true
 	}
 	co.lazy().units.Store(u)
@@ -426,10 +426,10 @@ func codeFromTables(ts *ThreadState, con *marshalCodeConstructor, nlocals int, v
 // co whose first line is firstlineno, or NULL when a line of it is not in the
 // range of a C int (linetable_positions has them as CPython's line table does).
 func marshal_linetable_at(co *PyCodeObject, firstlineno int) Value {
-	if firstlineno == co.coFirstlineno {
+	if firstlineno == int(co.coFirstlineno) {
 		return marshal_linetable(co)
 	}
-	delta := firstlineno - co.coFirstlineno
+	delta := firstlineno - int(co.coFirstlineno)
 	positions := slices.Clone(co.positions())
 	for i := range positions {
 		if p := &positions[i]; p.Line >= 0 {
@@ -488,7 +488,7 @@ func code_lines(ts *ThreadState, self Value) Value {
 	co := asCode(self)
 	li := cast[lineiterator](PyType_GenericAlloc(ts, &_PyLineIterator, 0).O)
 	li.li_code = co
-	_PyLineTable_InitAddressRange(code_linetable(co), co.coFirstlineno, &li.li_line)
+	_PyLineTable_InitAddressRange(code_linetable(co), int(co.coFirstlineno), &li.li_line)
 	return valueOf(li)
 }
 
@@ -528,7 +528,7 @@ func code_positions(ts *ThreadState, self Value) Value {
 	co := asCode(self)
 	pi := cast[positionsiterator](PyType_GenericAlloc(ts, &_PyPositionsIterator, 0).O)
 	pi.pi_code = co
-	_PyLineTable_InitAddressRange(code_linetable(co), co.coFirstlineno, &pi.pi_range)
+	_PyLineTable_InitAddressRange(code_linetable(co), int(co.coFirstlineno), &pi.pi_range)
 	return valueOf(pi)
 }
 

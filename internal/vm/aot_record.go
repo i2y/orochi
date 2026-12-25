@@ -601,11 +601,11 @@ func (r *AOTRecorder) code(frame *_PyInterpreterFrame, co *PyCodeObject) *aotRec
 	for _, c := range r.order {
 		// The file was run again, or a function was made with a copy of the
 		// code.
-		if c.path == path && c.line == co.coFirstlineno && c.name == name && c.hash == hash {
+		if c.path == path && c.line == int(co.coFirstlineno) && c.name == name && c.hash == hash {
 			return c
 		}
 	}
-	c := &aotRecCode{path: path, name: name, line: co.coFirstlineno, hash: hash, module: module,
+	c := &aotRecCode{path: path, name: name, line: int(co.coFirstlineno), hash: hash, module: module,
 		loops: make(map[int]*aotRecLoop), sites: make(map[int]*aotRecSite)}
 	if module {
 		seen := make(map[int32]bool)
@@ -617,7 +617,7 @@ func (r *AOTRecorder) code(frame *_PyInterpreterFrame, co *PyCodeObject) *aotRec
 		}
 		c.globals = make([]aotRecUnion, len(c.vars))
 	} else {
-		c.params = aotRecParams(co, co.coArgcount+co.coKwonlyargcount)
+		c.params = aotRecParams(co, co.coArgcount+int(co.coKwonlyargcount))
 	}
 	r.order = append(r.order, c)
 	return c
@@ -650,7 +650,7 @@ func AOTProfileHashes(ts *ThreadState, src []byte, filename string) (map[AOTCode
 	var walk func(code *PyCodeObject)
 	walk = func(code *PyCodeObject) {
 		if hash, ok := aotBodyHash(code); ok {
-			key := AOTCodeKey{code.coQualname.goString(), code.coFirstlineno}
+			key := AOTCodeKey{code.coQualname.goString(), int(code.coFirstlineno)}
 			hashes[key] = append(hashes[key], hash)
 		}
 		for _, c := range code.coConsts.ObItem {
@@ -667,7 +667,7 @@ func AOTProfileHashes(ts *ThreadState, src []byte, filename string) (map[AOTCode
 func aotRecParams(co *PyCodeObject, n int) []aotRecParam {
 	params := make([]aotRecParam, n)
 	for i := range params {
-		params[i] = aotRecParam{asStr(co.coLocalsplusnames.ObItem[i]).goString(), i, co.coLocalspluskinds[i]&(CO_FAST_CELL|CO_FAST_FREE) != 0}
+		params[i] = aotRecParam{asStr(co.coLocalsplusnames.ObItem[i]).goString(), i, co.kinds()[i]&(CO_FAST_CELL|CO_FAST_FREE) != 0}
 	}
 	return params
 }

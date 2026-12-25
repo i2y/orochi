@@ -53,10 +53,10 @@ def f(n):
 		}
 		bc := &bytecode.Code{
 			Name: co.coName.goString(), QualName: co.coQualname.goString(), Filename: co.coFilename.goString(),
-			Flags: co.coFlags, ArgCount: co.coArgcount, PosOnlyArgCount: co.coPosonlyargcount,
-			KwOnlyArgCount: co.coKwonlyargcount, FirstLineNo: co.coFirstlineno,
-			LocalsPlusNames: make([]string, co.coNlocalsplus), LocalsPlusKinds: co.coLocalspluskinds,
-			NRegs: co.coStacksize, Consts: make([]bytecode.Const, len(co.coConsts.ObItem)),
+			Flags: int(co.coFlags), ArgCount: co.coArgcount, PosOnlyArgCount: int(co.coPosonlyargcount),
+			KwOnlyArgCount: int(co.coKwonlyargcount), FirstLineNo: int(co.coFirstlineno),
+			LocalsPlusNames: make([]string, co.coNlocalsplus), LocalsPlusKinds: co.kinds(),
+			NRegs: co.stacksize(), Consts: make([]bytecode.Const, len(co.coConsts.ObItem)),
 			Names: make([]string, len(co.coNames.ObItem)), Instrs: slices.Clone(co.code),
 			Positions: co.positions(), Handlers: co.coExceptiontable,
 		}

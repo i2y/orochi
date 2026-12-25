@@ -30,7 +30,7 @@ func aotPlainCall(co *PyCodeObject, positional int) bool {
 // aotNumParams is the number of the parameters of co, *args and **kwargs
 // included.
 func aotNumParams(co *PyCodeObject) int {
-	n := co.coArgcount + co.coKwonlyargcount
+	n := co.coArgcount + int(co.coKwonlyargcount)
 	if co.coFlags&CO_VARARGS != 0 {
 		n++
 	}
@@ -97,7 +97,7 @@ func aotArgs(ts *ThreadState, n int) []Value {
 // could run Python code, with no exception set.
 func aotBindArgs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwnames *TupleObject, params []Value) bool {
 	co := fn.funcCode
-	total := co.coArgcount + co.coKwonlyargcount
+	total := co.coArgcount + int(co.coKwonlyargcount)
 	npos := len(args)
 	if kwnames != nil {
 		npos -= len(kwnames.ObItem)
@@ -127,7 +127,7 @@ func aotBindArgs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwnames *T
 			if !PyUnicode_CheckExact(keyword) {
 				return false
 			}
-			for j := co.coPosonlyargcount; j < total; j++ {
+			for j := int(co.coPosonlyargcount); j < total; j++ {
 				if Is(names[j], keyword) {
 					if !params[j].IsNULL() {
 						return false // two values
@@ -136,7 +136,7 @@ func aotBindArgs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwnames *T
 					continue keywords
 				}
 			}
-			for j := co.coPosonlyargcount; j < total; j++ {
+			for j := int(co.coPosonlyargcount); j < total; j++ {
 				if _PyUnicode_Equal(asStr(names[j]), asStr(keyword)) {
 					if !params[j].IsNULL() {
 						return false

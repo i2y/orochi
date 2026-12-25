@@ -55,7 +55,7 @@ func eachObject(v Value, seen map[*Object]bool, f func(v Value)) {
 	case PyCode_Check(v):
 		co := asCode(v)
 		for _, part := range []Value{co.coConsts.value(), co.coNames.value(), co.coLocalsplusnames.value(),
-			valueOf(co.coLocalspluskindsObject), co.coFilename.value(), co.coName.value(), co.coQualname.value()} {
+			co.coFilename.value(), co.coName.value(), co.coQualname.value()} {
 			eachObject(part, seen, f)
 		}
 	case PyTuple_Check(v):
@@ -168,10 +168,10 @@ func TestStartCodeEqualsWhatMarshalReads(t *testing.T) {
 						line = fmt.Sprintf("str %q interned %v", PyUnicode_AsUTF8(asStr(v)), asStr(v).interned != SSTATE_NOT_INTERNED)
 					case PyCode_Check(v):
 						co := asCode(v)
-						line = fmt.Sprintf("code %d %d %d %d %d %d %d %d %d %d %d %v %d %d %q %q %v %q", co.coArgcount, co.coPosonlyargcount,
-							co.coKwonlyargcount, co.coFlags, co.coStacksize, co.coFirstlineno, co.coNlocals, co.coNcellvars, co.coNfreevars,
-							co.coFramesize, co.coExactArgs, co.coSimpleCall, co.coEntry, co.coFirsttraceable, co.coLinetable, co.coInstrs,
-							co.coExceptiontable, co.coLocalspluskinds)
+						line = fmt.Sprintf("code %d %d %d %d %d %d %d %d %d %d %d %v %d %d %q %q %v %q", co.coArgcount, int(co.coPosonlyargcount),
+							int(co.coKwonlyargcount), int(co.coFlags), co.stacksize(), int(co.coFirstlineno), co.nlocals(), int(co.coNcellvars), int(co.coNfreevars),
+							co.coFramesize, co.coExactArgs, co.coSimpleCall, co.coEntry, co.coFirsttraceable, co.linetableData(), co.instrsData(),
+							co.coExceptiontable, co.kinds())
 					case PyBytes_Check(v), PyLong_Check(v), PyComplex_Check(v):
 						line += " " + PyUnicode_AsUTF8(asStr(PyObject_Repr(ts, v)))
 					}
@@ -379,7 +379,7 @@ func startShareSnapshot(share *startShare) map[string]string {
 		case PyCode_Check(v):
 			co := asCode(v)
 			snap[key] = fmt.Sprintf("code=%p inline=%p lazy=%p monitoring=%p weakrefs=%p handlers=%v kinds=%q", co.code, co.coInline,
-				co.coLazy.Load(), co.coMonitoring, co.coWeakreflist, co.coExceptiontable, co.coLocalspluskinds)
+				co.coLazy.Load(), co.coMonitoring, co.coWeakreflist, co.coExceptiontable, co.kinds())
 		}
 	}
 	for _, tmpl := range share.templates {
@@ -837,8 +837,10 @@ func TestStartCodeLimits(t *testing.T) {
 		}
 
 		share := &startShare{specialized: make(map[*byte]*specializedCode)}
-		one, two := &PyCodeObject{coInstrs: "instructions"}, &PyCodeObject{coInstrs: "others"}
-		same := &PyCodeObject{coInstrs: one.coInstrs}
+		one, two, same := newCodeObject(), newCodeObject(), newCodeObject()
+		one.setInstrsData("instructions")
+		two.setInstrsData("others")
+		same.setInstrsData(one.instrsData())
 		share.addSpecialized([]templateObject{{code: &templateCode{co: one}}, {code: &templateCode{co: two}}, {code: &templateCode{co: same}}})
 		ts.interp.startShare = share
 		if sharedSpecialized(ts, one) != nil || sharedSpecialized(ts, same) != nil {

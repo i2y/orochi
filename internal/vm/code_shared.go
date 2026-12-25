@@ -233,10 +233,10 @@ func (def *PyModuleDef) functionNames(name func(string)) {
 func (share *startShare) addSpecialized(objects []templateObject) {
 	for i := range objects {
 		c := objects[i].code
-		if c == nil || c.co.coInstrs == "" {
+		if c == nil || c.co.instrsData() == "" {
 			continue
 		}
-		p := unsafe.StringData(c.co.coInstrs)
+		p := unsafe.StringData(c.co.instrsData())
 		if _, twice := share.specialized[p]; twice {
 			// Two code objects of one bytes object: which tables belong to it
 			// cannot be told.
@@ -359,8 +359,8 @@ func (b *codeTemplateBuilder) add(v Value) (templateRef, bool) {
 		r = b.own(templateObject{set: &templateSet{set, holes}})
 	case PyCode_Check(v):
 		co := asCode(v)
-		// The bytes and tuples of names are always shared.
-		for _, shared := range []Value{co.coNames.value(), co.coLocalsplusnames.value(), valueOf(co.coLocalspluskindsObject)} {
+		// The tuples of names are always shared.
+		for _, shared := range []Value{co.coNames.value(), co.coLocalsplusnames.value()} {
 			if s, ok := b.add(shared); !ok || s.own != -1 {
 				return r, false
 			}
@@ -452,33 +452,35 @@ func (t *codeTemplate) instantiate(ts *ThreadState) Value {
 func (c *templateCode) instantiate(ts *ThreadState, made []*Object) *PyCodeObject {
 	t := c.co
 	co := &PyCodeObject{
-		Object:                  t.Object,
-		coEntry:                 t.coEntry,
-		coSimpleCall:            t.coSimpleCall,
-		coFirsttraceable:        t.coFirsttraceable,
-		coFramesize:             t.coFramesize,
-		coNlocalsplus:           t.coNlocalsplus,
-		coNames:                 t.coNames,
-		coArgcount:              t.coArgcount,
-		coKwonlyargcount:        t.coKwonlyargcount,
-		coNfreevars:             t.coNfreevars,
-		coFlags:                 t.coFlags,
-		coConsts:                t.coConsts,
-		coExceptiontable:        t.coExceptiontable,
-		coPosonlyargcount:       t.coPosonlyargcount,
-		coStacksize:             t.coStacksize,
-		coFirstlineno:           t.coFirstlineno,
-		coNlocals:               t.coNlocals,
-		coNcellvars:             t.coNcellvars,
-		coVersion:               ts.interp.nextCodeVersion(),
-		coLocalsplusnames:       t.coLocalsplusnames,
-		coLocalspluskindsObject: t.coLocalspluskindsObject,
-		coLocalspluskinds:       t.coLocalspluskinds,
-		coFilename:              t.coFilename,
-		coName:                  t.coName,
-		coQualname:              t.coQualname,
-		coLinetable:             t.coLinetable,
-		coInstrs:                t.coInstrs,
+		Object:            t.Object,
+		coEntry:           t.coEntry,
+		coSimpleCall:      t.coSimpleCall,
+		coFirsttraceable:  t.coFirsttraceable,
+		coFramesize:       t.coFramesize,
+		coNlocalsplus:     t.coNlocalsplus,
+		coNames:           t.coNames,
+		coArgcount:        t.coArgcount,
+		coKwonlyargcount:  t.coKwonlyargcount,
+		coNfreevars:       t.coNfreevars,
+		coFlags:           t.coFlags,
+		coConsts:          t.coConsts,
+		coPosonlyargcount: t.coPosonlyargcount,
+		coFirstlineno:     t.coFirstlineno,
+		coNcellvars:       t.coNcellvars,
+		coVersion:         ts.interp.nextCodeVersion(),
+		coLocalsplusnames: t.coLocalsplusnames,
+		coKindsAt:         t.coKindsAt,
+		coFilename:        t.coFilename,
+		coName:            t.coName,
+		coQualname:        t.coQualname,
+		coInstrsAt:        t.coInstrsAt,
+		coInstrsLen:       t.coInstrsLen,
+		coLinetableAt:     t.coLinetableAt,
+		coLinetableLen:    t.coLinetableLen,
+		codeRare:          &noCodeRare,
+	}
+	if len(t.coExceptiontable) != 0 {
+		co.rare().coExceptiontable = t.coExceptiontable
 	}
 	if c.consts >= 0 {
 		co.coConsts = asTuple(Value{O: made[c.consts]})
@@ -545,8 +547,8 @@ type specializedInstrs struct {
 // sharedSpecialized returns the place of the specialized instructions of co,
 // or nil when it is not of a template.
 func sharedSpecialized(ts *ThreadState, co *PyCodeObject) *specializedCode {
-	if ts == nil || ts.interp.startShare == nil || co.coInstrs == "" || co.code != nil {
+	if ts == nil || ts.interp.startShare == nil || co.instrsData() == "" || co.code != nil {
 		return nil
 	}
-	return ts.interp.startShare.specialized[unsafe.StringData(co.coInstrs)]
+	return ts.interp.startShare.specialized[unsafe.StringData(co.instrsData())]
 }

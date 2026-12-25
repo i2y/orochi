@@ -183,7 +183,7 @@ func popEntry(ts *ThreadState, frame *_PyInterpreterFrame) {
 // yieldFromEntry is the YIELD_VALUE in at pc of frame, with which the
 // evaluation was entered: see OpYield in _PyEval_EvalFrameDefault.
 func yieldFromEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytecode.Instr) Value {
-	yl := cast[PyCodeObject](frame.fExecutable).coYieldLiveness.Load()
+	yl := cast[PyCodeObject](frame.fExecutable).yieldLiveness()
 	if yl == nil {
 		return _PyEval_EvalFrameDefault(ts, frame, false, pc+1)
 	}

@@ -348,7 +348,7 @@ func aotRunLoop(ts *ThreadState, frame *_PyInterpreterFrame, l *aotLoopState) in
 // aotCodeStateOf returns the state of the compiled code of co.
 func aotCodeStateOf(co *PyCodeObject) *aotCodeState {
 	if co.coAOTState == nil {
-		co.coAOTState = newAOTCodeState(co)
+		co.rare().coAOTState = newAOTCodeState(co)
 	}
 	return co.coAOTState
 }

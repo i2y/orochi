@@ -396,7 +396,7 @@ func missing_arguments(ts *ThreadState, co *PyCodeObject, missing, defcount int,
 		end = co.coArgcount - defcount
 	} else {
 		start = co.coArgcount
-		end = start + co.coKwonlyargcount
+		end = start + int(co.coKwonlyargcount)
 	}
 	for i = start; i < end; i++ {
 		if localsplus[i].IsNULL() {
@@ -421,7 +421,7 @@ func too_many_positional(ts *ThreadState, co *PyCodeObject, given int, defaults 
 	coArgcount := co.coArgcount
 
 	/* Count missing keyword-only args. */
-	for i := coArgcount; i < coArgcount+co.coKwonlyargcount; i++ {
+	for i := coArgcount; i < coArgcount+int(co.coKwonlyargcount); i++ {
 		if !localsplus[i].IsNULL() {
 			kwonlyGiven++
 		}
@@ -487,7 +487,7 @@ func too_many_positional(ts *ThreadState, co *PyCodeObject, given int, defaults 
 func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcount int, kwnames *TupleObject, fn *PyFunctionObject) int {
 	posonlyConflicts := 0
 	posonlyNames := PyList_New(0)
-	for k := 0; k < co.coPosonlyargcount; k++ {
+	for k := 0; k < int(co.coPosonlyargcount); k++ {
 		posonlyName := co.coLocalsplusnames.ObItem[k]
 
 		for k2 := 0; k2 < kwcount; k2++ {
@@ -562,7 +562,7 @@ func initializeLocalsSimple(fn *PyFunctionObject, localsplus []Value, args []Val
 // names a parameter of co that can be given by keyword: they all go to the
 // **kwargs.
 func namesNoParameter(co *PyCodeObject, keywords []Value) bool {
-	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+co.coKwonlyargcount]
+	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+int(co.coKwonlyargcount)]
 	for _, keyword := range keywords {
 		if keyword.O == nil || keyword.O.ObType != &PyUnicode_Type {
 			return false
@@ -593,7 +593,7 @@ func kwargsNameNoParameter(fn *PyFunctionObject, kwdict *DictObject) bool {
 		dk.dkLog2Size != estimate_log2_keysize(kwdict.maUsed) {
 		return false
 	}
-	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+co.coKwonlyargcount]
+	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+int(co.coKwonlyargcount)]
 	for _, name := range params {
 		if name.O.ObType != &PyUnicode_Type || unicodekeys_lookup_unicode(dk, name, unicodeHash(asStr(name))) != DKIX_EMPTY {
 			return false
@@ -624,7 +624,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 	for i := 0; i < co.coNlocalsplus; i++ {
 		localsplus[i].O = nil
 	}
-	totalArgs := co.coArgcount + co.coKwonlyargcount
+	totalArgs := co.coArgcount + int(co.coKwonlyargcount)
 	/* Create a dictionary for keyword parameters (**kwags) */
 	var kwdict Value
 	var i int
@@ -692,7 +692,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 			/* Speed hack: do raw pointer compares. As names are
 			normally interned this should almost always hit. */
 			coVarnames = co.coLocalsplusnames.ObItem
-			for j = co.coPosonlyargcount; j < totalArgs; j++ {
+			for j = int(co.coPosonlyargcount); j < totalArgs; j++ {
 				varname := coVarnames[j]
 				if Is(varname, keyword) {
 					goto kw_found
@@ -700,7 +700,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 			}
 
 			/* Slow fallback, just in case */
-			for j = co.coPosonlyargcount; j < totalArgs; j++ {
+			for j = int(co.coPosonlyargcount); j < totalArgs; j++ {
 				varname := coVarnames[j]
 				cmp := PyObject_RichCompareBool(ts, keyword, varname, Py_EQ)
 				if cmp > 0 {
@@ -719,11 +719,11 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 				}
 
 				var suggestionKeyword Value
-				if totalArgs > co.coPosonlyargcount {
-					possibleKeywords := PyList_New(totalArgs - co.coPosonlyargcount)
+				if totalArgs > int(co.coPosonlyargcount) {
+					possibleKeywords := PyList_New(totalArgs - int(co.coPosonlyargcount))
 
-					for k := co.coPosonlyargcount; k < totalArgs; k++ {
-						possibleKeywords.ObItem[k-co.coPosonlyargcount] = coVarnames[k]
+					for k := int(co.coPosonlyargcount); k < totalArgs; k++ {
+						possibleKeywords.ObItem[k-int(co.coPosonlyargcount)] = coVarnames[k]
 					}
 
 					suggestionKeyword = _Py_CalculateSuggestions(ts, possibleKeywords.value(), keyword)

@@ -435,7 +435,7 @@ func TestSiteOpGenericViews(t *testing.T) {
 		}
 		// The sweep of the frames clears what this says is dead.
 		live := func(instrs []bytecode.Instr) ([][]uint64, []int32) {
-			return bytecode.LiveInOrWrittenRegisters(&bytecode.Code{Instrs: instrs, Handlers: f.coExceptiontable, NRegs: f.coStacksize}, f.coNlocalsplus)
+			return bytecode.LiveInOrWrittenRegisters(&bytecode.Code{Instrs: instrs, Handlers: f.coExceptiontable, NRegs: f.stacksize()}, f.coNlocalsplus)
 		}
 		based := slices.Clone(f.code)
 		for pc := range based {

@@ -64,8 +64,8 @@ func TestAsyncForEndFromMarshal(t *testing.T) {
 		}, "returned int"},
 		// END_ASYNC_FOR looks at another exception than that of its handler.
 		{"other exception", "inside", func(co *PyCodeObject, h *bytecode.Handler, end, one int) {
-			other := int32(co.coNlocalsplus + co.coStacksize)
-			co.coStacksize++
+			other := int32(co.coNlocalsplus + co.stacksize())
+			co.coFramesize++
 			exc := int32(-1)
 			for i, in := range co.code[:end] {
 				if in.Op == bytecode.OpPushExcInfo {

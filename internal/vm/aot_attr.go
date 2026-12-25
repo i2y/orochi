@@ -561,7 +561,7 @@ func (env *aotEnv) superCell(in *AOTFunc) *PyCellObject {
 		return nil
 	}
 	for i, c := range fn.funcClosure.ObItem {
-		if _PyUnicode_Equal(asStr(code.coLocalsplusnames.ObItem[code.coNlocalsplus-code.coNfreevars+i]), _Py_ID.__class__) {
+		if _PyUnicode_Equal(asStr(code.coLocalsplusnames.ObItem[code.coNlocalsplus-int(code.coNfreevars)+i]), _Py_ID.__class__) {
 			return asCell(c)
 		}
 	}

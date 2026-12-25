@@ -64,7 +64,7 @@ func TestCodeDecodedAtFirstRun(t *testing.T) {
 	n := 0
 	walkTestCodeObjects(asCode(g.get("mod")), func(co *PyCodeObject) {
 		n++
-		if co.code != nil || co.coInstrs == "" {
+		if co.code != nil || co.instrsData() == "" {
 			t.Errorf("%s has its instructions before it runs", co.coQualname.goString())
 		}
 	})
@@ -109,7 +109,7 @@ func TestMarshalCountCode(t *testing.T) {
 	instrs := []bytecode.Instr{{Op: bytecode.OpNop}, {Op: bytecode.OpMove, A: 63, B: 64, C: -65},
 		{Op: bytecode.OpMove, Flags: 0xff, A: 1<<31 - 1, B: -1 << 31, C: 8192}, {Op: bytecode.OpNop}}
 	for n := range len(instrs) + 1 {
-		data := PyBytes_AS_STRING(marshal_code_bytes(&PyCodeObject{code: instrs[:n], coConsts: PyTuple_New(0)}))
+		data := PyBytes_AS_STRING(marshal_code_bytes(&PyCodeObject{codeRare: &noCodeRare, code: instrs[:n], coConsts: PyTuple_New(0)}))
 		if got := marshal_count_code(data); got != n || len(marshal_decode_code(data)) != n {
 			t.Errorf("%d instructions of %d in %q", got, n, strings.ToValidUTF8(data, "?"))
 		}

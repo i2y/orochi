@@ -37,11 +37,11 @@ func newJumpProof(ts *ThreadState, code *PyCodeObject) *jumpProof {
 		instrs:      genericInstructions(code),
 		handlers:    code.coExceptiontable,
 		consts:      code.coConsts.ObItem,
-		kinds:       code.coLocalspluskinds,
-		flags:       code.coFlags,
+		kinds:       code.kinds(),
+		flags:       int(code.coFlags),
 		nlocalsplus: code.coNlocalsplus,
 		nregs:       code.coFramesize,
-		nargs: code.coArgcount + code.coKwonlyargcount +
+		nargs: code.coArgcount + int(code.coKwonlyargcount) +
 			boolToInt(code.coFlags&CO_VARARGS != 0) + boolToInt(code.coFlags&CO_VARKEYWORDS != 0),
 		nnames:  PyTuple_GET_SIZE(code.coNames),
 		ncommon: len(ts.interp.commonConsts),

@@ -287,7 +287,7 @@ func AOTResume(ts *ThreadState, frame *AOTFrame) int {
 // aotWriteRecord writes the registers regs of a record to frame, which has
 // its cells. Those that are not among them become NULL.
 func aotWriteRecord(frame *_PyInterpreterFrame, regs []aotRecReg) {
-	kinds := _PyFrame_GetCode(frame).coLocalspluskinds
+	kinds := _PyFrame_GetCode(frame).kinds()
 	for i, v := range frame.localsplus {
 		switch {
 		case i >= len(kinds) || kinds[i]&(CO_FAST_CELL|CO_FAST_FREE) == 0:

@@ -557,14 +557,15 @@ for fn in (none0, none1, none2, none3, val1, val2, val3, raises):
 }
 
 // TestCodeObjectSizeClass pins the size of PyCodeObject in a normal build to
-// the 384-byte size class of Go's allocator: a field that calls and
-// attribute reads do not use belongs behind a pointer (coLazy), not here.
+// the 256-byte size class of Go's allocator: a program that imports large
+// packages has tens of thousands of them. A field that few of them need, and
+// calls and attribute reads do not use, belongs in codeRare or codeLazy.
 func TestCodeObjectSizeClass(t *testing.T) {
 	if framestressBuild {
 		t.Skip("the framestress build has more fields")
 	}
-	if n := unsafe.Sizeof(PyCodeObject{}); n > 384 {
-		t.Fatalf("PyCodeObject is %d bytes, want at most 384", n)
+	if n := unsafe.Sizeof(PyCodeObject{}); n > 256 {
+		t.Fatalf("PyCodeObject is %d bytes, want at most 256", n)
 	} else {
 		t.Logf("PyCodeObject is %d bytes", n)
 	}
@@ -581,7 +582,7 @@ func TestCodeLiveInFirstUseRace(t *testing.T) {
 	codePositionsWalk(co, func(c *PyCodeObject) { codes = append(codes, c) })
 	const workers = 16
 	for _, c := range codes {
-		if c.coLazy.Load() != nil {
+		if l := c.coLazy.Load(); l != nil && l.live.regs != nil {
 			t.Fatalf("%s: liveness made before its first use", c.coQualname.goString())
 		}
 		var wg sync.WaitGroup

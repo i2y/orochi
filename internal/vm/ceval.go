@@ -271,7 +271,7 @@ func PyEval_MergeCompilerFlags(ts *ThreadState, cf *PyCompilerFlags) bool {
 	result := cf.CfFlags != 0
 
 	if currentFrame != nil {
-		codeflags := _PyFrame_GetCode(currentFrame).coFlags
+		codeflags := int(_PyFrame_GetCode(currentFrame).coFlags)
 		compilerflags := codeflags & PyCF_MASK
 		if compilerflags != 0 {
 			result = true

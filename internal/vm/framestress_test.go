@@ -14,7 +14,7 @@ import (
 func TestFramestressDetectsPartiallyWrittenPoison(t *testing.T) {
 	ts := newTestThreadState(t)
 	co := &PyCodeObject{
-		coFramesize: 3,
+		coFramesize: 3, codeRare: &noCodeRare,
 		code: []bytecode.Instr{
 			{Op: bytecode.OpAdd, A: 0, B: 1, C: 2},
 		},

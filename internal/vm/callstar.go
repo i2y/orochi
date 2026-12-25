@@ -125,7 +125,7 @@ func pushStarKeywords(ts *ThreadState, fn *PyFunctionObject, args []Value, kwarg
 	if keys.dkKind == DICT_KEYS_GENERAL {
 		return nil
 	}
-	if toDict && code.coPosonlyargcount == code.coArgcount+code.coKwonlyargcount && likeNew(kwargs) {
+	if toDict && int(code.coPosonlyargcount) == code.coArgcount+int(code.coKwonlyargcount) && likeNew(kwargs) {
 		// No keyword names a parameter: the dict is the **kwargs.
 		if !own {
 			kwargs = copyLikeNew(kwargs)

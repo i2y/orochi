@@ -41,8 +41,8 @@ func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 	}
 	co := asCode(compiled)
 	codePositionsWalk(co, func(c *PyCodeObject) {
-		if decoded := c.coPositions.Load() != nil; decoded != (c == co) || decoded != (c.coLinetable == "") {
-			t.Errorf("%s of the compiler: positions decoded %v, encoding of %d bytes", c.coQualname.goString(), decoded, len(c.coLinetable))
+		if decoded := c.decodedPositions() != nil; decoded != (c == co) || decoded != (c.linetableData() == "") {
+			t.Errorf("%s of the compiler: positions decoded %v, encoding of %d bytes", c.coQualname.goString(), decoded, len(c.linetableData()))
 		}
 	})
 	data := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)
@@ -66,10 +66,10 @@ func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 		var loaded []*PyCodeObject
 		codePositionsWalk(asCode(v), func(c *PyCodeObject) {
 			loaded = append(loaded, c)
-			if c.coPositions.Load() != nil {
+			if c.decodedPositions() != nil {
 				t.Errorf("trusted %v: %s: positions decoded when marshal read the code", trusted, c.coQualname.goString())
 			}
-			if p := uintptr(unsafe.Pointer(unsafe.StringData(c.coLinetable))); len(c.coLinetable) > 0 && p >= lo && p < hi {
+			if p := uintptr(unsafe.Pointer(unsafe.StringData(c.linetableData()))); len(c.linetableData()) > 0 && p >= lo && p < hi {
 				t.Errorf("trusted %v: %s: the encoding of the positions is part of the marshal data", trusted, c.coQualname.goString())
 			}
 		})
@@ -81,7 +81,7 @@ func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 		for i, c := range loaded {
 			// co_linetable is the same before and after the decoding.
 			before := PyBytes_AS_STRING(marshal_linetable(c))
-			if before != c.coLinetable {
+			if before != c.linetableData() {
 				t.Errorf("trusted %v: %s: co_linetable differs from the encoding read", trusted, c.coQualname.goString())
 			}
 			want := compiled[i].positions()
@@ -96,7 +96,7 @@ func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 					t.Errorf("trusted %v: %s: goroutine %d decoded %v, want %v", trusted, c.coQualname.goString(), g, got[g], want)
 				}
 			}
-			if p := c.coPositions.Load(); p == nil || !slices.Equal(*p, want) {
+			if p := c.decodedPositions(); p == nil || !slices.Equal(*p, want) {
 				t.Errorf("trusted %v: %s: the decoded positions are not kept", trusted, c.coQualname.goString())
 			}
 			if after := PyBytes_AS_STRING(marshal_linetable(c)); after != before {
@@ -123,7 +123,7 @@ func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 		t.Fatal(formatExceptionForPanic(ts))
 	}
 	codePositionsWalk(asCode(v), func(c *PyCodeObject) {
-		decoded := c.coPositions.Load() != nil
+		decoded := c.decodedPositions() != nil
 		if want := c.coName.goString() == "f"; decoded != want {
 			t.Errorf("%s after a traceback through f: positions decoded %v, want %v", c.coQualname.goString(), decoded, want)
 		}
@@ -169,7 +169,7 @@ func TestMarshalDumpsStdlibLazyPositions(t *testing.T) {
 		}
 		var all []*PyCodeObject
 		codePositionsWalk(asCode(v), func(c *PyCodeObject) {
-			if c.coPositions.Load() != nil {
+			if c.decodedPositions() != nil {
 				t.Errorf("%s: %s: positions decoded when marshal read the code", f.Name, c.coQualname.goString())
 			}
 			all = append(all, c)

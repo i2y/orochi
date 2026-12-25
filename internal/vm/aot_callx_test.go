@@ -117,7 +117,7 @@ func TestAOTBindArgs(t *testing.T) {
 			}
 			bound++
 			for i := range got {
-				if i < co.coArgcount+co.coKwonlyargcount {
+				if i < co.coArgcount+int(co.coKwonlyargcount) {
 					if !Is(got[i], want[i]) {
 						t.Errorf("%s: the parameter %d differs", what(), i)
 					}

@@ -55,6 +55,14 @@ type codeUnits struct {
 
 // codeLazy is what a code object computes of itself when it is needed.
 type codeLazy struct {
+	// positions is the position of each instruction, and of each store that is
+	// a part of one (bytecode.Code.Positions), once they are decoded.
+	positions atomic.Pointer[[]bytecode.Position]
+
+	// yieldLive is the liveness of the registers of a suspended Yield
+	// (frame_liveness.go).
+	yieldLive atomic.Pointer[pythonYieldLiveness]
+
 	live  codeLiveIn
 	units atomic.Pointer[codeUnits]
 
@@ -63,7 +71,7 @@ type codeLazy struct {
 	// first exception.
 	quietHandlers atomic.Pointer[[]atomic.Uint32]
 
-	// yieldLiveMu is held while coYieldLiveness is made.
+	// yieldLiveMu is held while yieldLive is made.
 	yieldLiveMu sync.Mutex
 }
 
@@ -97,12 +105,12 @@ func (co *PyCodeObject) unitsInput() *codeUnitsInput {
 		instrs:      genericInstructions(co),
 		positions:   co.positions(),
 		handlers:    co.coExceptiontable,
-		kinds:       co.coLocalspluskinds,
+		kinds:       co.kinds(),
 		names:       co.coLocalsplusnames.ObItem,
 		consts:      co.coConsts.ObItem,
-		nregs:       co.coNlocalsplus + co.coStacksize,
-		flags:       co.coFlags,
-		firstlineno: co.coFirstlineno,
+		nregs:       co.coNlocalsplus + co.stacksize(),
+		flags:       int(co.coFlags),
+		firstlineno: int(co.coFirstlineno),
 		first:       int(co.coFirsttraceable),
 		held: func(pc, r int) bool {
 			return co.liveness().frameRegisterHeld(pc, r)
@@ -1277,7 +1285,7 @@ func unitsPayload(co *PyCodeObject) string {
 	}
 	positions := co.positions()
 	last := 0
-	for i, pos := range linetable_positions_at(linetable, co.coFirstlineno, u.main) {
+	for i, pos := range linetable_positions_at(linetable, int(co.coFirstlineno), u.main) {
 		if q := positions[i]; q != pos {
 			p = binary.AppendVarint(p, int64(i-last))
 			p = binary.AppendVarint(p, int64(q.Line)-int64(co.coFirstlineno))

@@ -44,7 +44,7 @@ func ordinaryCode(code *PyCodeObject) bool {
 // of strs finds.
 func pushPositional(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs *DictObject, previous *_PyInterpreterFrame) *_PyInterpreterFrame {
 	code := fn.funcCode
-	argcount, flags := code.coArgcount, code.coFlags
+	argcount, flags := code.coArgcount, int(code.coFlags)
 	given := len(args)
 	if given > argcount {
 		if flags&CO_VARARGS == 0 {
@@ -65,7 +65,7 @@ func pushPositional(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs 
 	frame := pushCallFrame(ts, fn, previous)
 	locals := frame.localsplus
 	next := argcount
-	if n := code.coKwonlyargcount; n != 0 {
+	if n := int(code.coKwonlyargcount); n != 0 {
 		next += n
 		if !keywordOnlyDefaults(fn, code, locals[argcount:next], false) {
 			clear_thread_frame(ts, frame)
@@ -98,7 +98,7 @@ func pushPositional(ts *ThreadState, fn *PyFunctionObject, args []Value, kwargs 
 // closureFits reports whether the closure of fn has a cell for each free
 // variable of code.
 func closureFits(fn *PyFunctionObject, code *PyCodeObject) bool {
-	return code.coNfreevars == 0 || fn.funcClosure != nil && len(fn.funcClosure.ObItem) == code.coNfreevars
+	return code.coNfreevars == 0 || fn.funcClosure != nil && len(fn.funcClosure.ObItem) == int(code.coNfreevars)
 }
 
 // keywordOnlyDefaults writes the defaults of the keyword-only parameters to
@@ -213,7 +213,7 @@ func makeKwVariadicCache(code *PyCodeObject, nargs int, kwnames *TupleObject) *k
 		positional > code.coArgcount && code.coFlags&CO_VARARGS == 0 {
 		return nil
 	}
-	names := code.coLocalsplusnames.ObItem[:code.coArgcount+code.coKwonlyargcount]
+	names := code.coLocalsplusnames.ObItem[:code.coArgcount+int(code.coKwonlyargcount)]
 	bound := make([]bool, len(names))
 	for i := range min(positional, code.coArgcount) {
 		bound[i] = true
@@ -245,8 +245,8 @@ func makeKwVariadicCache(code *PyCodeObject, nargs int, kwnames *TupleObject) *k
 // parameterNamed returns the parameter of code that keyword binds, -1 when there
 // is none, and -2 when that cannot be told without a rich comparison.
 func parameterNamed(code *PyCodeObject, keyword Value) int {
-	names := code.coLocalsplusnames.ObItem[:code.coArgcount+code.coKwonlyargcount]
-	for i := code.coPosonlyargcount; i < len(names); i++ {
+	names := code.coLocalsplusnames.ObItem[:code.coArgcount+int(code.coKwonlyargcount)]
+	for i := int(code.coPosonlyargcount); i < len(names); i++ {
 		if names[i].O == keyword.O {
 			return i
 		}
@@ -254,7 +254,7 @@ func parameterNamed(code *PyCodeObject, keyword Value) int {
 	if keyword.O == nil || keyword.O.ObType != &PyUnicode_Type {
 		return -2
 	}
-	for i := code.coPosonlyargcount; i < len(names); i++ {
+	for i := int(code.coPosonlyargcount); i < len(names); i++ {
 		if names[i].O.ObType != &PyUnicode_Type {
 			return -2
 		}
@@ -340,7 +340,7 @@ func pushWithKeywords(ts *ThreadState, fn *PyFunctionObject, args, values []Valu
 	}
 	frame := pushCallFrame(ts, fn, previous)
 	locals := frame.localsplus
-	params := argcount + code.coKwonlyargcount
+	params := argcount + int(code.coKwonlyargcount)
 	copy(locals, args[:given])
 	for i := given; i < params; i++ {
 		locals[i].O = nil
@@ -384,7 +384,7 @@ func pushWithKeywords(ts *ThreadState, fn *PyFunctionObject, args, values []Valu
 
 // setKwargs makes kwargs the **kwargs of frame, which runs code.
 func setKwargs(frame *_PyInterpreterFrame, code *PyCodeObject, kwargs *DictObject) {
-	i := code.coArgcount + code.coKwonlyargcount
+	i := code.coArgcount + int(code.coKwonlyargcount)
 	if code.coFlags&CO_VARARGS != 0 {
 		i++
 	}
@@ -393,7 +393,7 @@ func setKwargs(frame *_PyInterpreterFrame, code *PyCodeObject, kwargs *DictObjec
 
 // finishKeywords is finishBinding after pushWithKeywords.
 func finishKeywords(frame *_PyInterpreterFrame, fn *PyFunctionObject, code *PyCodeObject) {
-	bound := code.coArgcount + code.coKwonlyargcount
+	bound := code.coArgcount + int(code.coKwonlyargcount)
 	if code.coFlags&CO_VARARGS != 0 {
 		bound++
 	}

@@ -805,7 +805,7 @@ func run_pyc_file(ts *ThreadState, fp *os.File, globals, locals Value, flags *Py
 		co := asCode(v)
 		v = run_eval_code_obj(ts, co, globals, locals)
 		if !v.IsNULL() && flags != nil {
-			flags.CfFlags |= co.coFlags & PyCF_MASK
+			flags.CfFlags |= int(co.coFlags) & PyCF_MASK
 		}
 		return v
 	}

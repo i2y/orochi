@@ -902,7 +902,9 @@ func decodeTestCode(co *PyCodeObject) {
 	walkTestCodeObjects(co, func(co *PyCodeObject) {
 		if co.code == nil {
 			co.positions()
-			co.code, co.coInstrs, co.coLinetable = co.instructions(), "", ""
+			co.code = co.instructions()
+			co.setInstrsData("")
+			co.setLinetableData("")
 		}
 	})
 }
@@ -959,23 +961,23 @@ func marshalTestCodeDiff(ts *ThreadState, a, b *PyCodeObject) string {
 		name string
 		x, y any
 	}{
-		{"co_flags", a.coFlags, b.coFlags},
+		{"co_flags", int(a.coFlags), int(b.coFlags)},
 		{"co_argcount", a.coArgcount, b.coArgcount},
-		{"co_posonlyargcount", a.coPosonlyargcount, b.coPosonlyargcount},
-		{"co_kwonlyargcount", a.coKwonlyargcount, b.coKwonlyargcount},
-		{"co_stacksize", a.coStacksize, b.coStacksize},
-		{"co_firstlineno", a.coFirstlineno, b.coFirstlineno},
+		{"co_posonlyargcount", int(a.coPosonlyargcount), int(b.coPosonlyargcount)},
+		{"co_kwonlyargcount", int(a.coKwonlyargcount), int(b.coKwonlyargcount)},
+		{"co_stacksize", a.stacksize(), b.stacksize()},
+		{"co_firstlineno", int(a.coFirstlineno), int(b.coFirstlineno)},
 		{"co_nlocalsplus", a.coNlocalsplus, b.coNlocalsplus},
 		{"co_framesize", a.coFramesize, b.coFramesize},
-		{"co_nlocals", a.coNlocals, b.coNlocals},
-		{"co_ncellvars", a.coNcellvars, b.coNcellvars},
-		{"co_nfreevars", a.coNfreevars, b.coNfreevars},
+		{"co_nlocals", a.nlocals(), b.nlocals()},
+		{"co_ncellvars", int(a.coNcellvars), int(b.coNcellvars)},
+		{"co_nfreevars", int(a.coNfreevars), int(b.coNfreevars)},
 		{"co_filename", a.coFilename.goString(), b.coFilename.goString()},
 		{"co_name", a.coName.goString(), b.coName.goString()},
 		{"co_qualname", a.coQualname.goString(), b.coQualname.goString()},
 		{"co_names", strs(a.coNames), strs(b.coNames)},
 		{"co_localsplusnames", strs(a.coLocalsplusnames), strs(b.coLocalsplusnames)},
-		{"co_localspluskinds", a.coLocalspluskinds, b.coLocalspluskinds},
+		{"co_localspluskinds", a.kinds(), b.kinds()},
 		{"the instructions", a.code, b.code},
 		{"the positions", a.positions(), b.positions()},
 		{"the exception table", a.coExceptiontable, b.coExceptiontable},
@@ -1237,7 +1239,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 		{"register out of range", "f1", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpReturn)
 			if in != nil {
-				in.A = int32(co.coNlocalsplus + co.coStacksize)
+				in.A = int32(co.coNlocalsplus + co.stacksize())
 			}
 			return in != nil
 		}, "(Return): operand A"},
@@ -1318,7 +1320,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 			n := len(co.code) - 1
 			positions := co.positions()[:n]
 			co.code = co.code[:n]
-			co.coPositions.Store(&positions)
+			co.lazy().positions.Store(&positions)
 			return true
 		}, "runs off the end of the code"},
 		{"NULL read", "f9", func(co *PyCodeObject) bool {
@@ -1424,25 +1426,25 @@ func TestMarshalCodeRejected(t *testing.T) {
 			return true
 		}, "exception table entry 0 is invalid"},
 		{"localsplus kind", "f1", func(co *PyCodeObject) bool {
-			co.coLocalspluskinds[0] = 0xff
+			co.kinds()[0] = 0xff
 			return true
 		}, "code: localsplus 0 has the kind 0xff"},
 		{"argument not a local", "f3", func(co *PyCodeObject) bool {
-			if !bytes.Equal(co.coLocalspluskinds, []byte{CO_FAST_LOCAL, CO_FAST_CELL}) {
+			if !bytes.Equal(co.kinds(), []byte{CO_FAST_LOCAL, CO_FAST_CELL}) {
 				return false
 			}
-			co.coLocalspluskinds[0], co.coLocalspluskinds[1] = CO_FAST_CELL, CO_FAST_LOCAL
+			co.kinds()[0], co.kinds()[1] = CO_FAST_CELL, CO_FAST_LOCAL
 			co.coArgcount = 1
 			return true
 		}, "code: argument 0 is not a local"},
 		{"temporary registers", "f1", func(co *PyCodeObject) bool {
-			co.coStacksize = 1 << 23
+			co.coFramesize = co.coNlocalsplus + 1<<23
 			return true
 		}, "code: 8388608 temporary registers"},
 		{"positions", "f1", func(co *PyCodeObject) bool {
 			positions := co.positions()
 			positions = positions[:len(positions)-1]
-			co.coPositions.Store(&positions)
+			co.lazy().positions.Store(&positions)
 			return true
 		}, "linetable: 1 positions for 2 instructions"},
 		{"docstring", "f1", func(co *PyCodeObject) bool {

@@ -107,7 +107,7 @@ type marshalCodeConstructor struct {
 
 	// orochi: decoded by r_code_validate, but for the positions, which it
 	// validates and keeps in linetableEnc, linetable's bytes or a copy of them
-	// (PyCodeObject.coLinetable).
+	// (PyCodeObject.linetableData()).
 	//
 	// The instructions are decoded, or, when the code object is to refer to
 	// what marshal read, only counted, and checked if they are not trusted:
@@ -125,8 +125,8 @@ type marshalCodeConstructor struct {
 // generic inverse of its load-time specialized instructions, in orochi's
 // encoding.
 func marshal_code_bytes(co *PyCodeObject) Value {
-	if co.coInstrs != "" && marshal_shortest(co.coInstrs) {
-		return PyBytes_FromString(co.coInstrs)
+	if co.instrsData() != "" && marshal_shortest(co.instrsData()) {
+		return PyBytes_FromString(co.instrsData())
 	}
 	instrs := genericInstructions(co)
 	return PyBytes_FromString(string(marshal_encode_code(make([]byte, 0, 5*len(instrs)), instrs)))
@@ -168,19 +168,19 @@ func marshal_shortest(data string) bool {
 // marshal_linetable returns the linetable that marshal writes of co:
 // the positions of its instructions in orochi's encoding. orochi: the
 // positions of a code object that marshal read may not be decoded yet
-// (PyCodeObject.coLinetable); their encoding is then written again number
+// (PyCodeObject.linetableData()); their encoding is then written again number
 // by number, which gives the bytes that encoding the decoded positions
 // would, without decoding them. A line table of another code object's
 // (PyCodeObject.coRawLinetable) is written as the positions it gives, as a
 // file holds a position for each instruction.
 func marshal_linetable(co *PyCodeObject) Value {
-	p := co.coPositions.Load()
-	if p == nil && marshal_shortest(co.coLinetable) {
-		return PyBytes_FromString(co.coLinetable)
+	p := co.decodedPositions()
+	if p == nil && marshal_shortest(co.linetableData()) {
+		return PyBytes_FromString(co.linetableData())
 	}
 	if p == nil {
-		r := marshalCodeReader{data: co.coLinetable}
-		buf := make([]byte, 0, len(co.coLinetable))
+		r := marshalCodeReader{data: co.linetableData()}
+		buf := make([]byte, 0, len(co.linetableData()))
 		for r.more() {
 			// The encoding was validated when marshal read it.
 			v, _ := r.number()
@@ -188,7 +188,7 @@ func marshal_linetable(co *PyCodeObject) Value {
 		}
 		return PyBytes_FromString(string(buf))
 	}
-	return marshal_positions(*p, co.coFirstlineno)
+	return marshal_positions(*p, int(co.coFirstlineno))
 }
 
 // marshal_positions returns positions in orochi's encoding, relative to
@@ -334,7 +334,7 @@ func marshal_append_code(instrs []bytecode.Instr, data string, n int) ([]bytecod
 }
 
 // marshal_decode_code decodes the instructions of a code object that refers
-// to their encoding (PyCodeObject.coInstrs), which marshal_read_code accepted.
+// to their encoding (PyCodeObject.instrsData()), which marshal_read_code accepted.
 func marshal_decode_code(data string) []bytecode.Instr {
 	instrs, err := marshal_read_code(data)
 	if err != nil {
@@ -393,7 +393,7 @@ func marshal_check_linetable(data string, n, firstlineno int) error {
 }
 
 // marshal_decode_linetable decodes the positions that marshal_check_linetable
-// accepted (a code object's coLinetable).
+// accepted (a code object's linetableData).
 func marshal_decode_linetable(data string, firstlineno int) []bytecode.Position {
 	positions, err := marshal_read_linetable(data, marshal_count_positions(data), firstlineno)
 	if err != nil {
@@ -404,18 +404,26 @@ func marshal_decode_linetable(data string, firstlineno int) []bytecode.Position 
 
 // positions returns the position of each instruction of co, and after them
 // those of the stores (bytecode.Code.Positions), which it decodes at their
-// first need when marshal read co (coLinetable). Any goroutine may call it:
+// first need (linetableData). Any goroutine may call it:
 // the decoded positions are published atomically, and two goroutines that
 // decode them at once decode the same.
 func (co *PyCodeObject) positions() []bytecode.Position {
-	if p := co.coPositions.Load(); p != nil {
+	if p := co.decodedPositions(); p != nil {
 		return *p
 	}
-	positions := marshal_decode_linetable(co.coLinetable, co.coFirstlineno)
-	if co.coPositions.CompareAndSwap(nil, &positions) {
+	positions := marshal_decode_linetable(co.linetableData(), int(co.coFirstlineno))
+	if co.lazy().positions.CompareAndSwap(nil, &positions) {
 		return positions
 	}
-	return *co.coPositions.Load()
+	return *co.decodedPositions()
+}
+
+// decodedPositions returns the positions of co if they are decoded, or nil.
+func (co *PyCodeObject) decodedPositions() *[]bytecode.Position {
+	if l := co.coLazy.Load(); l != nil {
+		return l.positions.Load()
+	}
+	return nil
 }
 
 // marshal_scan_linetable reads the n positions of a code object whose first
@@ -643,7 +651,7 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	}
 	linetable := PyBytes_AS_STRING(con.linetable)
 	// The positions are decoded for bytecode.Validate only: the code
-	// object keeps their encoding (PyCodeObject.coLinetable).
+	// object keeps their encoding (PyCodeObject.linetableData()).
 	positions, err := marshal_append_linetable(v.positionsMem, linetable, len(instrs)+bytecode.CountStores(instrs, len(kinds)), con.firstlineno)
 	if err != nil {
 		return err
@@ -1727,7 +1735,7 @@ func (v *marshalVerifier) step(pc int) (fall bool) {
 				v.fail("constant %d is not a code object", in.B)
 				return false
 			}
-			nfree = asCode(code).coNfreevars
+			nfree = int(asCode(code).coNfreevars)
 			if (in.Flags&0x08 != 0) != (nfree > 0) {
 				v.fail("the closure does not match the %d free variables of the code", nfree)
 			}

@@ -202,7 +202,7 @@ func aotRegistered(co *PyCodeObject) *AOTFunc {
 	if co.coQualname == nil || co.coFilename == nil {
 		return nil
 	}
-	key := aotKey{co.coQualname.goString(), co.coFirstlineno}
+	key := aotKey{co.coQualname.goString(), int(co.coFirstlineno)}
 	aotRegistry.mu.RLock()
 	funcs := aotRegistry.funcs[key]
 	aotRegistry.mu.RUnlock()
@@ -284,7 +284,7 @@ func (w *aotHashWriter) code(co *PyCodeObject, depth int) bool {
 	w.int(int64(co.coArgcount))
 	w.int(int64(co.coPosonlyargcount))
 	w.int(int64(co.coKwonlyargcount))
-	w.int(int64(co.coStacksize))
+	w.int(int64(co.stacksize()))
 	w.int(int64(co.coFlags))
 	if !w.noLines {
 		w.int(int64(co.coFirstlineno))
@@ -295,7 +295,7 @@ func (w *aotHashWriter) code(co *PyCodeObject, depth int) bool {
 		!w.object(co.coLocalsplusnames.value(), depth+1) {
 		return false
 	}
-	w.bytes(co.coLocalspluskinds)
+	w.bytes(co.kinds())
 	w.str(co.coName)
 	w.str(co.coQualname)
 	return true
@@ -1880,14 +1880,14 @@ func AOTModuleHashes(ts *ThreadState, src []byte, filename string) (map[AOTCodeK
 			}
 			fc := asCode(c)
 			if hash, ok := AOTCodeHash(fc); ok {
-				hashes[AOTCodeKey{fc.coQualname.goString(), fc.coFirstlineno}] = hash
+				hashes[AOTCodeKey{fc.coQualname.goString(), int(fc.coFirstlineno)}] = hash
 			}
 			walk(fc)
 		}
 	}
 	module := asCode(co)
 	if hash, ok := AOTCodeHash(module); ok {
-		hashes[AOTCodeKey{module.coQualname.goString(), module.coFirstlineno}] = hash
+		hashes[AOTCodeKey{module.coQualname.goString(), int(module.coFirstlineno)}] = hash
 	}
 	walk(module)
 	return hashes, nil

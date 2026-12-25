@@ -58,7 +58,7 @@ func marshalCorpusFailures(t *testing.T, ts *ThreadState, co *PyCodeObject) []st
 	for _, h := range co.coExceptiontable {
 		if in := &co.code[h.Target]; in.Op == bytecode.OpEndAsyncFor && (in.A != h.Reg || h.Lasti) {
 			return []string{fmt.Sprintf("function %s (defined at line %d): the END_ASYNC_FOR at %d reads r%d, the handler is %+v",
-				co.coQualname.goString(), co.coFirstlineno, h.Target, in.A, h)}
+				co.coQualname.goString(), int(co.coFirstlineno), h.Target, in.A, h)}
 		}
 	}
 	data := PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION)
@@ -73,10 +73,10 @@ func marshalCorpusFailures(t *testing.T, ts *ThreadState, co *PyCodeObject) []st
 				where = fmt.Sprintf(", the instruction is at line %d", co.positions()[pc].Line)
 			}
 		}
-		return []string{fmt.Sprintf("function %s (defined at line %d%s): %s", co.coQualname.goString(), co.coFirstlineno, where, msg)}
+		return []string{fmt.Sprintf("function %s (defined at line %d%s): %s", co.coQualname.goString(), int(co.coFirstlineno), where, msg)}
 	}
 	if d := marshalTestCodeDiff(ts, co, asCode(back)); d != "" {
-		return []string{fmt.Sprintf("function %s (defined at line %d): what was read differs from what was written: %s", co.coQualname.goString(), co.coFirstlineno, d)}
+		return []string{fmt.Sprintf("function %s (defined at line %d): what was read differs from what was written: %s", co.coQualname.goString(), int(co.coFirstlineno), d)}
 	}
 	return nil
 }

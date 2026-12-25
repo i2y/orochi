@@ -28,7 +28,7 @@ func TestCompiledFunctionsEncoded(t *testing.T) {
 			if co.code != nil {
 				instrs = append(instrs, co.coQualname.goString())
 			}
-			if co.coPositions.Load() != nil {
+			if co.decodedPositions() != nil {
 				positions = append(positions, co.coQualname.goString())
 			}
 		})
@@ -122,8 +122,11 @@ func TestEncodeLimits(t *testing.T) {
 		}
 	}
 	// 5 and -1 in two bytes each, where one does.
-	co := &PyCodeObject{coConsts: PyTuple_New(0), coInstrs: "\x01\x00\x8a\x00\x81\x00\x00", coLinetable: "\x8a\x00\x00\x02\x02"}
-	co.code = marshal_decode_code(co.coInstrs)
+	co := newCodeObject()
+	co.coConsts = PyTuple_New(0)
+	co.setInstrsData("\x01\x00\x8a\x00\x81\x00\x00")
+	co.setLinetableData("\x8a\x00\x00\x02\x02")
+	co.code = marshal_decode_code(co.instrsData())
 	if got := PyBytes_AS_STRING(marshal_code_bytes(co)); got != "\x01\x00\x0a\x01\x00" {
 		t.Errorf("the instructions are written as %q", got)
 	}
@@ -172,9 +175,9 @@ func TestLivenessLimitBeforeFirstRun(t *testing.T) {
 	if large.livenessTooLarge() {
 		t.Error("a small function is too large")
 	}
-	n, stacksize := large.ninstrs(), large.coStacksize
-	defer func() { large.coStacksize = stacksize }()
-	large.coStacksize = maxLivenessWords/n*64 + 64
+	n, framesize := large.ninstrs(), large.coFramesize
+	defer func() { large.coFramesize = framesize }()
+	large.coFramesize = large.coNlocalsplus + maxLivenessWords/n*64 + 64
 	if !large.livenessTooLarge() {
 		t.Error("the limit does not hold for a function that has not run")
 	}

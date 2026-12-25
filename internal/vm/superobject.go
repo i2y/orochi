@@ -282,7 +282,7 @@ func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *byteco
 	// and any operands that do not qualify, make the general call below,
 	// which also raises the errors.
 	if Is(globalSuper, typeValue(&PySuper_Type)) &&
-		(flags&2 != 0 || code.coArgcount != 0 && code.coLocalspluskinds[0]&CO_FAST_CELL == 0) {
+		(flags&2 != 0 || code.coArgcount != 0 && code.kinds()[0]&CO_FAST_CELL == 0) {
 		class, self := regs[b+1], regs[b+2]
 		if !class.IsNULL() && !self.IsNULL() && PyType_Check(class) {
 			var method int
@@ -402,7 +402,7 @@ func super_init_without_args(ts *ThreadState, cframe *_PyInterpreterFrame, typeP
 	// that variable in the slot, which C takes for a cell. It is the first
 	// argument then, as it is when no closure captures the argument, but for a
 	// cell object, of which this takes the content, as C does.
-	if _PyLocals_GetKind(co.coLocalspluskinds, 0)&CO_FAST_CELL != 0 && _PyInterpreterFrame_LASTI(cframe) >= 0 && PyCell_Check(firstarg) {
+	if _PyLocals_GetKind(co.kinds(), 0)&CO_FAST_CELL != 0 && _PyInterpreterFrame_LASTI(cframe) >= 0 && PyCell_Check(firstarg) {
 		// orochi: CPython's frame keeps the argument in its slot until
 		// MAKE_CELL turns it into a cell; orochi's frames make the cells
 		// before the first instruction, so the slot holds the cell.

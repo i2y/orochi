@@ -228,7 +228,7 @@ type pyCodeMonitoring struct {
 
 func (co *PyCodeObject) monitoring() *pyCodeMonitoring {
 	if co.coMonitoring == nil {
-		co.coMonitoring = &pyCodeMonitoring{}
+		co.rare().coMonitoring = &pyCodeMonitoring{}
 	}
 	return co.coMonitoring
 }
@@ -2328,7 +2328,7 @@ func monitoringNotRun(co *PyCodeObject, regs []Value, pc int) {
 		regs[in.A] = regs[in.B]
 	case bytecode.MovesCells(op):
 		instrs := monitoringBaseInstructions(co)
-		bytecode.CellMoves(instrs, co.coLocalspluskinds, pc, func(to, from int32) { regs[to] = regs[from] })
+		bytecode.CellMoves(instrs, co.kinds(), pc, func(to, from int32) { regs[to] = regs[from] })
 	}
 }
 

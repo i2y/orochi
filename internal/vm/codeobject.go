@@ -16,6 +16,7 @@ import (
 	"math"
 	"slices"
 	"sync/atomic"
+	"unsafe"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -102,22 +103,25 @@ type PyCodeObject struct {
 	consts           []Value
 	coNames          *TupleObject
 	coArgcount       int
-	coKwonlyargcount int
-	coNfreevars      int
-	coFlags          int
+	coKwonlyargcount int32
+	coNfreevars      int32
+	coFlags          int32
 
 	// The rest is not read by an ordinary call.
 
-	coConsts          *TupleObject
-	coExceptiontable  []bytecode.Handler
-	coPosonlyargcount int
-	coStacksize       int // the temporary registers after the localsplus
-	coFirstlineno     int
-	coNlocals         int
-	coNcellvars       int
+	coPosonlyargcount int32
+	coFirstlineno     int32
+	coNcellvars       int32
 	coVersion         uint32
-	// coRawLinetable is whether coLinetable holds, in CPython's format, the
-	// line table that code() or code.replace() was given, which coPositions
+	coInlineCount     int32
+
+	// coGenFinalize says whether closing a generator of this code, when
+	// it is collected suspended, can do anything but free it: 0 is not
+	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
+	coGenFinalize atomic.Uint32
+
+	// coRawLinetable is whether linetableData is, in CPython's format, the
+	// line table that code() or code.replace() was given, which the positions
 	// alone would not give back (linetable.go).
 	coRawLinetable bool
 
@@ -129,68 +133,130 @@ type PyCodeObject struct {
 	coRunning    bool
 	coCacheDrops uint8
 
-	coInlineCount int32
-
-	// coGenFinalize says whether closing a generator of this code, when
-	// it is collected suspended, can do anything but free it: 0 is not
-	// known yet, 1 no, 2 yes (finalize.go: codeGenFinalizable).
-	coGenFinalize atomic.Uint32
-
+	coConsts          *TupleObject
 	coLocalsplusnames *TupleObject
-	// coLocalspluskindsObject is co_localspluskinds, a bytes object, and
-	// coLocalspluskinds its bytes, which the frames read.
-	coLocalspluskindsObject *PyBytesObject
-	coLocalspluskinds       []byte
-	coFilename              *StrObject
-	coName                  *StrObject
-	coQualname              *StrObject
-	// coPositions holds the position of each instruction, and of each store
-	// that is a part of one (bytecode.Code.Positions), once they are
-	// decoded, and coLinetable their encoding (marshal_code.go's
-	// linetable), relative to coFirstlineno, for a code object that
-	// marshal read, or the compiler made for a constant of another one,
-	// which decodes them at their first need (positions): most of the code
-	// that an import loads never needs them. Other code of the compiler
-	// has its positions decoded from the start, and no coLinetable.
-	coPositions   atomic.Pointer[[]bytecode.Position]
-	coLinetable   string
-	coWeakreflist *weakrefList // to support weakrefs to code objects
-	// coInstrs is the encoding of the instructions (marshal_code.go), of
-	// which the code object that marshal read from the executable or from a
-	// file of bytecode, or that the compiler made for a constant of another
-	// one, decodes them when a frame first runs it: code is nil
-	// until then. Most of what an import loads never runs. It is empty for
-	// other code objects, and does not change.
-	coInstrs string
+	// coKindsAt points to the coNlocalsplus bytes of co_localspluskinds
+	// (kinds).
+	coKindsAt  *byte
+	coFilename *StrObject
+	coName     *StrObject
+	coQualname *StrObject
+
+	// coInstrsAt and coInstrsLen are the encoding of the instructions
+	// (marshal_code.go), instrsData, of which the code object that marshal
+	// read from the executable or from a file of bytecode, or that the
+	// compiler made for a constant of another one, decodes them when a frame
+	// first runs it: code is nil until then. Most of what an import loads
+	// never runs. It is empty for other code objects, and does not change.
+	//
+	// coLinetableAt and coLinetableLen are that of the positions, relative to
+	// coFirstlineno, linetableData, for a code object that has not decoded
+	// them from the start (positions).
+	coInstrsAt     *byte
+	coLinetableAt  *byte
+	coInstrsLen    uint32
+	coLinetableLen uint32
 
 	// orochi: coLazy is what the code object computes of itself when it is
-	// needed: the per-instruction register liveness, which the export
-	// conflict scan reads (frame_liveness.go), and CPython's code units
-	// (codeunits.go). It is behind a pointer that stays nil until then:
-	// calls and attribute reads never touch it, and its fields would take
-	// the code object past the 384-byte size class. Threads race to publish
-	// it, and the scan of one thread reads another thread's code objects
-	// while that thread may be making its own.
+	// needed: the decoded positions, the per-instruction register liveness,
+	// which the export conflict scan reads (frame_liveness.go), and CPython's
+	// code units (codeunits.go). It is behind a pointer that stays nil until
+	// then. Threads race to publish it, and the scan of one thread reads
+	// another thread's code objects while that thread may be making its own.
 	coLazy atomic.Pointer[codeLazy]
 
 	// codeStress is the framestress build's state of the code object,
 	// which a normal build has no fields of (framestress_off.go).
 	codeStress
 
-	// coYieldLiveness is the atomically published suspended-Yield register
-	// liveness table (frame_liveness.go).
-	coYieldLiveness atomic.Pointer[pythonYieldLiveness]
+	// coAOT is the compiled function of the code (orochi's; aot.go), or nil.
+	// It is set when the code object is made and does not change.
+	coAOT *AOTFunc
+
+	coWeakreflist *weakrefList // to support weakrefs to code objects
+
+	// codeRare are the fields that most code objects never set. Those that
+	// have set none of them share noCodeRare: rare() comes before every write.
+	*codeRare
+}
+
+// codeRare are the fields of a code object that few code objects need.
+type codeRare struct {
+	coExceptiontable []bytecode.Handler
 
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.
 	coMonitoring *pyCodeMonitoring
 
-	// coAOT is the compiled function of the code (orochi's; aot.go), or nil.
-	// It is set when the code object is made and does not change.
-	// coAOTState is what is known of its use: that of compiled loops and a
-	// compiled start from the time when the code first runs (aot_loop.go).
-	coAOT      *AOTFunc
+	// coAOTState is what is known of the use of coAOT: that of compiled loops
+	// and a compiled start from the time when the code first runs
+	// (aot_loop.go).
 	coAOTState *aotCodeState
+}
+
+// noCodeRare is the codeRare of the code objects that have none. Nothing
+// writes it.
+var noCodeRare codeRare
+
+// newCodeObject returns a code object without contents.
+func newCodeObject() *PyCodeObject {
+	return &PyCodeObject{Object: Object{ObType: &PyCode_Type}, codeRare: &noCodeRare}
+}
+
+// rare returns the rare fields of co to write to. The caller holds the GIL of
+// co's interpreter, or has just made co.
+func (co *PyCodeObject) rare() *codeRare {
+	if co.codeRare == &noCodeRare {
+		co.codeRare = new(codeRare)
+	}
+	return co.codeRare
+}
+
+// kinds returns co_localspluskinds: the kind of each variable of
+// coLocalsplusnames. Nothing writes to it.
+func (co *PyCodeObject) kinds() []byte {
+	if co.coKindsAt == nil {
+		return nil
+	}
+	return unsafe.Slice(co.coKindsAt, co.coNlocalsplus)
+}
+
+// kindsObject returns the bytes object co_localspluskinds, as marshal writes
+// it: a new one, unless co was made with one of those that exist once.
+func (co *PyCodeObject) kindsObject() Value {
+	k := unsafe.String(co.coKindsAt, len(co.kinds()))
+	if len(k) == 1 && co.coKindsAt != unsafe.StringData(CHARACTER(k[0]).obSval) {
+		return valueOf(newBytesObject(k))
+	}
+	return PyBytes_FromStringAndSize(k)
+}
+
+// stacksize returns the number of the temporary registers after the
+// localsplus.
+func (co *PyCodeObject) stacksize() int { return co.coFramesize - co.coNlocalsplus }
+
+// nlocals returns the number of the local variables of co (co_nlocals).
+func (co *PyCodeObject) nlocals() int {
+	n, _, _ := get_localsplus_counts(co.kinds())
+	return n
+}
+
+// instrsData returns the encoding of the instructions of co, or "".
+func (co *PyCodeObject) instrsData() string { return unsafe.String(co.coInstrsAt, co.coInstrsLen) }
+
+// setInstrsData sets instrsData.
+func (co *PyCodeObject) setInstrsData(data string) {
+	co.coInstrsAt, co.coInstrsLen = unsafe.StringData(data), uint32(len(data))
+}
+
+// linetableData returns the encoding of the positions of co, or "".
+func (co *PyCodeObject) linetableData() string {
+	return unsafe.String(co.coLinetableAt, co.coLinetableLen)
+}
+
+// setLinetableData sets linetableData.
+func (co *PyCodeObject) setLinetableData(data string) {
+	co.coLinetableAt, co.coLinetableLen = unsafe.StringData(data), uint32(len(data))
 }
 
 // codeLiveIn is the liveness of a code object, computed once under once.
@@ -215,7 +281,7 @@ func (co *PyCodeObject) value() Value { return valueOf(co) }
 // code_repr is repr(code).
 func code_repr(ts *ThreadState, op Value) Value {
 	co := asCode(op)
-	lineno := co.coFirstlineno
+	lineno := int(co.coFirstlineno)
 	if lineno == 0 {
 		lineno = -1
 	}
@@ -367,7 +433,7 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 		!SCRAMBLE_IN_HASH(co.coNames.value()) ||
 		!SCRAMBLE_IN_HASH(co.coLocalsplusnames.value()) ||
 		!SCRAMBLE_IN_HASH(marshal_linetable(co)) ||
-		co.coRawLinetable && !SCRAMBLE_IN_HASH(PyBytes_FromString(co.coLinetable)) ||
+		co.coRawLinetable && !SCRAMBLE_IN_HASH(PyBytes_FromString(co.linetableData())) ||
 		!SCRAMBLE_IN_HASH(marshal_exceptiontable(co)) {
 		return -1
 	}
@@ -409,12 +475,12 @@ func init() {
 		TpWeaklistoffset: 144,
 		TpMembers: []PyMemberDef{
 			readonlyIntMember("co_argcount", func(c *PyCodeObject) int { return c.coArgcount }),
-			readonlyIntMember("co_posonlyargcount", func(c *PyCodeObject) int { return c.coPosonlyargcount }),
-			readonlyIntMember("co_kwonlyargcount", func(c *PyCodeObject) int { return c.coKwonlyargcount }),
-			readonlyIntMember("co_stacksize", func(c *PyCodeObject) int { return c.coStacksize }),
-			readonlyIntMember("co_flags", func(c *PyCodeObject) int { return c.coFlags }),
-			readonlyIntMember("co_nlocals", func(c *PyCodeObject) int { return c.coNlocals }),
-			readonlyIntMember("co_firstlineno", func(c *PyCodeObject) int { return c.coFirstlineno }),
+			readonlyIntMember("co_posonlyargcount", func(c *PyCodeObject) int { return int(c.coPosonlyargcount) }),
+			readonlyIntMember("co_kwonlyargcount", func(c *PyCodeObject) int { return int(c.coKwonlyargcount) }),
+			readonlyIntMember("co_stacksize", func(c *PyCodeObject) int { return c.stacksize() }),
+			readonlyIntMember("co_flags", func(c *PyCodeObject) int { return int(c.coFlags) }),
+			readonlyIntMember("co_nlocals", func(c *PyCodeObject) int { return c.nlocals() }),
+			readonlyIntMember("co_firstlineno", func(c *PyCodeObject) int { return int(c.coFirstlineno) }),
 			readonlyValueMember("co_consts", func(c *PyCodeObject) Value { return c.coConsts.value() }),
 			readonlyValueMember("co_names", func(c *PyCodeObject) Value { return c.coNames.value() }),
 			readonlyValueMember("co_filename", func(c *PyCodeObject) Value { return c.coFilename.value() }),
@@ -455,7 +521,7 @@ func _PyLocals_GetKind(kinds []byte, i int) byte { return kinds[i] }
 // PyUnstable_Code_GetFirstFree returns the index of the first free
 // variable of co in its localsplus.
 func PyUnstable_Code_GetFirstFree(co *PyCodeObject) int {
-	return co.coNlocalsplus - co.coNfreevars
+	return co.coNlocalsplus - int(co.coNfreevars)
 }
 
 // should_intern_string reports whether the str constant o matches
@@ -496,7 +562,7 @@ func get_localsplus_counts(kinds []byte) (nlocals, ncellvars, nfreevars int) {
 // kind kind.
 func get_localsplus_names(co *PyCodeObject, kind byte, num int) Value {
 	names := make([]Value, 0, num)
-	for i, k := range co.coLocalspluskinds {
+	for i, k := range co.kinds() {
 		if k&kind != 0 {
 			names = append(names, co.coLocalsplusnames.ObItem[i])
 		}
@@ -506,17 +572,17 @@ func get_localsplus_names(co *PyCodeObject, kind byte, num int) Value {
 
 // _PyCode_GetVarnames returns co_varnames.
 func _PyCode_GetVarnames(co *PyCodeObject) Value {
-	return get_localsplus_names(co, CO_FAST_LOCAL, co.coNlocals)
+	return get_localsplus_names(co, CO_FAST_LOCAL, co.nlocals())
 }
 
 // _PyCode_GetCellvars returns co_cellvars.
 func _PyCode_GetCellvars(co *PyCodeObject) Value {
-	return get_localsplus_names(co, CO_FAST_CELL, co.coNcellvars)
+	return get_localsplus_names(co, CO_FAST_CELL, int(co.coNcellvars))
 }
 
 // _PyCode_GetFreevars returns co_freevars.
 func _PyCode_GetFreevars(co *PyCodeObject) Value {
-	return get_localsplus_names(co, CO_FAST_FREE, co.coNfreevars)
+	return get_localsplus_names(co, CO_FAST_FREE, int(co.coNfreevars))
 }
 
 // _PyCode_var_counts_t counts the variables of a code object
@@ -663,7 +729,7 @@ func _PyCode_GetVarCounts(co *PyCodeObject, counts *_PyCode_var_counts_t) {
 	// Count the locals, cells, and free vars.
 	var locals co_locals_counts
 	numfree := 0
-	for _, kind := range co.coLocalspluskinds {
+	for _, kind := range co.kinds() {
 		if kind&CO_FAST_FREE != 0 {
 			numfree += 1
 		} else {
@@ -1061,10 +1127,10 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 }
 
 // instructions returns the instructions of co, which it decodes, without
-// keeping them, if no frame has run co yet (coInstrs).
+// keeping them, if no frame has run co yet (instrsData).
 func (co *PyCodeObject) instructions() []bytecode.Instr {
-	if co.code == nil && co.coInstrs != "" {
-		return marshal_decode_code(co.coInstrs)
+	if co.code == nil && co.instrsData() != "" {
+		return marshal_decode_code(co.instrsData())
 	}
 	return co.code
 }
@@ -1072,8 +1138,8 @@ func (co *PyCodeObject) instructions() []bytecode.Instr {
 // ninstrs returns the number of instructions of co. Any goroutine may call
 // it: the encoding of the instructions, unlike code, never changes.
 func (co *PyCodeObject) ninstrs() int {
-	if co.coInstrs != "" {
-		return marshal_count_code(co.coInstrs)
+	if co.instrsData() != "" {
+		return marshal_count_code(co.instrsData())
 	}
 	return len(co.code)
 }
@@ -1381,7 +1447,7 @@ func intern_constants(ts *ThreadState, tuple *TupleObject, modified *bool) int {
 // them.
 func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	nlocalsplus := PyTuple_GET_SIZE(con.localsplusnames)
-	nlocals, ncellvars, nfreevars := get_localsplus_counts(bytesData(con.localspluskinds))
+	_, ncellvars, nfreevars := get_localsplus_counts(bytesData(con.localspluskinds))
 	// orochi: C raises a stacksize of 0 to 1, a slot of the evaluation
 	// stack; orochi's stacksize counts the temporary registers, which may
 	// be none.
@@ -1389,39 +1455,37 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	co.coFilename = PyUnicode_InternMortal(ts, con.filename)
 	co.coName = PyUnicode_InternMortal(ts, con.name)
 	co.coQualname = PyUnicode_InternMortal(ts, con.qualname)
-	co.coFlags = con.flags
+	co.coFlags = int32(con.flags)
 
-	co.coFirstlineno = con.firstlineno
+	co.coFirstlineno = int32(con.firstlineno)
 	if con.encoded {
-		co.coLinetable = con.linetableEnc
+		co.setLinetableData(con.linetableEnc)
 	} else {
 		positions := con.linetable
-		co.coPositions.Store(&positions)
+		co.lazy().positions.Store(&positions)
 	}
 
 	co.coConsts = con.consts
 	co.coNames = con.names
 
 	co.coLocalsplusnames = con.localsplusnames
-	co.coLocalspluskindsObject = asBytes(con.localspluskinds)
-	co.coLocalspluskinds = bytesData(con.localspluskinds)
+	co.coKindsAt = unsafe.SliceData(bytesData(con.localspluskinds))
 
 	co.coArgcount = con.argcount
-	co.coPosonlyargcount = con.posonlyargcount
-	co.coKwonlyargcount = con.kwonlyargcount
+	co.coPosonlyargcount = int32(con.posonlyargcount)
+	co.coKwonlyargcount = int32(con.kwonlyargcount)
 
-	co.coStacksize = con.stacksize
-
-	co.coExceptiontable = con.exceptiontable
+	if len(con.exceptiontable) != 0 {
+		co.rare().coExceptiontable = con.exceptiontable
+	}
 
 	/* derived values */
 	co.coNlocalsplus = nlocalsplus
-	co.coNlocals = nlocals
 	// orochi: a frame has no specials (FRAME_SPECIALS_SIZE) in its
 	// registers.
 	co.coFramesize = nlocalsplus + con.stacksize
-	co.coNcellvars = ncellvars
-	co.coNfreevars = nfreevars
+	co.coNcellvars = int32(ncellvars)
+	co.coNfreevars = int32(nfreevars)
 	co.coSimpleCall = co.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 &&
 		co.coKwonlyargcount == 0 &&
 		co.coFlags&(CO_VARARGS|CO_VARKEYWORDS|CO_OPTIMIZED) == CO_OPTIMIZED &&
@@ -1430,7 +1494,7 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	co.coVersion = ts.interp.nextCodeVersion()
 
 	if con.codeEnc != "" {
-		co.coInstrs = con.codeEnc
+		co.setInstrsData(con.codeEnc)
 	} else if con.ownSlices {
 		co.code = con.code
 	} else {
@@ -1525,7 +1589,7 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 		encode_code(con)
 	}
 
-	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}
+	co := newCodeObject()
 	init_code(ts, co, con)
 	// orochi: the binding of compiled code (aot.go), when a program has
 	// registered any.
@@ -1898,12 +1962,12 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 	}
 
 	coArgcount := co.coArgcount
-	coPosonlyargcount := co.coPosonlyargcount
-	coKwonlyargcount := co.coKwonlyargcount
-	coNlocals := co.coNlocals
-	coStacksize := co.coStacksize
-	coFlags := co.coFlags
-	coFirstlineno := co.coFirstlineno
+	coPosonlyargcount := int(co.coPosonlyargcount)
+	coKwonlyargcount := int(co.coKwonlyargcount)
+	coNlocals := co.nlocals()
+	coStacksize := co.stacksize()
+	coFlags := int(co.coFlags)
+	coFirstlineno := int(co.coFirstlineno)
 	coCode := NULL
 	coConsts := co.coConsts.value()
 	coNames := co.coNames.value()
@@ -2016,7 +2080,7 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		// The unchanged localsplus keeps its kinds exactly, CO_FAST_HIDDEN
 		// included (co_varnames does not expose which names are hidden).
 		localsplusnames = co.coLocalsplusnames.value()
-		localspluskinds = valueOf(co.coLocalspluskindsObject)
+		localspluskinds = co.kindsObject()
 		coVarnames = _PyCode_GetVarnames(co)
 	} else {
 		if coVarnames.IsNULL() {

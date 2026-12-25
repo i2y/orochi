@@ -102,8 +102,8 @@ func TestDelegationFromMarshal(t *testing.T) {
 			if c.function == "values" {
 				op = bytecode.OpIntrinsic1
 			}
-			free := int32(co.coNlocalsplus + co.coStacksize)
-			co.coStacksize++
+			free := int32(co.coNlocalsplus + co.stacksize())
+			co.coFramesize++
 			if co.code[1] != (bytecode.Instr{Op: bytecode.OpNop}) {
 				t.Fatal("the compiler's code changed")
 			}

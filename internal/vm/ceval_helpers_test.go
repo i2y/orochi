@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 // The differential tests of ceval_helpers.go and intrinsics.go run Python
@@ -127,14 +128,15 @@ func testFunc(ts *ThreadState, name string, posonly, params, kwonly []string, va
 	}
 	co := &PyCodeObject{
 		Object:            Object{ObType: &PyCode_Type},
-		coFlags:           flags,
+		codeRare:          &noCodeRare,
+		coFlags:           int32(flags),
 		coArgcount:        len(posonly) + len(params),
-		coPosonlyargcount: len(posonly),
-		coKwonlyargcount:  len(kwonly),
+		coPosonlyargcount: int32(len(posonly)),
+		coKwonlyargcount:  int32(len(kwonly)),
 		coNlocalsplus:     len(names),
-		coNlocals:         len(names),
+		coFramesize:       len(names),
 		coLocalsplusnames: _PyTuple_FromArray(names),
-		coLocalspluskinds: make([]byte, len(names)),
+		coKindsAt:         unsafe.SliceData(make([]byte, len(names))),
 		coName:            internedStr(ts, name),
 		coQualname:        internedStr(ts, name),
 	}
@@ -650,7 +652,7 @@ def ub2():
 			return reprOf(t, ts, v)
 		}
 	}
-	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type},
+	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}, codeRare: &noCodeRare,
 		coLocalsplusnames: asTuple(testStrs(ts, "x", "y")), coNlocalsplus: 2, coNfreevars: 1}
 	unbound := func(oparg int) func() string {
 		return func() string {
@@ -902,7 +904,7 @@ def si(kind):
 `
 	stop := func(flags int, typ *TypeObject) func() string {
 		return func() string {
-			co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}, coFlags: flags}
+			co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}, codeRare: &noCodeRare, coFlags: int32(flags)}
 			frame := &_PyInterpreterFrame{fExecutable: co.value().O, owner: FRAME_OWNED_BY_GENERATOR}
 			saved := ts.currentFrame
 			ts.currentFrame = frame
@@ -944,7 +946,7 @@ def si(kind):
 
 	// An exception other than StopIteration comes back as it is.
 	exc := mustOK(t, ts, _PyObject_CallNoArgs(ts, typeValue(PyExc_ValueError)))
-	ts.currentFrame = &_PyInterpreterFrame{fExecutable: (&PyCodeObject{Object: Object{ObType: &PyCode_Type},
+	ts.currentFrame = &_PyInterpreterFrame{fExecutable: (&PyCodeObject{Object: Object{ObType: &PyCode_Type}, codeRare: &noCodeRare,
 		coFlags: CO_GENERATOR}).value().O, owner: FRAME_OWNED_BY_GENERATOR}
 	if res := stopiteration_error(ts, exc); !Is(res, exc) {
 		t.Errorf("stopiteration_error(ValueError()) = %s, want the exception itself", valueOutcome(t, ts, res))
@@ -1042,7 +1044,7 @@ def egm2():
         res = f"None {e!r}"
     return res
 `
-	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}
+	co := newCodeObject()
 	frame := &_PyInterpreterFrame{fExecutable: co.value().O}
 	match := func(exc, matchType Value) func() string {
 		return func() string {

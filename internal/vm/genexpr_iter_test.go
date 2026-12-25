@@ -468,7 +468,7 @@ func TestThrowBeforeStartHandler(t *testing.T) {
 		}
 		h := co.coExceptiontable[len(co.coExceptiontable)-1]
 		h.Start, h.End = first-1, first
-		co.coExceptiontable = []bytecode.Handler{h}
+		co.rare().coExceptiontable = []bytecode.Handler{h}
 		if v, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)); v.IsNULL() {
 			t.Errorf("%q: a handler of RETURN_GENERATOR alone: %s", src, msg)
 		}
@@ -506,9 +506,9 @@ func TestGeneratorCodeWithoutReturnGenerator(t *testing.T) {
 			handlers[i].End--
 			handlers[i].Target--
 		}
-		co.coExceptiontable = handlers
-		co.coPositions.Store(&positions)
-		co.coLinetable = ""
+		co.rare().coExceptiontable = handlers
+		co.lazy().positions.Store(&positions)
+		co.setLinetableData("")
 		without = append(without, fmt.Sprintf("bytes.fromhex('%x')", marshalTestDump(t, ts, c, Py_MARSHAL_VERSION)))
 	}
 	run := func(codes []string) string {

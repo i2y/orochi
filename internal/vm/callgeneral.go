@@ -51,7 +51,7 @@ func makePythonCallGeneralCache(fn *PyFunctionObject, positional int) *pythonCal
 	if positional < code.coArgcount-defcount {
 		return nil
 	}
-	if n := code.coNfreevars; n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
+	if n := int(code.coNfreevars); n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
 		return nil
 	}
 
@@ -98,10 +98,10 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 		code.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 || aotHasEntry(code) {
 		return nil
 	}
-	if n := code.coNfreevars; n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
+	if n := int(code.coNfreevars); n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
 		return nil
 	}
-	totalArgs := code.coArgcount + code.coKwonlyargcount
+	totalArgs := code.coArgcount + int(code.coKwonlyargcount)
 	names := code.coLocalsplusnames.ObItem
 	bound := make([]bool, totalArgs)
 	for i := 0; i < positional; i++ {
@@ -110,7 +110,7 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	kwslots := make([]int32, len(kwnames.ObItem))
 	for k, keyword := range kwnames.ObItem {
 		slot := -1
-		for j := code.coPosonlyargcount; j < totalArgs; j++ {
+		for j := int(code.coPosonlyargcount); j < totalArgs; j++ {
 			if Is(names[j], keyword) {
 				slot = j
 				break
@@ -173,7 +173,7 @@ func pythonCallGeneralStateCurrent(fn *PyFunctionObject, aux *pythonCallGeneralC
 	if fn.funcDefaults != aux.defaults || fn.funcKwdefaults != aux.kwdefaults {
 		return false
 	}
-	if n := fn.funcCode.coNfreevars; n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
+	if n := int(fn.funcCode.coNfreevars); n != 0 && (fn.funcClosure == nil || len(fn.funcClosure.ObItem) != n) {
 		return false
 	}
 	return aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion
@@ -223,8 +223,8 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 	newFrame := pushCallFrame(ts, fn, frame)
 	newFrame.monNext, newFrame.monPending = 0, 0
 	localsplus := newFrame.localsplus
-	firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
-	endUnbound := callcode.coNlocalsplus - callcode.coNfreevars
+	firstUnbound := callcode.coArgcount + int(callcode.coKwonlyargcount)
+	endUnbound := callcode.coNlocalsplus - int(callcode.coNfreevars)
 	for i := firstUnbound; i < endUnbound; i++ {
 		localsplus[i].O = nil
 	}
@@ -243,13 +243,13 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 		localsplus[slot] = regs[args0+positional+k]
 	}
 	if callcode.coNcellvars != 0 {
-		for i, kind := range callcode.coLocalspluskinds {
+		for i, kind := range callcode.kinds() {
 			if kind&CO_FAST_CELL != 0 {
 				localsplus[i] = PyCell_New(localsplus[i])
 			}
 		}
 	}
-	if n := callcode.coNfreevars; n != 0 {
+	if n := int(callcode.coNfreevars); n != 0 {
 		offset := callcode.coNlocalsplus - n
 		copy(localsplus[offset:offset+n], fn.funcClosure.ObItem)
 	}

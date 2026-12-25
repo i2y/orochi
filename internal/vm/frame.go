@@ -333,13 +333,13 @@ func _PyFrame_GetFrameObject(frame *_PyInterpreterFrame) *PyFrameObject {
 // what CPython's MAKE_CELL and COPY_FREE_VARS do at the start of the code.
 func _PyFrame_MakeCellsAndFreeVars(frame *_PyInterpreterFrame, code *PyCodeObject, fn *PyFunctionObject) {
 	if code.coNcellvars > 0 {
-		for i, kind := range code.coLocalspluskinds {
+		for i, kind := range code.kinds() {
 			if kind&CO_FAST_CELL != 0 {
 				frame.localsplus[i] = PyCell_New(frame.localsplus[i])
 			}
 		}
 	}
-	if n := code.coNfreevars; n > 0 {
+	if n := int(code.coNfreevars); n > 0 {
 		offset := code.coNlocalsplus - n
 		copy(frame.localsplus[offset:offset+n], fn.funcClosure.ObItem)
 	}
@@ -694,7 +694,7 @@ func PyUnstable_InterpreterFrame_GetLasti(ts *ThreadState, frame *_PyInterpreter
 // PyCode_Addr2Line for the index of an instruction of orochi's.
 func codeLine(co *PyCodeObject, pc int) int {
 	if pc < 0 {
-		return co.coFirstlineno
+		return int(co.coFirstlineno)
 	}
 	positions := co.positions()
 	if pc >= len(positions) {
@@ -707,11 +707,11 @@ func codeLine(co *PyCodeObject, pc int) int {
 // or -1.
 func PyCode_Addr2Line(co *PyCodeObject, addrq int) int {
 	if addrq < 0 {
-		return co.coFirstlineno
+		return int(co.coFirstlineno)
 	}
 	// _PyCode_CheckLineNumber
 	var bounds PyCodeAddressRange
-	_PyLineTable_InitAddressRange(code_linetable(co), co.coFirstlineno, &bounds)
+	_PyLineTable_InitAddressRange(code_linetable(co), int(co.coFirstlineno), &bounds)
 	for bounds.ar_end <= addrq {
 		if !_PyLineTable_NextAddressRange(&bounds) {
 			return -1

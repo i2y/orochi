@@ -1431,7 +1431,7 @@ func builtin_exec_impl(ts *ThreadState, module, source, globals, locals, closure
 
 	if PyCode_Check(source) {
 		// PyCode_GetNumFree (Include/cpython/code.h) is co_nfreevars.
-		num_free = asCode(source).coNfreevars
+		num_free = int(asCode(source).coNfreevars)
 		if num_free == 0 {
 			if !closure.IsNULL() {
 				PyErr_SetString(ts, PyExc_TypeError, "cannot use a closure with this code object")

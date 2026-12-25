@@ -2095,8 +2095,8 @@ eval:
 			// value goes to the end of that SEND, and nothing sees it wrapped.
 			if gen := frame.gen; in.C == INTRINSIC_ASYNC_GEN_WRAP && gen != nil && frame.special&frameSlowYield == 0 {
 				parent := frame.previous
-				yl := code.coYieldLiveness.Load()
-				if parent != nil && yl != nil && instrAt(instrs, pc+1).Op == bytecode.OpYield {
+				lazy := code.coLazy.Load()
+				if parent != nil && lazy != nil && lazy.yieldLive.Load() != nil && instrAt(instrs, pc+1).Op == bytecode.OpYield {
 					parentCode := cast[PyCodeObject](parent.fExecutable)
 					to := instrAt(parentCode.code, parent.instrPtr)
 					if to.Op != bytecode.OpSend {
@@ -2114,7 +2114,7 @@ eval:
 						excState.previous = nil
 						frame.previous = nil
 						frame.gen = nil
-						for _, r := range yl.dead[pc+1] {
+						for _, r := range lazy.yieldLive.Load().dead[pc+1] {
 							registerOf(regs, r).O = dead.O
 						}
 						ts.pyRecursionRemaining++
@@ -2148,8 +2148,8 @@ eval:
 				a := in.A // of the instruction that gets the value
 				for {
 					parent := frame.previous
-					yl := code.coYieldLiveness.Load()
-					if parent == nil || yl == nil {
+					lazy := code.coLazy.Load()
+					if parent == nil || lazy == nil || lazy.yieldLive.Load() == nil {
 						break
 					}
 					parentCode := cast[PyCodeObject](parent.fExecutable)
@@ -2165,7 +2165,7 @@ eval:
 					excState.previous = nil
 					frame.previous = nil
 					frame.gen = nil
-					for _, r := range yl.dead[pc] {
+					for _, r := range lazy.yieldLive.Load().dead[pc] {
 						registerOf(frame.localsplus, r).O = dead.O
 					}
 					left++
@@ -2558,7 +2558,7 @@ eval:
 				aux := (*pythonCallGeneralCache)(c.owner.pointer())
 				if c.entry.is(unsafe.Pointer(callcode)) && positional == int(c.index) &&
 					fn.funcDefaults == aux.defaults && fn.funcKwdefaults == aux.kwdefaults &&
-					(callcode.coNfreevars == 0 || fn.funcClosure != nil && len(fn.funcClosure.ObItem) == callcode.coNfreevars) &&
+					(callcode.coNfreevars == 0 || fn.funcClosure != nil && len(fn.funcClosure.ObItem) == int(callcode.coNfreevars)) &&
 					(aux.kwdefaults == nil || aux.kwdefaults.maVersion == aux.kwdefaultsVersion) {
 					if framestressBuild {
 						frame.instrPtr = pc
@@ -2608,8 +2608,8 @@ eval:
 					newFrame.fBuiltins = builtins
 					*(*registerSlice)(unsafe.Pointer(&newFrame.localsplus)) = registerSlice{registers, size, size}
 					localsplus := newFrame.localsplus
-					firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
-					endUnbound := callcode.coNlocalsplus - callcode.coNfreevars
+					firstUnbound := callcode.coArgcount + int(callcode.coKwonlyargcount)
+					endUnbound := callcode.coNlocalsplus - int(callcode.coNfreevars)
 					for i := firstUnbound; i < endUnbound; i++ {
 						localsplus[i].O = nil
 					}
@@ -2630,7 +2630,7 @@ eval:
 					for k, slot := range aux.kwslots {
 						localsplus[slot] = regs[args0+npos+k]
 					}
-					if n := callcode.coNfreevars; n != 0 {
+					if n := int(callcode.coNfreevars); n != 0 {
 						offset := callcode.coNlocalsplus - n
 						closure := fn.funcClosure.ObItem
 						for i := 0; i < n; i++ {

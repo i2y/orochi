@@ -54,8 +54,8 @@ func newLazyImportDeclaration(frame *_PyInterpreterFrame) *lazyImportDeclaration
 		name:     co.coName,
 		instr:    _PyInterpreterFrame_LASTI(frame),
 	}
-	if co.coPositions.Load() == nil && co.coLinetable != "" {
-		d.linetable, d.firstlineno = co.coLinetable, co.coFirstlineno
+	if co.decodedPositions() == nil && co.linetableData() != "" {
+		d.linetable, d.firstlineno = co.linetableData(), int(co.coFirstlineno)
 	} else {
 		d.line = codeLine(co, d.instr)
 	}
