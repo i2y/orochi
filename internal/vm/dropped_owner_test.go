@@ -4,6 +4,8 @@ package vm
 
 import (
 	"runtime"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -92,6 +94,60 @@ assert sorted(looked) == ["a", "b"], looked
 	})
 }
 
+// TestDroppedNotYetQueued: the program drops an object that writes to its file in its
+// __del__, and asks for the size of the file. Go has found the object dead, and a thread
+// has taken its entry off the registry, but Go has not come to queue its finalizer: a
+// finalizer of the host is before it, which ends once the call waits, or has returned.
+func TestDroppedNotYetQueued(t *testing.T) {
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	run := func(src string) string { return g.run(g.ts, src) }
+	if err := run(droppedPrelude + `
+class Holds:
+    def __init__(self): self.f = open(P("a"), "w")
+    def __del__(self): self.f.write("data")
+holds = Holds()
+`); err != "" {
+		t.Fatal(err)
+	}
+	started, end := make(chan struct{}), make(chan struct{})
+	runtime.SetFinalizer(&struct{ p *int }{}, func(any) { close(started); <-end })
+	runtime.GC()
+	<-started
+	defer waitGoFinalizers(time.Minute)
+	if err := run("del holds"); err != "" {
+		close(end)
+		t.Fatal(err)
+	}
+	dead := comesTrue(func() bool {
+		python_sweep_all_frames(g.ts)
+		runtime.GC()
+		return !slices.ContainsFunc(fs.registry, func(e finEntry) bool {
+			o := e.wp.Value()
+			return o != nil && o.ObType.TpName == "Holds"
+		})
+	})
+	fs.compactRegistry()
+	queued := fs.finalizerQueueLen()
+	fs.goMax, fs.finalizersSlow = time.Hour, [2]bool{}
+	var returned atomic.Bool
+	waits := waitsIn("sleep", "waitGoFinalizers")
+	go func() {
+		defer close(end)
+		for !returned.Load() && !waits() {
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	err := run("size = os.path.getsize(P('a')); shutil.rmtree(D); assert size == 4, size")
+	returned.Store(true)
+	if !dead || queued != 0 {
+		t.Fatalf("Go has found the object dead: %v, and queued %d finalizers", dead, queued)
+	}
+	if err != "" {
+		t.Error(err)
+	}
+}
+
 // TestDroppedOwnerFarFromFile: the object that has to write to a file is found also when
 // the program has made many others between the two, before the file or after it, and when
 // it got the file after another call had looked for its owner.
@@ -118,6 +174,35 @@ def zips(f):
     g = gzip.GzipFile(mode="wb", fileobj=f); many = [Plain() for i in range(3000)]; g.write(b"data")
 f = open(P("c"), "wb"); zips(f); f.flush(); show("newer", lambda: gzip.decompress(read("c")))
 f = io.BytesIO(); zips(f); show("BytesIO", lambda: gzip.decompress(f.getvalue()))
+`)
+}
+
+// TestDroppedOwnerHandsFileOn: after a look has seen two objects and the file of the
+// first, the second gets the file, for itself or beside the first. The program drops it
+// and reads what it has written in its __del__.
+func TestDroppedOwnerHandsFileOn(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import gzip, io
+class Owner:
+    def __init__(self, f, text): self.f = f; self.text = text
+    def __del__(self):
+        if self.f and not self.f.closed: self.f.write(self.text); self.f.flush()
+def size(): return os.path.getsize(P("a"))
+def hands(keeps, older):
+    if older: b = Owner(None, "b")
+    a = Owner(open(P("a"), "w"), "a"); size()
+    if not older: b = Owner(None, "b")
+    size(); b.f = a.f
+    if not keeps: a.f = None
+    return a
+for keeps in False, True:
+    for older in False, True:
+        a = hands(keeps, older); show((keeps, older), lambda: read("a")); a = None
+        show("then", lambda: read("a"))
+def zips(f):
+    first = gzip.GzipFile(mode="wb", fileobj=f); f.getvalue(); second = Owner(None, b"second"); f.getvalue()
+    first.close(); second.f = f; return first
+f = io.BytesIO(); first = zips(f); show("BytesIO", lambda: f.getvalue()[-6:])
 `)
 }
 

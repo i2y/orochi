@@ -259,10 +259,10 @@ func (d *droppedState) noteHolder(obj Value, e *finEntry) {
 	}
 }
 
-// nearHolders returns the number after which the 64 newest of holders begin.
-func (d *droppedState) nearHolders() uint64 {
-	if n := len(d.holders); n > 64 {
-		return d.holders[n-65].seq
+// nearHolders returns the number after which the n newest of holders begin.
+func (d *droppedState) nearHolders(n int) uint64 {
+	if i := len(d.holders) - n; i > 0 {
+		return d.holders[i-1].seq
 	}
 	return 0
 }
@@ -837,7 +837,7 @@ type holderMark struct {
 func (m *holderMark) idle(fs *finalizerState) bool { return m.owners == nil && fs.lastHolder <= m.seq }
 
 // scan adds the objects with the numbers after to last that have one of files to the
-// owners. They are newer than the owners that are there.
+// owners.
 func (m *holderMark) scan(fs *finalizerState, files *fileObjects, after, last uint64) {
 	var owners []holderEntry
 	for i := len(fs.holders) - 1; i >= 0 && fs.holders[i].seq > after; i-- {
@@ -848,7 +848,7 @@ func (m *holderMark) scan(fs *finalizerState, files *fileObjects, after, last ui
 		}
 		if o := e.obj.Value(); o == nil {
 			fs.unqueued = true
-		} else if files.heldBy(o) {
+		} else if files.heldBy(o) && (m.owners == nil || !slices.Contains(*m.owners, e)) {
 			owners = append(owners, e)
 		}
 	}
@@ -857,20 +857,37 @@ func (m *holderMark) scan(fs *finalizerState, files *fileObjects, after, last ui
 	}
 	if m.owners != nil {
 		owners = append(owners, *m.owners...)
+		slices.SortFunc(owners, func(a, b holderEntry) int { return cmp.Compare(b.seq, a.seq) })
 	}
 	m.owners = &owners
 }
 
+// gave reports whether one of the owners has none of files any more.
+func (m *holderMark) gave(files *fileObjects) bool {
+	return m.owners != nil && slices.ContainsFunc(*m.owners, func(e holderEntry) bool {
+		o := e.obj.Value()
+		return o != nil && !files.heldBy(o)
+	})
+}
+
 // look looks for the objects that have one of files, and reports whether there is one,
 // and dropMaybe when the program may have dropped one, or dropGone when a finalizer runs
-// or waits that may be that of one.
-func (m *holderMark) look(ts *ThreadState, files fileObjects) (found bool, state dropState) {
+// or waits that may be that of one. An object that a look has seen without the file can
+// have it now from an owner. So when an owner has it no longer, all are looked at again.
+// While there is an owner, the newest are looked at each time, as many as again says.
+func (m *holderMark) look(ts *ThreadState, files fileObjects, again int) (found bool, state dropState) {
 	fs := &ts.interp.fin
 	call, _ := neededElsewhere(ts, files.hasOrHeldBy)
 	gone := call != nil
 	if !gone {
-		if fs.lastHolder > m.seq {
-			m.scan(fs, &files, m.seq, fs.lastHolder)
+		after := m.seq
+		if m.gave(&files) {
+			m.owners, after = nil, 0
+		} else if m.owners != nil {
+			after = min(after, fs.nearHolders(again))
+		}
+		if fs.lastHolder > after {
+			m.scan(fs, &files, after, fs.lastHolder)
 			m.seq = fs.lastHolder
 		}
 		if m.owners != nil {
@@ -929,7 +946,7 @@ func (m *holderMark) ask(ts *ThreadState, files *fileObjects) (found bool, state
 func (m *holderMark) settle(ts *ThreadState, self *Object) {
 	files := fileObjects{self}
 	pending := func() dropState {
-		_, state := m.look(ts, files)
+		_, state := m.look(ts, files, 64)
 		return state
 	}
 	settleQueue(ts)

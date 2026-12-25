@@ -57,7 +57,7 @@ func fileWriterOpened(ts *ThreadState, self *fileio) {
 		fs.writers[key] = set
 	}
 	w := &fileWriter{set: set, key: key, seq: fs.nextSeq, raw: weak.Make(&self.Object), inVariable: true}
-	w.near = fs.nearHolders()
+	w.near = fs.nearHolders(64)
 	w.rawHolders.seq = w.seq
 	set.list = append(set.list, w)
 	self.writer = w
@@ -294,8 +294,8 @@ func (w *fileWriter) state(ts *ThreadState) dropState {
 
 // holder is holderMark.look for files, the file objects of w, of which the program uses
 // top. The first look is at all objects: the owner can be much older than the file.
-// While the file has no owner, those that are a little older than it are looked at each
-// time, as one of them may have opened it for itself in another thread just now.
+// Those that are a little older than it are looked at each time, as one of them may have
+// opened it for itself in another thread just now.
 func (w *fileWriter) holder(ts *ThreadState, files fileObjects, top *Object) (found bool, state dropState) {
 	fs := &ts.interp.fin
 	if fs.lastHolder == 0 {
@@ -306,10 +306,10 @@ func (w *fileWriter) holder(ts *ThreadState, files fileObjects, top *Object) (fo
 		w.inVariable = false
 		*m = holderMark{}
 	}
-	if m.owners == nil && m.seq != 0 {
+	if m.seq != 0 {
 		m.scan(fs, &files, w.near, min(w.seq, m.seq))
 	}
-	return m.look(ts, files)
+	return m.look(ts, files, 1024)
 }
 
 // gone is the state of w when Go has found one of its objects dead: dropGone,
@@ -841,7 +841,7 @@ func settleBeforeClose(ts *ThreadState, self *buffered) {
 			// A finalizer has closed the file.
 			return dropNone
 		}
-		_, state := self.holders.look(ts, files)
+		_, state := self.holders.look(ts, files, 1024)
 		if state == dropGone || state == dropMaybe && ts.interp.fin.enough() || !w.hasText {
 			return state
 		}
