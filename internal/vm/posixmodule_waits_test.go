@@ -19,12 +19,15 @@ class Handled(Exception):
 def wait(label, call):
     for raises in (True, False):
         calls = []
+        # Each alarm is set by the one before, and none comes after the last:
+        # one from a timer with an interval could come in the finally below.
         def handler(signum, frame):
             calls.append(signum)
             if raises or len(calls) == 3:
                 raise Handled
+            signal.setitimer(signal.ITIMER_REAL, 0.05)
         signal.signal(signal.SIGALRM, handler)
-        signal.setitimer(signal.ITIMER_REAL, 0.05, 0.05)
+        signal.setitimer(signal.ITIMER_REAL, 0.05)
         try:
             result = call()
         except (Handled, OSError) as e:
