@@ -56,9 +56,9 @@ func fileWriterOpened(ts *ThreadState, self *fileio) {
 		set = &fileWriters{}
 		fs.writers[key] = set
 	}
-	w := &fileWriter{set: set, key: key, seq: fs.nextSeq, raw: weak.Make(&self.Object)}
-	// The object that opens the file for itself is a little older.
-	w.holderSeq, w.rawHolders.seq = w.seq, w.seq
+	w := &fileWriter{set: set, key: key, seq: fs.nextSeq, raw: weak.Make(&self.Object), inVariable: true}
+	w.near = fs.nearHolders()
+	w.rawHolders.seq = w.seq
 	set.list = append(set.list, w)
 	self.writer = w
 	idle_watch(ts.interp)
@@ -283,7 +283,7 @@ func (w *fileWriter) state(ts *ThreadState) dropState {
 			dirty = dirty || t.pending_bytes_count > 0
 		}
 	}
-	if found, state := w.holder(ts, files); found {
+	if found, state := w.holder(ts, files, top); found {
 		return state
 	}
 	if dirty && !framesHold(ts, top) {
@@ -292,23 +292,24 @@ func (w *fileWriter) state(ts *ThreadState) dropState {
 	return dropNone
 }
 
-// holder is holderOf for files, the file objects of w. An object that opens the
-// file for itself is a little older than it, and refers to it only later, so
-// the 64 before the file are looked at each time.
-func (w *fileWriter) holder(ts *ThreadState, files fileObjects) (found bool, state dropState) {
-	last := ts.interp.fin.lastHolder
-	older := max(w.seq, 64) - 64
-	if last <= older {
+// holder is holderMark.look for files, the file objects of w, of which the program uses
+// top. The first look is at all objects: the owner can be much older than the file.
+// While the file has no owner, those that are a little older than it are looked at each
+// time, as one of them may have opened it for itself in another thread just now.
+func (w *fileWriter) holder(ts *ThreadState, files fileObjects, top *Object) (found bool, state dropState) {
+	fs := &ts.interp.fin
+	if fs.lastHolder == 0 {
 		return false, dropNone
 	}
-	if found, state = holderOf(ts, files, older, w.seq, 64); found && (state != dropMaybe || ts.interp.fin.enough()) || last <= w.holderSeq {
-		return found, state
+	m := &w.holders
+	if w.inVariable && !framesHold(ts, top) {
+		w.inVariable = false
+		*m = holderMark{}
 	}
-	newer, now := holderOf(ts, files, w.holderSeq, last, 1024)
-	if !newer {
-		w.holderSeq = last
+	if m.owners == nil && m.seq != 0 {
+		m.scan(fs, &files, w.near, min(w.seq, m.seq))
 	}
-	return found || newer, max(state, now)
+	return m.look(ts, files)
 }
 
 // gone is the state of w when Go has found one of its objects dead: dropGone,
@@ -361,7 +362,11 @@ func (w *fileWriter) flushable(ts *ThreadState) bool {
 	if w.hasText && (text == nil || text.ObType != &PyTextIOWrapper_Type || cast[textio](text).buffer.O != buf) {
 		return false
 	}
-	found, _ := w.holder(ts, fileObjects{raw, buf, text})
+	top := buf
+	if w.hasText {
+		top = text
+	}
+	found, _ := w.holder(ts, fileObjects{raw, buf, text}, top)
 	return !found
 }
 
@@ -750,7 +755,7 @@ func settleWrite(ts *ThreadState, self *fileio) {
 
 // settleRawHolders is settleHolders for a FileIO without a buffer.
 func settleRawHolders(ts *ThreadState, self *fileio) {
-	if w := self.writer; w != nil && !w.hasBuf && ts.interp.fin.lastHolder > w.rawHolders.seq {
+	if w := self.writer; w != nil && !w.hasBuf && !w.rawHolders.idle(&ts.interp.fin) {
 		w.rawHolders.settle(ts, &self.Object)
 	}
 }
@@ -827,15 +832,16 @@ func settleAllFiles(ts *ThreadState) {
 // TextIOWrapper over it.
 func settleBeforeClose(ts *ThreadState, self *buffered) {
 	w := writerOf(self.raw)
-	if w == nil || !w.hasText && ts.interp.fin.lastHolder <= w.seq {
+	if w == nil || !w.hasText && self.holders.idle(&ts.interp.fin) {
 		return
 	}
+	files := fileObjects{&self.Object}
 	pending := func() dropState {
 		if writerOf(self.raw) != w {
 			// A finalizer has closed the file.
 			return dropNone
 		}
-		_, state := holderOf(ts, fileObjects{&self.Object}, w.seq, ts.interp.fin.nextSeq, 1024)
+		_, state := self.holders.look(ts, files)
 		if state == dropGone || state == dropMaybe && ts.interp.fin.enough() || !w.hasText {
 			return state
 		}
@@ -852,7 +858,6 @@ func settleBeforeClose(ts *ThreadState, self *buffered) {
 	if pending() == dropNone {
 		return
 	}
-	files := fileObjects{&self.Object}
 	need := func(o *Object) bool { return writerUnder(o) == w || files.heldBy(o) }
 	if !collectDropped(ts, collectLookup, need, pending) {
 		w.lookAgain(&ts.interp.fin)
@@ -863,14 +868,14 @@ func settleBeforeClose(ts *ThreadState, self *buffered) {
 // write to self, a buffered file whose position, content or size the caller
 // uses: a GzipFile or a ZipFile over it.
 func settleHolders(ts *ThreadState, self *buffered) {
-	if ts.interp.fin.lastHolder > self.holders.seq {
+	if !self.holders.idle(&ts.interp.fin) {
 		self.holders.settle(ts, &self.Object)
 	}
 }
 
 // settleBytesIO is settleHolders for a BytesIO.
 func settleBytesIO(ts *ThreadState, self *bytesio) {
-	if ts.interp.fin.lastHolder > self.holders.seq {
+	if !self.holders.idle(&ts.interp.fin) {
 		self.holders.settle(ts, &self.Object)
 	}
 }

@@ -91,3 +91,49 @@ assert sorted(looked) == ["a", "b"], looked
 		}
 	})
 }
+
+// TestDroppedOwnerFarFromFile: the object that has to write to a file is found also when
+// the program has made many others between the two, before the file or after it, and when
+// it got the file after another call had looked for its owner.
+func TestDroppedOwnerFarFromFile(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import gzip, io
+class Plain:
+    def __del__(self): pass
+class Holds:
+    def __init__(self, n):
+        self.data = ""; self.many = [Plain() for i in range(n)]; self.f = open(P("a"), "w")
+    def __del__(self): self.f.write(self.data); self.f.close()
+def drop(n): Holds(n).data = "data"
+for n in 0, 62, 63, 64, 65, 3000: drop(n); show(n, lambda: read("a"))
+def give(looks):
+    holds = Holds(0); many = [Plain() for i in range(100)]
+    f = open(P("b"), "w")
+    if looks: os.path.getsize(P("b"))
+    holds.f = f; holds.data = "data"
+for looks in False, True: give(looks); show("given", lambda: read("b"))
+holds = Holds(100); holds.data = "data"; show("kept", lambda: read("a"))
+holds = None; show("dropped", lambda: read("a"))
+def zips(f):
+    g = gzip.GzipFile(mode="wb", fileobj=f); many = [Plain() for i in range(3000)]; g.write(b"data")
+f = open(P("c"), "wb"); zips(f); f.flush(); show("newer", lambda: gzip.decompress(read("c")))
+f = io.BytesIO(); zips(f); show("BytesIO", lambda: gzip.decompress(f.getvalue()))
+`)
+}
+
+// TestDroppedBeforeGenerator: a file is read that a dropped object has to write, after
+// a collection has registered a generator that is older than the file.
+func TestDroppedBeforeGenerator(t *testing.T) {
+	checkSameAsCPython(t, droppedPrelude+`
+import gc
+class Holds:
+    def __init__(self, f): self.f = f
+    def __del__(self): self.f.write("data"); self.f.close()
+def waits():
+    try: yield
+    finally: pass
+old = waits(); next(old)
+holds = Holds(open(P("a"), "w")); gc.collect(); holds = None
+show("a", lambda: read("a"))
+`)
+}

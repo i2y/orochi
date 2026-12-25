@@ -1267,6 +1267,7 @@ func run_release_objects(p *endParts, ts *ThreadState) {
 	with_lock(&fs.mu, func() {
 		fs.batch, fs.queue, fs.holes = nil, nil, 0
 		fs.nqueued.Store(0)
+		fs.queuedHolders.Store(0)
 	})
 	for _, o := range left {
 		p.do(func() { run_close_descriptor(ts, Value{O: o}) })
@@ -1283,7 +1284,7 @@ func run_release_objects(p *endParts, ts *ThreadState) {
 		}
 		p.do(func() { run_close_descriptor(ts, Value{O: o}) })
 	}
-	fs.registry = nil
+	fs.registry, fs.holders = nil, nil
 	// The coroutines of tasks that wait (settleCoroutines).
 	p.do(func() {
 		fs.forTaskLists(ts, func(head *asyncioTaskNode) {

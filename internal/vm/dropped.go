@@ -71,11 +71,14 @@ type fileWriter struct {
 	// seq is the number of the last object registered when the file was
 	// opened (finEntry.seq).
 	seq uint64
-	// holderSeq is the number up to which holder has found no object that has
-	// one of the file objects, of those that are newer than the file. rawHolders
-	// is for the calls of a FileIO without a buffer.
-	holderSeq  uint64
-	rawHolders holderMark
+	// holders is what holder remembers, and rawHolders is for the calls of a FileIO
+	// without a buffer. inVariable is set until holder has looked at all objects while
+	// no function that runs had the file object in a variable: whoever opened the file
+	// may give it to an object only later.
+	// near is the number after which those begin that are a little older.
+	holders, rawHolders holderMark
+	inVariable          bool
+	near                uint64
 	// raw is the FileIO, buf the BufferedWriter or BufferedRandom over it and
 	// text the TextIOWrapper over that. Go clears a weak pointer when it
 	// queues the finalizer of the object.
@@ -91,9 +94,9 @@ type fileWriter struct {
 // fileWriters are the writers of one file.
 type fileWriters struct{ list []*fileWriter }
 
-// droppedDatabase is one of droppedState.databases, with its number in the
+// holderEntry is an object of a Python class with a finalizer, with its number in the
 // registry.
-type droppedDatabase struct {
+type holderEntry struct {
 	obj weak.Pointer[Object]
 	seq uint64
 }
@@ -103,12 +106,14 @@ type droppedDatabase struct {
 type droppedState struct {
 	// writers are the files that file objects have open for writing.
 	writers map[fileKey]*fileWriters
-	// lastHolder is the sequence number of the newest object of a Python
-	// class with a finalizer, which may hold data for a file.
+	// holders are the objects of the Python classes with a finalizer, which may hold
+	// data for a file, in the order of their numbers, and lastHolder is the number of
+	// the newest that there was. The dead ones go with those of the registry.
+	holders    []holderEntry
 	lastHolder uint64
 	// databases are the shelves and the databases of dbm.dumb, which write
 	// their changes in their finalizer.
-	databases []droppedDatabase
+	databases []holderEntry
 	// sharedFds is set when a file object was opened for writing with
 	// closefd=False: the program goes on with the descriptor.
 	sharedFds bool
@@ -236,17 +241,35 @@ func (fs *finalizerState) keepFresh() {
 	fs.kept, fs.keptMax = alive, 2*len(alive)
 }
 
-// noteHolder records that obj, just registered with the number seq, may hold
-// data for a file or for a database.
-func (d *droppedState) noteHolder(obj Value, kind finKind, seq uint64) {
+// noteHolder records that obj, just registered as e, may hold data for a file or for
+// a database.
+func (d *droppedState) noteHolder(obj Value, e *finEntry) {
 	t := obj.O.ObType
-	if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || kind != finDel && kind != finIO {
+	if t.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 || e.kind != finDel && e.kind != finIO {
 		return
 	}
-	d.lastHolder = seq
-	if isDatabase(t) {
-		d.databases = append(d.databases, droppedDatabase{weak.Make(obj.O), seq})
+	if t.TpName == "_TemporaryFileCloser" {
+		// The closer of a NamedTemporaryFile holds no data.
+		return
 	}
+	d.lastHolder = e.seq
+	d.holders = append(d.holders, holderEntry{e.wp, e.seq})
+	if isDatabase(t) {
+		d.databases = append(d.databases, holderEntry{e.wp, e.seq})
+	}
+}
+
+// nearHolders returns the number after which the 64 newest of holders begin.
+func (d *droppedState) nearHolders() uint64 {
+	if n := len(d.holders); n > 64 {
+		return d.holders[n-65].seq
+	}
+	return 0
+}
+
+// compactHolders drops the entries of the dead ones of holders.
+func (d *droppedState) compactHolders() {
+	d.holders = slices.DeleteFunc(d.holders, func(e holderEntry) bool { return e.obj.Value() == nil })
 }
 
 // isDatabase reports whether t is a class of the shelves or of the databases
@@ -715,62 +738,6 @@ func (f *fileObjects) has(o *Object) bool { return o == f[0] || o == f[1] || o =
 // heldBy reports whether o is another object that has one of them as an attribute.
 func (f *fileObjects) heldBy(o *Object) bool { return !f.has(o) && instanceHas(Value{O: o}, f) }
 
-// holderOf looks for the objects of a Python class with a finalizer that have
-// one of files as an attribute, among the limit newest objects registered with
-// the numbers after to last: a GzipFile, a ZipFile or a Wave_write writes what
-// it still holds when it is finalized. A closed one no longer refers to its
-// file. It reports whether there is one, and dropMaybe when the program may have
-// dropped one, or dropGone when a finalizer runs or waits that may be that of
-// one.
-func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int) (found bool, state dropState) {
-	fs := &ts.interp.fin
-	if fs.lastHolder <= after {
-		return false, dropNone
-	}
-	holds := files.heldBy
-	if finalizingElsewhere(ts, holds) {
-		return true, dropGone
-	}
-	end := len(fs.registry)
-	if last < fs.nextSeq {
-		end = sort.Search(end, func(i int) bool { return fs.registry[i].seq > last })
-	}
-	for i := end - 1; i >= 0 && limit > 0; i, limit = i-1, limit-1 {
-		e := &fs.registry[i]
-		if e.seq <= after {
-			break
-		}
-		if e.kind != finDel && e.kind != finIO {
-			continue
-		}
-		o := e.wp.Value()
-		if o == nil {
-			fs.unqueued = true
-			continue
-		}
-		if o.ObType.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
-			continue
-		}
-		if o.ObType.TpName == "_TemporaryFileCloser" {
-			// The closer of a NamedTemporaryFile holds no data.
-			continue
-		}
-		if holds(o) && !isFinalizedObject(Value{O: o}) {
-			// The newest may be the one that reads what an older one left.
-			found = true
-			if !framesHold(ts, o) {
-				if state = fs.maybe(e.seq); fs.enough() {
-					return true, state
-				}
-			}
-		}
-	}
-	if fs.waits(ts, holds) {
-		return true, dropGone
-	}
-	return found, state
-}
-
 const waitForGoMax = 100 * time.Millisecond
 
 // waits reports whether need accepts an object that waits for its finalizer. The
@@ -823,29 +790,119 @@ func (fs *finalizerState) finalizersWait() bool {
 	return fs.finalizerQueueLen() > 0
 }
 
-// holderMark is what a file object remembers of the searches for the dropped
-// objects that still have to write to it.
+// holderMark is what a file object remembers of the looks for the objects that may still
+// have to write to it: those of a Python class with a finalizer that have it, or one of
+// the file objects over or under it, as an attribute. A GzipFile, a ZipFile or a
+// Wave_write writes what it still holds when it is finalized. A closed one no longer
+// refers to its file.
 type holderMark struct {
-	// seq is the number up to which holderOf has found no object that refers
-	// to the file.
-	seq uint64
+	// seq is the number up to which the objects have been looked at, and owners are
+	// those that had it then, the newest first. It is not nil either when the last look
+	// has found one whose finalizer runs or waits.
+	seq    uint64
+	owners *[]holderEntry
+}
+
+// idle reports whether a look would find what the last one found: nothing.
+func (m *holderMark) idle(fs *finalizerState) bool { return m.owners == nil && fs.lastHolder <= m.seq }
+
+// scan adds the objects with the numbers after to last that have one of files to the
+// owners. They are newer than the owners that are there.
+func (m *holderMark) scan(fs *finalizerState, files *fileObjects, after, last uint64) {
+	var owners []holderEntry
+	for i := len(fs.holders) - 1; i >= 0 && fs.holders[i].seq > after; i-- {
+		e := fs.holders[i]
+		if e.seq > last {
+			i = sort.Search(i, func(i int) bool { return fs.holders[i].seq > last })
+			continue
+		}
+		if o := e.obj.Value(); o == nil {
+			fs.unqueued = true
+		} else if files.heldBy(o) {
+			owners = append(owners, e)
+		}
+	}
+	if owners == nil {
+		return
+	}
+	if m.owners != nil {
+		owners = append(owners, *m.owners...)
+	}
+	m.owners = &owners
+}
+
+// look looks for the objects that have one of files, and reports whether there is one,
+// and dropMaybe when the program may have dropped one, or dropGone when a finalizer runs
+// or waits that may be that of one.
+func (m *holderMark) look(ts *ThreadState, files fileObjects) (found bool, state dropState) {
+	fs := &ts.interp.fin
+	gone := finalizingElsewhere(ts, files.heldBy)
+	if !gone {
+		if fs.lastHolder > m.seq {
+			m.scan(fs, &files, m.seq, fs.lastHolder)
+			m.seq = fs.lastHolder
+		}
+		if m.owners != nil {
+			found, state = m.ask(ts, &files)
+			if state == dropMaybe && fs.enough() {
+				return true, state
+			}
+		}
+		if fs.unqueued {
+			fs.finalizersWait()
+		}
+		gone = fs.queuedHolders.Load() > 0 && fs.queuedNeeds(ts, files.heldBy)
+	}
+	if gone {
+		if m.owners == nil {
+			m.owners = new([]holderEntry)
+		}
+		return true, dropGone
+	}
+	return found, state
+}
+
+// ask looks at the owners, and forgets those that are dead: their finalizers wait, or
+// have run.
+func (m *holderMark) ask(ts *ThreadState, files *fileObjects) (found bool, state dropState) {
+	fs := &ts.interp.fin
+	live := (*m.owners)[:0]
+	for _, e := range *m.owners {
+		o := e.obj.Value()
+		if o == nil {
+			fs.unqueued = true
+			continue
+		}
+		held := files.heldBy(o)
+		if held && isFinalizedObject(Value{O: o}) {
+			continue
+		}
+		live = append(live, e)
+		// The newest may be the one that reads what an older one left.
+		if held && (state != dropMaybe || !fs.enough()) {
+			found = true
+			if !framesHold(ts, o) {
+				state = fs.maybe(e.seq)
+			}
+		}
+	}
+	clear((*m.owners)[len(live):])
+	if *m.owners = live; len(live) == 0 {
+		m.owners = nil
+	}
+	return found, state
 }
 
 // settle finalizes what the program dropped and that still has to write to
 // self, the file object of m.
 func (m *holderMark) settle(ts *ThreadState, self *Object) {
+	files := fileObjects{self}
 	pending := func() dropState {
-		last := ts.interp.fin.lastHolder
-		found, state := holderOf(ts, fileObjects{self}, m.seq, last, 64)
-		if !found {
-			// None of those that exist now refers to self.
-			m.seq = last
-		}
+		_, state := m.look(ts, files)
 		return state
 	}
 	settleQueue(ts)
 	if pending() != dropNone {
-		files := fileObjects{self}
 		collectDropped(ts, collectLookup, files.heldBy, pending)
 	}
 }

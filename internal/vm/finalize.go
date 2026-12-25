@@ -201,6 +201,8 @@ type finQueued struct {
 	// late is set when o closes a stream for which an object before it in the
 	// queue holds data (finalize_writers.go).
 	late bool
+	// holder is set by enqueue when o is of a Python class (queuedHolders).
+	holder bool
 	// bare is set when a cancelled Run has left out the Python code of the
 	// finalizer of o: only finalizeBare runs.
 	bare bool
@@ -245,6 +247,9 @@ type finalizerState struct {
 	// nqueued is the length of queue and batch, which a thread that takes
 	// the GIL reads.
 	nqueued atomic.Int32
+	// queuedHolders is the number of the objects of Python classes among them, to
+	// which alone a look for the owner of a file has to go.
+	queuedHolders atomic.Int32
 	// added changes when something comes to queue or batch, or becomes bare there.
 	added atomic.Uint64
 	// idleEnded says that the collector of an idle run has stopped since something
@@ -557,10 +562,9 @@ func (fs *finalizerState) register(ts *ThreadState, obj Value, kind finKind, goF
 	if n := len(fs.registry); n > 0 && fs.registry[n-1].seq > seq {
 		fs.unsorted = true
 	}
-	fs.registry = append(fs.registry, finEntry{
-		wp: weak.Make(obj.O), seq: seq, kind: kind, goFinalizer: goFinalizer,
-	})
-	fs.noteHolder(obj, kind, fs.nextSeq)
+	e := finEntry{wp: weak.Make(obj.O), seq: seq, kind: kind, goFinalizer: goFinalizer}
+	fs.registry = append(fs.registry, e)
+	fs.noteHolder(obj, &e)
 	if goFinalizer {
 		setGoFinalizer(ts, obj, seq)
 	}
@@ -681,6 +685,7 @@ func (fs *finalizerState) compactRegistry() {
 		}
 	}
 	fs.unqueued = fs.unqueued || len(live) != len(fs.registry)
+	fs.compactHolders()
 	clear(fs.registry[len(live):])
 	fs.registry = live
 	fs.registryPass.done(len(live))
@@ -745,6 +750,10 @@ func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 	first := len(fs.queue) == 0
 	idle := first || fs.idleEnded
 	fs.idleEnded = false
+	if q.o != nil && q.o.ObType.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+		q.holder = true
+		fs.queuedHolders.Add(1)
+	}
 	fs.queue = append(fs.queue, q)
 	fs.nqueued.Add(1)
 	fs.added.Add(1)
@@ -1084,6 +1093,9 @@ func (fs *finalizerState) take(i int) finQueued {
 	fs.batch[i] = finQueued{}
 	fs.holes++
 	fs.nqueued.Add(-1)
+	if q.holder {
+		fs.queuedHolders.Add(-1)
+	}
 	fs.trimBatch()
 	return q
 }
@@ -1145,6 +1157,15 @@ func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 			}
 			fs.queue = slices.DeleteFunc(fs.queue, func(q finQueued) bool { return q.empty() })
 			fs.nqueued.Add(int32(len(fs.queue) - n))
+			holders := 0
+			for _, list := range [][]finQueued{fs.batch, fs.queue} {
+				for i := range list {
+					if list[i].holder {
+						holders++
+					}
+				}
+			}
+			fs.queuedHolders.Store(int32(holders))
 			fs.added.Add(1) // for runQueueNative: what is bare is native
 		})
 	}
