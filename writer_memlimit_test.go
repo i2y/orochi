@@ -76,6 +76,8 @@ var writerPrograms = []struct{ name, setup, src string }{
 	{"json of strs", "import json; a = ['x' * 90] * 10**6", "json.dumps(a)"},
 	{"json of a str with escapes", "import json; a = '\\n' * (50 << 20)", "json.dumps(a)"},
 	{"str of json with escapes", "import json; a = '\"' + 'xxxxxxxx\\\\n' * (10 << 20) + '\"'", "json.loads(a)"},
+	{"objects of json", "import json; a = '[' + ('[' + '{\"a\": 1},' * 1000 + '0],') * 2000 + '0]'", "json.loads(a)"},
+	{"arrays of json", "import json; a = '[' + ('[' + '[1],' * 1000 + '0],') * 4000 + '0]'", "json.loads(a)"},
 	{"long number of json", "import json; a = '[\"\\u3042\", 1.' + '1' * (50 << 20) + ']'", "json.loads(a)"},
 	{"row of csv", "import csv; a = ['x' * 90] * 10**6; w = csv.writer(type('W', (), {'write': lambda self, s: None})())", "w.writerow(a)"},
 	{"field of csv", "import csv; csv.field_size_limit(1 << 40); a = ['x' * (50 << 20)]", "list(csv.reader(a))"},

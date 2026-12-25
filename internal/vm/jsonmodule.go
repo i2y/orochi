@@ -64,7 +64,10 @@
 //     (callTupleDict).
 package vm
 
-import "unsafe"
+import (
+	"sync"
+	"unsafe"
+)
 
 /* JSON accelerator C extensor: _json module.
  *
@@ -717,8 +720,25 @@ func scanstring_unicode(ts *ThreadState, pystr Value, end int, strict int, next_
 	var next int /* = begin */
 	var buf string
 	var kind int
+	var writer *PyUnicodeWriter
 
-	writer := PyUnicodeWriter_Create(ts, 0)
+	// orochi: a string of one-byte characters without an escape is cut out of
+	// pystr before there is a writer, which would be an allocation for each.
+	if doc := asStr(pystr); doc.kind == PyUnicode_1BYTE_KIND && uint(end) <= uint(PyUnicode_GET_LENGTH(doc)) {
+		if stop, d, ctrl := scanstring_chunk(PyUnicode_1BYTE_DATA(doc), end, strict); d == '"' && !ctrl {
+			*next_end_ptr = stop + 1
+			if stop-end <= strInlineMost {
+				return newStrPiece(doc.data[end:stop], doc.ascii).value()
+			}
+			ret := PyUnicode_Substring(doc, end, stop)
+			if ret == nil {
+				goto bail
+			}
+			return ret.value()
+		}
+	}
+
+	writer = PyUnicodeWriter_Create(ts, 0)
 	if writer == nil {
 		goto bail
 	}
@@ -758,11 +778,6 @@ func scanstring_unicode(ts *ThreadState, pystr Value, end int, strict int, next_
 		if c == '"' {
 			// Fast path for simple case.
 			if _PyUnicodeWriter_IsEmpty(writer) {
-				if kind == PyUnicode_1BYTE_KIND && next-end <= strInlineMost {
-					// orochi: a copy at once, most strings are short.
-					*next_end_ptr = next + 1
-					return newStrPiece(buf[end:next], asStr(pystr).ascii).value()
-				}
 				ret := PyUnicode_Substring(asStr(pystr), end, next)
 				if ret == nil {
 					goto bail
@@ -1018,10 +1033,36 @@ func py_encode_basestring_impl(ts *ThreadState, module, pystr Value) Value {
 // jsonKeyMemo holds the keys of the objects that one call of a scanner has
 // read, so that equal keys are one str. orochi: C's memo is a dict. Here the
 // first keys are in an array, and the dict is made for the ones after them.
+//
+// The objects of a document often have the same keys in the same order. seen
+// has the keys in the order in which they first came, at is the place after the
+// one that came last, and start the place of the first key of the object that
+// ended last: a key that is the next one again is found by comparing its
+// characters, without its hash.
+//
+// pairs has the keys and values of the objects that are not complete, the
+// innermost last (jsonStorePairs).
 type jsonKeyMemo struct {
-	keys [8]*StrObject
-	n    int
-	dict Value
+	keys  [8]*StrObject
+	n     int
+	dict  Value
+	seen  []*StrObject
+	at    int
+	start int
+	pairs []Value
+}
+
+// jsonSeenMost is the most keys that seen has.
+const jsonSeenMost = 1 << 10
+
+// follows reports whether the key at end in the ASCII document doc is seen[i].
+// No key of seen has a character that ends a string or that is an error in one.
+func (m *jsonKeyMemo) follows(doc string, end, i int) bool {
+	if uint(i) >= uint(len(m.seen)) {
+		return false
+	}
+	k := m.seen[i].data
+	return len(k) < len(doc)-end && doc[end+len(k)] == '"' && doc[end:end+len(k)] == k
 }
 
 // scanKey is scanstring_unicode for a key. A key without an escape in an ASCII
@@ -1032,6 +1073,14 @@ func (m *jsonKeyMemo) scanKey(ts *ThreadState, pystr Value, end int, strict int,
 	var hash Py_hash_t
 	plain := false
 	if doc := asStr(pystr); PyUnicode_IS_ASCII(doc) {
+		for _, i := range [...]int{m.at, m.start, m.at + 1} {
+			if m.follows(doc.data, end, i) {
+				k := m.seen[i]
+				m.at = i + 1
+				*next_end_ptr = end + len(k.data) + 1
+				return k.value()
+			}
+		}
 		next, d, ctrl := scanstring_chunk(PyUnicode_1BYTE_DATA(doc), end, strict)
 		if d == '"' && !ctrl {
 			plain = true
@@ -1064,6 +1113,9 @@ func (m *jsonKeyMemo) scanKey(ts *ThreadState, pystr Value, end int, strict int,
 		unicodeHash(key)
 		m.keys[m.n] = key
 		m.n++
+		if plain {
+			m.saw(key)
+		}
 		return key.value()
 	}
 	if m.dict.IsNULL() {
@@ -1073,7 +1125,36 @@ func (m *jsonKeyMemo) scanKey(ts *ThreadState, pystr Value, end int, strict int,
 	if PyDict_SetDefaultRef(ts, m.dict, key.value(), key.value(), &memokey) < 0 {
 		return NULL
 	}
+	if plain && memokey.O == key.value().O {
+		m.saw(key)
+	}
 	return memokey
+}
+
+// saw adds key, which came for the first time, to seen.
+func (m *jsonKeyMemo) saw(key *StrObject) {
+	if len(m.seen) < jsonSeenMost {
+		m.seen = append(m.seen, key)
+		m.at = len(m.seen)
+	}
+}
+
+// jsonStorePairs puts the pairs of memo from base on, those of the innermost
+// object, into its dict rval, and takes them off. orochi: C sets each pair when it
+// is read, and the table of the dict grows several times. No code of the program
+// sees the dict before it is complete.
+func jsonStorePairs(ts *ThreadState, memo *jsonKeyMemo, base int, rval Value) int {
+	pairs := memo.pairs[base:]
+	if !dictFillFromStrs(asDict(rval), pairs) {
+		for i := 0; i < len(pairs); i += 2 {
+			if PyDict_SetItem(ts, rval, pairs[i], pairs[i+1]) < 0 {
+				return -1
+			}
+		}
+	}
+	clear(pairs)
+	memo.pairs = memo.pairs[:base]
+	return 0
 }
 
 // _parse_object_unicode returns the JSON object of pystr whose opening
@@ -1095,6 +1176,8 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 	has_pairs_hook := !Is(s.object_pairs_hook, Py_None)
 	var next_idx int
 	var comma_idx int
+	base := len(memo.pairs)
+	first := 0
 
 	str = asStr(pystr).data // PyUnicode_DATA(pystr)
 	kind = PyUnicode_KIND(asStr(pystr))
@@ -1125,6 +1208,9 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 			key = memo.scanKey(ts, pystr, idx+1, int(s.strict), &next_idx)
 			if key.IsNULL() {
 				goto bail
+			}
+			if first == 0 {
+				first = memo.at
 			}
 			idx = next_idx
 
@@ -1158,7 +1244,8 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 					goto bail
 				}
 			} else {
-				if PyDict_SetItem(ts, rval, key, val) < 0 {
+				memo.pairs = append(memo.pairs, key, val)
+				if len(memo.pairs)-base >= 2*dictFillMost && jsonStorePairs(ts, memo, base, rval) < 0 {
 					goto bail
 				}
 				key = NULL // Py_CLEAR(key)
@@ -1195,6 +1282,12 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 	}
 
 	*next_idx_ptr = idx + 1
+	if first != 0 {
+		memo.start = first - 1
+	}
+	if len(memo.pairs) > base && jsonStorePairs(ts, memo, base, rval) < 0 {
+		goto bail
+	}
 
 	if has_pairs_hook {
 		val = PyObject_CallOneArg(ts, s.object_pairs_hook, rval)
@@ -1539,7 +1632,7 @@ func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, p
 		return scanstring_unicode(ts, pystr, idx+1, int(s.strict), next_idx_ptr)
 	case '{':
 		/* object */
-		if _Py_EnterRecursiveCall(ts, " while decoding a JSON object "+
+		if _Py_EnterRecursiveVisit(ts, " while decoding a JSON object "+
 			"from a unicode string") != 0 {
 			return NULL
 		}
@@ -1548,7 +1641,7 @@ func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, p
 		return res
 	case '[':
 		/* array */
-		if _Py_EnterRecursiveCall(ts, " while decoding a JSON array "+
+		if _Py_EnterRecursiveVisit(ts, " while decoding a JSON array "+
 			"from a unicode string") != 0 {
 			return NULL
 		}
@@ -1624,9 +1717,17 @@ func scanner_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 	return scanner_call_impl(ts, PyScannerObject_CAST(self), pystr, idx)
 }
 
+// jsonRoom is the memory of seen and pairs of a jsonKeyMemo, which the next
+// document uses again. It holds no object in between.
+type jsonRoom struct {
+	seen  []*StrObject
+	pairs []Value
+}
+
+var jsonRooms sync.Pool
+
 // scanner_call_impl is scanner_call after its arguments are parsed.
 func scanner_call_impl(ts *ThreadState, self *PyScannerObject, pystr Value, idx int) Value {
-	var memo jsonKeyMemo
 	next_idx := -1
 
 	if !PyUnicode_Check(pystr) {
@@ -1636,7 +1737,18 @@ func scanner_call_impl(ts *ThreadState, self *PyScannerObject, pystr Value, idx 
 		return NULL
 	}
 
+	room, _ := jsonRooms.Get().(*jsonRoom)
+	if room == nil {
+		room = &jsonRoom{make([]*StrObject, 0, 32), make([]Value, 0, 128)}
+	}
+	memo := jsonKeyMemo{seen: room.seen, pairs: room.pairs}
 	rval := scan_once_unicode(ts, self, &memo, pystr, idx, &next_idx)
+	if cap(memo.pairs) <= jsonSeenMost {
+		clear(memo.seen)
+		clear(memo.pairs) // what an error left; jsonStorePairs clears the rest
+		room.seen, room.pairs = memo.seen[:0], memo.pairs[:0]
+		jsonRooms.Put(room)
+	}
 	if rval.IsNULL() {
 		return NULL
 	}

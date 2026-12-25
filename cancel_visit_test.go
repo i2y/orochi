@@ -3,6 +3,7 @@ package orochi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -312,5 +313,35 @@ func TestMemoryLimitOfVisits(t *testing.T) {
 				t.Errorf("Exec returned %.300v, want a MemoryError", err)
 			}
 		})
+	}
+}
+
+// TestCancelJSON checks that the end of the context stops json.loads within a long
+// document: the hook sees the object at its end only when all of it is read. The
+// document gets longer until the context ends while it is read.
+func TestCancelJSON(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, it)
+	run := func(src string) {
+		if err := it.Exec(context.Background(), src); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, item := range []string{"[],", "{},"} {
+		for n := 1 << 18; ; n *= 2 {
+			run(fmt.Sprintf("import json\nread = []\nd = json.JSONDecoder(object_pairs_hook=read.append)\na = '[' + '%s' * %d + '{\"end\": 1}]'", item, n))
+			err, _ := runFor(it, "d.decode(a)", 5*time.Millisecond)
+			run("ended = bool(read) and read[-1] == [('end', 1)]\nread.clear()\nassert json.loads('[{\"a\": [1]}]') == [{'a': [1]}]")
+			if it.Exec(context.Background(), "assert not ended") == nil {
+				if !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("%s: the program ended with %v", item, err)
+				}
+				break
+			}
+			if n >= 1<<22 {
+				t.Errorf("%s: the document was read to its end after the context had ended", item)
+				break
+			}
+		}
 	}
 }
