@@ -4,8 +4,8 @@
 // one left (GOGC). That room for garbage is most of the memory of a small program,
 // and each collection costs time: while Go marks, a store of a pointer goes
 // through the write barrier, and the evaluation loop, which stores a pointer with
-// each result, makes about a twentieth of its progress. So a collection takes about
-// as long from the program as the marking lasts, in proportion to the live heap.
+// each result, is much slower. So a collection takes from the program half of the
+// time that the marking lasts or more, and that grows with the live heap.
 // With a room of H bytes, a live heap of L and G bytes allocated per second, that is
 // the share
 //

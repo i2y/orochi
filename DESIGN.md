@@ -896,13 +896,24 @@ This section follows Ekuma's approach where Go and Python allow it.
   (`BufferError` in CPython).
 - The pace of the collector (`internal/vm/gcpace.go`): the `orochi` command and compiled programs
   set Go's percentage (`GOGC`) after each collection anew, unless the environment sets `GOGC`. A
-  collection takes from the computing thread about as long as Go marks, 0.1 ms for each MB of live
-  heap with eight processors or more (measured on an M-series Mac with 14), because the evaluation
-  loop makes a twentieth of its progress while each store of a pointer goes through the write
-  barrier. So the room for garbage grows with the square root of the bytes that the program
+  collection takes time from the computing thread although Go marks on other threads, because each
+  store of a pointer goes through the write barrier while Go marks, and the evaluation loop stores
+  one with each result. On an M-series Mac with 14 processors this is about 0.1 ms for each MB of
+  live heap, as a mean over 16 benchmark programs, and less for simple work: 0.5 ms at 10 MB and
+  1 ms at 50 MB for calls and arithmetic, half of the time that Go marks.
+  So the room for garbage grows with the square root of the bytes that the program
   allocates per second, with the power 3/4 of the live heap, and when there are few processors. It is
   half of the live heap at least and five times at most, and the first collection comes at 20 MB,
-  so that a short program has none. One constant, `gcPercentUsual`, trades memory for time.
+  so that a short program has none. One constant, `gcPercentUsual`, trades memory for time. It is
+  200. Measured over 20 programs of pyperformance on the same Mac, against a fixed percentage of
+  500 (geometric means; the slowest program is sympy each time):
+
+  | `gcPercentUsual` | time | peak memory | slowest program |
+  |---|---|---|---|
+  | 250 | 1.005 | 0.77 | 1.04 |
+  | 200 | 1.013 | 0.68 | 1.05 |
+  | 150 | 1.024 | 0.58 | 1.06 |
+
   `orochi.serve` has a fixed percentage of 200: how fast a server allocates depends on its clients.
   Embedders keep their own setting. The large arrays of
   the compressors, which hold no pointers and cost the collector nothing to mark, do not count:
