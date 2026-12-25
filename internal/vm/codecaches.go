@@ -219,7 +219,9 @@ func dropYoungCaches(interp *Interpreter) {
 // interpreter that waits for work: most of them never run again. It does not
 // count as a drop, so they keep their caches as early as others do. It also
 // drops what the registers of the finished frames refer to, such as the code of
-// modules, the memory in which the start has sorted lists, 9 KB.
+// modules, the memory in which the start has sorted lists, 9 KB, and gives the
+// chunks of the frames back, 41 KB: an embedding program runs its code on other
+// thread states, and ts gets new ones when it needs them.
 func PyInterpreterState_DropStartCaches(ts *ThreadState) {
 	interp := ts.interp
 	started := interp.youngCaches
@@ -235,4 +237,8 @@ func PyInterpreterState_DropStartCaches(ts *ThreadState) {
 	}
 	ts.sortState = nil
 	python_sweep_thread_frames(ts)
+	if threadChunks.recycle(ts) {
+		ts.datastack, ts.spareChunk = nil, nil
+		ts.frameChunks, ts.framestack = nil, nil
+	}
 }

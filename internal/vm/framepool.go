@@ -62,16 +62,17 @@ func (p *chunkPools) frameChunk(previous *frameChunk) *frameChunk {
 // into the chunks; recycle clears what they hold, so that a pooled chunk
 // keeps nothing of ts alive. The chunks of a thread state that ends with
 // frames on it (a Go panic through them) are left to Go's collector:
-// frame objects may still point at those frames.
-func (p *chunkPools) recycle(ts *ThreadState) {
+// frame objects may still point at those frames. recycle reports whether it
+// took the chunks, which ts then has to let go.
+func (p *chunkPools) recycle(ts *ThreadState) bool {
 	if ts.currentFrame != nil {
-		return
+		return false
 	}
 	if d := ts.datastack; d != nil && (d.previous != nil || d.top != 0) {
-		return
+		return false
 	}
 	if f := ts.framestack; f != nil && (f.previous != nil || f.top != 0) {
-		return
+		return false
 	}
 	for _, chunk := range [...]*datastackChunk{ts.datastack, ts.spareChunk} {
 		if chunk == nil {
@@ -97,4 +98,5 @@ func (p *chunkPools) recycle(ts *ThreadState) {
 		p.frames.Put(chunk)
 		chunk = next
 	}
+	return true
 }

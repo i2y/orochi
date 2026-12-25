@@ -92,7 +92,7 @@ assert next(it) == 7 and list(it) == []
 
 // TestStartCachesDropped: the functions that the start ran have no caches
 // afterwards, and are not nearer to keeping them, and the thread has no memory
-// of its sorts.
+// of its sorts and no chunks of frames.
 func TestStartCachesDropped(t *testing.T) {
 	g := newGILTest(t)
 	started := append([]*PyCodeObject(nil), g.ts.interp.youngCaches...)
@@ -109,6 +109,9 @@ func TestStartCachesDropped(t *testing.T) {
 	PyInterpreterState_DropStartCaches(g.ts)
 	if g.ts.sortState != nil {
 		t.Error("the memory of the start's sorts is left")
+	}
+	if g.ts.datastack != nil || g.ts.spareChunk != nil || g.ts.framestack != nil || g.ts.frameChunks != nil {
+		t.Error("the thread has kept chunks of frames")
 	}
 	for i, co := range started {
 		if co.coInline != nil {
@@ -316,4 +319,42 @@ for make, x in (B, 2 + 20), (A, 2), (B, 2 + 20):
     exec(code, ns)
     assert ns["total"] == 4 * x + 6 + 11, (make, ns["total"])
 `)
+}
+
+// TestStartChunksKept: a thread that runs a frame keeps its chunks when the
+// caches are dropped, and its frames go on with their values.
+func TestStartChunksKept(t *testing.T) {
+	g := newGILTest(t)
+	kept := false
+	drop := PyCFunction_NewEx(&PyMethodDef{MlName: "drop", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
+		PyInterpreterState_DropStartCaches(ts)
+		kept = ts.datastack != nil && ts.framestack != nil
+		return Py_None
+	})}, NULL, NULL)
+	if PyDict_SetItemString(g.ts, g.globals, "drop", drop) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	if err := g.run(g.ts, `
+def f(n, *rest):
+    values = [n] * 3
+    if n == 0:
+        drop()
+    else:
+        assert f(n - 1, *range(n)) == n - 1
+    assert values == [n] * 3 and rest == tuple(range(len(rest)))
+    return n
+assert f(100) == 100
+def g():
+    x = 1
+    drop()
+    yield x
+    drop()
+    yield x + 1
+assert list(g()) == [1, 2]
+`); err != "" {
+		t.Fatal(err)
+	}
+	if !kept {
+		t.Error("the chunks of a running thread are gone")
+	}
 }
