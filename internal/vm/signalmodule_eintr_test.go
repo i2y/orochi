@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -251,6 +252,163 @@ with asyncio.Runner() as runner:
     runner.get_loop()
     raising('asyncio', runner.run, idle())
 `)
+}
+
+// signalCallPrelude has a thread that sends a signal when the main thread is in a
+// certain call. No program can see when a thread waits in the kernel, and a signal
+// that comes just before the system call does not interrupt it. So send sends its
+// signal again until the call is over, and a handler made by within does nothing when
+// it runs outside of the call: it does not matter then when a signal comes.
+const signalCallPrelude = `
+main = _thread.get_ident()
+class call:
+    # The call of the main thread that the others wait for: the frame that
+    # makes it and its line there.
+    number, frame, line = 0, None, None
+def begin():
+    # The next line of the caller, the main thread, is the call.
+    frame = sys._getframe(1)
+    call.number, call.frame, call.line = call.number + 1, frame, frame.f_lineno + 1
+def inside(frame, last):
+    # Whether the main thread, which is in frame, waits in the call. last is
+    # a list that the caller keeps for the next look.
+    if call.frame is None or call.frame.f_lineno != call.line:
+        return False
+    if frame is call.frame:
+        return True
+    before = last[:]
+    last[:] = frame, frame.f_lasti
+    return before == last
+def when_inside(f, *args):
+    # Calls f(*args) in a thread once the main thread is in the next call.
+    number = call.number + 1
+    def run():
+        last = []
+        while not (call.number == number and inside(sys._current_frames()[main], last)):
+            time.sleep(0.001)
+        f(*args)
+    _thread.start_new_thread(run, ())
+def send(f, *args):
+    # Calls f(*args) in a thread once the main thread is in the next call,
+    # and again until that call is over.
+    def run():
+        number = call.number
+        while call.number == number and call.frame.f_lineno == call.line:
+            f(*args)
+            time.sleep(0.01)
+    when_inside(run)
+def within(f):
+    # A handler that calls f when it runs in the call.
+    last = []
+    return lambda signum, frame: inside(frame, last) and f(signum, frame)
+`
+
+// TestSignalWithoutInterruptFd: a signal interrupts the waits of a run that has no
+// interrupt fd which they can watch: the program had so many descriptors at the
+// first wait that select cannot watch the number, or it has all that there are.
+func TestSignalWithoutInterruptFd(t *testing.T) {
+	signalChildCheck()
+	const prologue = signalCallPrelude + `
+import resource, select
+hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+null = posix.open('/dev/null', posix.O_RDONLY)
+r, w = posix.pipe()
+p = select.poll()
+p.register(r, select.POLLIN)
+def raising(n, frame):
+    raise KeyError(n)
+signal.signal(signal.SIGUSR1, within(raising))
+def interrupt():
+    send(posix.kill, posix.getpid(), signal.SIGUSR1)
+def waits():
+    for args in ([r], [], []), ([r], [], [], 1000):
+        interrupt()
+        try:
+            begin()
+            select.select(*args)
+        except KeyError as e:
+            print('select', args[3:], e)
+    for args in (), (1000000,):
+        interrupt()
+        try:
+            begin()
+            p.poll(*args)
+        except KeyError as e:
+            print('poll', args, e)
+    interrupt()
+    try:
+        begin()
+        posix.read(r, 1)
+    except KeyError as e:
+        print('read', e)
+    ready = lambda *args: [len(fds) for fds in select.select(*args)]
+    print(ready([r], [w], [r], 0.01), ready([r], [], [], 0.01), p.poll(10))
+    posix.write(w, b'x')
+    print(ready([r], [], []), len(p.poll()), posix.read(r, 1))
+`
+	for _, src := range []string{`
+resource.setrlimit(resource.RLIMIT_NOFILE, (1200, hard))
+many = [posix.dup(null) for i in range(1100)]
+p.poll(1)
+for fd in many:
+    posix.close(fd)
+waits()
+`, `
+resource.setrlimit(resource.RLIMIT_NOFILE, (64, hard))
+many = []
+while True:
+    try:
+        many.append(posix.dup(null))
+    except OSError:
+        break
+waits()
+`} {
+		checkSignalProgram(t, "program", prologue+src)
+	}
+}
+
+// TestCancelWithoutInterruptFd: the same for the end of the context of a Run.
+func TestCancelWithoutInterruptFd(t *testing.T) {
+	ts, cancel := newCancelTest(t)
+	var p [2]int
+	if err := unix.Pipe(p[:]); err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(p[0])
+	defer unix.Close(p[1])
+	e := eintr_start(ts)
+	fds := []unix.PollFd{{Fd: int32(p[0]), Events: unix.POLLIN}}
+	wait := func(timeout PyTime_t) (n int) {
+		t.Helper()
+		returns(t, func() {
+			n = e.wait_without_fd(ts, timeout, func(left PyTime_t) int { return poll(ts, fds, wait_milliseconds(left)) })
+		})
+		return n
+	}
+	if n := wait(1000000); n != 0 {
+		t.Errorf("a wait whose time is up returns %d", n)
+	}
+	hub, _ := e.pipe()
+	go func() {
+		for waits := false; !waits; time.Sleep(20 * time.Microsecond) {
+			hub.mu.Lock()
+			waits = hub.call.active
+			hub.mu.Unlock()
+		}
+		cancel()
+	}()
+	if n := wait(-1); n != -1 || ts.errno != EINTR {
+		t.Errorf("a wait that the end of the context interrupts returns %d, errno %d", n, ts.errno)
+	}
+	if n := wait(-1); n != -1 || ts.errno != EINTR {
+		t.Errorf("a wait after it returns %d, errno %d", n, ts.errno)
+	}
+	if _, err := unix.Write(p[1], []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if n := wait(-1); n != 1 {
+		t.Errorf("a wait for a descriptor that is ready returns %d after it, errno %d", n, ts.errno)
+	}
 }
 
 // TestSignalInterruptFdClosed checks the interrupt fd of the run

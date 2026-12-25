@@ -37,6 +37,10 @@ const (
 	cancelMaxGivenUpAll = 4096
 )
 
+// cancelGivenUpPause is how often a call that waits for the end of one of them
+// looks for it.
+const cancelGivenUpPause = 20 * time.Millisecond
+
 // cancelGivenUpAll is the number of the calls under way in the process that
 // the cancellation of a Run gave up.
 var cancelGivenUpAll atomic.Int32
@@ -75,7 +79,7 @@ func cancel_call[T any](ts *ThreadState, e eintr, call func() T) (r T, end int) 
 		}
 		select {
 		case <-event:
-		case <-time.After(cancelPollInterval * time.Millisecond):
+		case <-time.After(cancelGivenUpPause):
 		}
 	}
 	const (
