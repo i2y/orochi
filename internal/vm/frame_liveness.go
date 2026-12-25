@@ -365,7 +365,7 @@ func everyRegisterLive(code *PyCodeObject) [][]uint64 {
 // and python_clear_dead_frame_registers read it, so it must not be recomputed on
 // every conflict (its cost would grow with the code object), and the scan
 // of one thread can race another thread's first use of the same code
-// object, so sync.Once publishes it.
+// object, so retryOnce publishes it.
 func (code *PyCodeObject) liveInRegisters() [][]uint64 {
 	return code.liveness().regs
 }

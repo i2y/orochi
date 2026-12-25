@@ -109,7 +109,7 @@ var staticLDesc = staticTreeDesc{nil, extraLbits[:], literals + 1, lCodes, maxBi
 var staticDDesc = staticTreeDesc{nil, extraDbits[:], 0, dCodes, maxBits}
 var staticBlDesc = staticTreeDesc{nil, extraBlbits[:], 0, blCodes, maxBlBits}
 
-var staticTreesOnce sync.Once
+var makeStaticTrees = sync.OnceFunc(trStaticInit)
 
 /* Output a short LSB first on the stream.
  * IN assertion: there is enough room in pendingBuf.
@@ -317,7 +317,7 @@ func initBlock(s *deflateState) {
 
 /* Initialize the tree data structures for a new zlib stream. */
 func trInit(s *deflateState) {
-	staticTreesOnce.Do(trStaticInit)
+	makeStaticTrees()
 
 	s.lDesc.dynTree = s.dynLtree[:]
 	s.lDesc.statDesc = &staticLDesc

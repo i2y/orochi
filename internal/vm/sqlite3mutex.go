@@ -496,6 +496,8 @@ func sqliteMutexNotheld(tls *libc.TLS, mp uintptr) int32 {
 
 func sqliteConfigureMutex(tls *libc.TLS) error {
 	sqliteConfigureMutexOnce.Do(func() {
+		// Until it is done, for a panic: SQLite must not run with other mutexes.
+		sqliteConfigureMutexErr = fmt.Errorf("sqlite mutex configuration failed")
 		varArgs := libc.Xmalloc(tls, types.Size_t(unsafe.Sizeof(uintptr(0))))
 		if varArgs == 0 {
 			sqliteConfigureMutexErr = fmt.Errorf("cannot allocate sqlite mutex configuration")
@@ -507,7 +509,9 @@ func sqliteConfigureMutex(tls *libc.TLS) error {
 		if rc != sqlite3.SQLITE_OK {
 			msg := sqliteGoString(sqlite3.Xsqlite3_errstr(tls, rc))
 			sqliteConfigureMutexErr = fmt.Errorf("sqlite mutex configuration failed: %s", msg)
+			return
 		}
+		sqliteConfigureMutexErr = nil
 	})
 	return sqliteConfigureMutexErr
 }

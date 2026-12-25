@@ -784,7 +784,7 @@ func sslContextSetECDHCurve(ts *ThreadState, self, nameV Value) Value {
 }
 
 var (
-	sslSNToNIDOnce sync.Once
+	sslSNToNIDOnce retryOnce
 	sslSNToNID     map[string]int
 )
 

@@ -313,12 +313,13 @@ func fntConvolute(wk *Work, u, v []uint64, n int, modnum int) []uint64 {
 
 // crt constants (crt.c): inverses in Montgomery form of the respective moduli.
 var crtConst struct {
-	once         sync.Once
 	invP1ModP2   uint64 // P1**-1 mod P2, Montgomery form mod P2
 	p1ModP3      uint64 // P1 mod P3, Montgomery form mod P3
 	invP1P2ModP3 uint64 // (P1*P2)**-1 mod P3, Montgomery form mod P3
 	p12lo, p12hi uint64 // P1*P2 as two words
 }
+
+var makeCrt = sync.OnceFunc(initCrt)
 
 func initCrt() {
 	m2, m3 := fntMont[1], fntMont[2]
@@ -339,7 +340,7 @@ func mulWordsFNT(wk *Work, u, v []uint64) []uint64 {
 	for n < rsize-1 {
 		n <<= 1
 	}
-	crtConst.once.Do(initCrt)
+	makeCrt()
 	r1 := fntConvolute(wk, u, v, n, 0)
 	r2 := fntConvolute(wk, u, v, n, 1)
 	r3 := fntConvolute(wk, u, v, n, 2)

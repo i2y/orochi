@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"unsafe"
 	"weak"
@@ -141,7 +140,7 @@ func slotIs[F any](slot *F, f F) bool { return *(*unsafe.Pointer)(unsafe.Pointer
 // subclasses of each are kept per interpreter).
 var (
 	staticTypes     []*TypeObject
-	staticTypesOnce sync.Once
+	staticTypesOnce failOnce
 	// staticInterned holds the strings interned while the static types
 	// were readied, which every interpreter shares.
 	staticInterned map[string]*StrObject

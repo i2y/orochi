@@ -9,7 +9,7 @@ package bzip2
 import "sync"
 
 var crc32Slicing [8][256]uint32
-var crc32SlicingOnce sync.Once
+var makeCRC32Slicing = sync.OnceFunc(initCRC32Slicing)
 
 func initCRC32Slicing() {
 	for x := 0; x < 256; x++ {
@@ -26,7 +26,7 @@ func initCRC32Slicing() {
 // crc32Fast is exactly the iterated bzUpdateCRC of the bytes of b onto
 // crc, evaluated eight bytes at a time.
 func crc32Fast(crc uint32, b []byte) uint32 {
-	crc32SlicingOnce.Do(initCRC32Slicing)
+	makeCRC32Slicing()
 	t := &crc32Slicing
 	for len(b) >= 8 {
 		crc = t[7][(crc>>24)^uint32(b[0])] ^

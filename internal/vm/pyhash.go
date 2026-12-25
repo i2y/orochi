@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"math"
 	"math/bits"
-	"sync"
 	"unsafe"
 )
 
@@ -32,7 +31,7 @@ type hashSecret struct {
 // hashSecretOnce guards the setting of _Py_HashSecret (CPython's
 // _Py_HashSecret_Initialized; orochi: runs in several goroutines may start at
 // the same time).
-var hashSecretOnce sync.Once
+var hashSecretOnce retryOnce
 
 // _Py_HashRandomization_Init sets the hash secret as config says, unless an
 // earlier run of the process has set it. orochi: rand.Read does not fail.

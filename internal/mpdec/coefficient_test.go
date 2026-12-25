@@ -356,7 +356,7 @@ func randWords(r *rand.Rand, n int, mode int) []uint64 {
 }
 
 func TestFntConstants(t *testing.T) {
-	crtConst.once.Do(initCrt)
+	makeCrt()
 	// The transform kernels have the exact order n.
 	for modnum := 0; modnum < 3; modnum++ {
 		mo := fntMont[modnum]

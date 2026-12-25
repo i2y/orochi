@@ -1688,7 +1688,11 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   goes on, as the host may wait for it. One of orochi's is kept as the fault of the run, whose
   threads then end as after a memory fault, and `Run` returns it as an `InternalError`. So a function
   that holds a lock of the process, or changes something that all interpreters share, releases
-  it in a deferred call and leaves it whole, or calls nothing that can panic. The `orochi` command
+  it in a deferred call and leaves it whole, or calls nothing that can panic (`with_lock`). That
+  holds for a lock of one run too when a finalizer of Go's or the hub of the signals takes it, as
+  there is one goroutine for the finalizers of the process. A value that is made once for the
+  process is made anew after a panic (`retryOnce`), or no interpreter starts any more with what is
+  half made (`failOnce`, for the static types); `sync.Once` alone would go on with it. The `orochi` command
   is the whole process and ends with Go's report.
 - A thread that ends with the interpreter while it is in a call of a socket or a file leaves
   that open, as the call still uses the descriptor. The last such thread closes them

@@ -15,7 +15,6 @@ package vm
 import (
 	"math"
 	"slices"
-	"sync"
 	"sync/atomic"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -194,7 +193,7 @@ type PyCodeObject struct {
 
 // codeLiveIn is the liveness of a code object, computed once under once.
 type codeLiveIn struct {
-	once  sync.Once
+	once  retryOnce
 	regs  [][]uint64
 	stale []int32 // the output of each instruction (bytecode.LiveInOrWrittenRegisters)
 }

@@ -28,7 +28,6 @@ import (
 	"fmt"
 	"math"
 	"strings"
-	"sync"
 	"unicode/utf8"
 )
 
@@ -1407,7 +1406,7 @@ type _PyArg_Parser struct {
 	keywords []string
 	fname    string
 
-	once    sync.Once
+	once    retryOnce
 	pos     int          // number of positional-only arguments
 	kwtuple *TupleObject // tuple of keyword parameter names
 }

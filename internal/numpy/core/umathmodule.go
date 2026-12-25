@@ -195,6 +195,7 @@ func _multiarray_umath_exec_umath(ts *vm.ThreadState, m vm.Value) int {
 		return -1
 	}
 	castsOnce.Do(func() {
+		castsErr = -1 // until it returns, for a panic
 		castsErr = PyArray_InitializeNumericCasts(ts)
 	})
 	if castsErr < 0 {

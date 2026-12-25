@@ -207,12 +207,14 @@ func confineResume() (*confineStage, error) {
 			return
 		}
 		os.Unsetenv(confineStageVar)
+		// Until it is read, for a panic: this is no first stage.
+		confineResumeErr = errors.New("the second stage of the confinement is not read")
 		st, err := readConfineStage(v)
 		if err != nil {
 			confineResumeErr = fmt.Errorf("the second stage of the confinement: %w", err)
 			return
 		}
-		confineResumed = st
+		confineResumed, confineResumeErr = st, nil
 	})
 	return confineResumed, confineResumeErr
 }
