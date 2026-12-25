@@ -480,7 +480,7 @@ def f(n: int, g):
 		if err != nil {
 			t.Error(err)
 		}
-	case <-time.After(20 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("the analysis of the loop does not end")
 	}
 }

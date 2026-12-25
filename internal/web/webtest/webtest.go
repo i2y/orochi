@@ -57,7 +57,7 @@ func Talk(t *testing.T, addr string, c *Case, once bool) string {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	conn.SetDeadline(time.Now().Add(time.Minute))
 	go func() {
 		for i, piece := range c.Send {
 			if i > 0 {

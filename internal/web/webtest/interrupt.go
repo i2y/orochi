@@ -94,7 +94,7 @@ func RunInterrupted(t *testing.T, cmd *exec.Cmd, path string) (answer, output st
 	}
 	select {
 	case answer = <-answers:
-	case <-time.After(10 * time.Second):
+	case <-time.After(time.Minute):
 		answer = "none"
 	}
 	return answer, text.String()

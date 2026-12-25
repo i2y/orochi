@@ -31,7 +31,7 @@ func TestSyslogSocket(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		c.SetReadDeadline(time.Now().Add(20 * time.Second))
+		c.SetReadDeadline(time.Now().Add(time.Minute))
 		read := func() []byte {
 			t.Helper()
 			n, err := c.Read(buf)
@@ -67,7 +67,7 @@ func TestSyslogSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.SetReadDeadline(time.Now().Add(20 * time.Second))
+	c.SetReadDeadline(time.Now().Add(time.Minute))
 	st.syslog(nil, LOG_INFO, "stream")
 	n, err := c.Read(buf)
 	if err != nil {

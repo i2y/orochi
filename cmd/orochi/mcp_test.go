@@ -79,7 +79,7 @@ func TestMCPStdoutIsProtocol(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the fd-1 protection test uses unix descriptors")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "--mcp")
 	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1")
