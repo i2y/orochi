@@ -113,7 +113,9 @@ type Tool struct {
 	// Call goes on out of Execute. When the program recovers it, the session goes
 	// on, without the code that called the tool. With the ChildProcess backend the
 	// panic ends the program that has the Executor: the tool runs there, on a
-	// goroutine of its own.
+	// goroutine of its own. Call must not call Close, Execute or Modules of its
+	// own Executor, nor wait for a goroutine that does: they wait for the Execute
+	// that runs, which waits for the tool.
 	Call func(ctx context.Context, args string) (string, error)
 	// Async makes the function a coroutine function, which the code awaits:
 	//
@@ -1158,7 +1160,8 @@ func (e *Executor) takeOutput(res *Result) {
 // atexit functions within one more grace. A thread that still runs then,
 // or that waits, ends when it next wants the interpreter, as a daemon
 // thread does at the end of CPython. The output of this is dropped. Close
-// waits for an Execute that runs, and is idempotent. With ChildProcess it
+// waits for an Execute that runs, so a tool must not call it (see Tool.Call),
+// and is idempotent. With ChildProcess it
 // asks the child to close its Executor in the same way, waits for it to exit
 // for as long as the kill of an Execute does (see ExecOptions.CancelGrace),
 // kills it after that, and returns when the goroutines that served it have

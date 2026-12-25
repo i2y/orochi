@@ -854,7 +854,8 @@ if errors.Is(err, orochi.ErrInterpreterEnded) {
   came in a thread after the last Run, or in the end itself, no Run has returned the error, and
   `Close` does; that of `CloseContext` wraps the error of its `ctx` too when that has ended.
   Descriptors that the code held as plain numbers (`os.open`, `os.pipe`) stay open, and child
-  processes that it had not waited for stay children of your program, as after any `Close`.
+  processes that it had not waited for stay children of your program, as after any `Close`. So do
+  the descriptors that an object closes in its `__del__`, as the pipes of `multiprocessing` do.
 - **Databases.** A database of `sqlite3` stays open, with its locks, until each thread of the
   interpreter that has used `sqlite3` has ended. A thread in a wait that does not stop, as a
   `time.sleep` without a `ctx`, or a host function in `Thread.Detach`, can keep it open after
@@ -872,8 +873,9 @@ A panic of your own code is not such a fault. In a Run, a host function, an `fs.
 `Writer` it goes on, as any panic does, through the Python code, whose `except` and `finally` do not
 see it, and leaves the Run. When you recover it, in the caller of `Run` or in a host function further
 out, the interpreter can be used as before: the Python functions that the panic passed have ended
-where they were, and the locks that they held in a `with` statement, those of files and those of
-imports are free again. What they had done to objects stays done. When SQLite called your function,
+where they were, and each `threading.Lock` and `RLock` that they held in a `with` statement is free
+again, as are the locks of files and of imports. What they had done to objects stays done, so a
+`Condition` or a `Semaphore` stays as they left it. When SQLite called your function,
 the panic goes on once SQLite has returned. The deferred functions of your host functions run with a
 panic of orochi's own code too. One of them can recover it, but the interpreter has ended all the
 same: the host function runs to its end, and a method of its `Thread` that it calls then does not
@@ -1271,24 +1273,27 @@ The options (`ExecOptions`):
   as a `str` when it is not JSON. An error of `Call` is raised as the module's `ToolError`, with the
   error's text. `Call` runs without the GIL, with the `ctx` of the Execute, which the limits end: it
   should return then, as Go code cannot be interrupted, and the code gets the interrupt of the limit
-  instead of a `ToolError`. A tool can be called only while an Execute
-  runs; a thread that calls it between Executes gets `ToolError`. With `Async` the function is a
-  coroutine function (see "Go functions that Python code awaits"), so that `await
-  asyncio.gather(tools.a(1), tools.b(2))` makes both calls at once. The `ctx` of `Call` is then also
-  done when the code cancels the `await`: a call that still waits for its turn is not made, and one
-  that runs counts for the limits until it returns. The first panic of such calls leaves `Execute`,
-  a further one is dropped, and that of a call that the code no longer waits for ends the
-  program. A program that recovers the panic of a tool can go on with the session: the code that
-  called the tool has ended there (see "Faults"). With `ChildProcess`, the program of the child must
-  know asynchronous tools too: an older one is refused. `MaxConcurrent` limits the calls of a tool at
-  once. `Mutating` and `Keys` keep conflicting calls apart: `Keys` names, from the call's JSON
-  arguments, the state that the call touches, and a call of a mutating tool runs alone among the
-  calls that share a key with it, while the calls of tools that are not mutating share keys, as
-  reads do (a nil `Keys` is every key; an error of `Keys` is the code's `ToolError`, and the tool is
-  not called). The calls wait in the order that the code made them, so that a stream of reads does
-  not starve a write. A call that waits when the Execute ends is not made: the interrupt is raised
-  there (in a thread of the code, `ToolError`), and the `Result` stops as the end of the Execute
-  says. Both backends have the same limits, applied in the host.
+  instead of a `ToolError`. A tool must not call `Close`, `Execute` or `Modules` of its own
+  `Executor`, nor wait for a goroutine that does: they wait for the Execute that runs, and that one
+  waits for the tool. To end the session from a tool, start a goroutine that calls `Close`, and
+  return. A tool can be called only while an Execute runs; a thread that calls it between Executes
+  gets `ToolError`. With `Async` the function is a coroutine function (see "Go functions that Python
+  code awaits"), so that `await asyncio.gather(tools.a(1), tools.b(2))` makes both calls at once.
+  The `ctx` of `Call` is then also done when the code cancels the `await`: a call that still waits
+  for its turn is not made, and one that runs counts for the limits until it returns. The first
+  panic of such calls leaves `Execute`, a further one is dropped, and that of a call that the code
+  no longer waits for ends the program. A program that recovers the panic of a tool can go on with
+  the session: the code that called the tool has ended there (see "Faults"). With `ChildProcess`,
+  the program of the child must know asynchronous tools too: an older one is refused.
+  `MaxConcurrent` limits the calls of a tool at once. `Mutating` and `Keys` keep conflicting calls
+  apart: `Keys` names, from the call's JSON arguments, the state that the call touches, and a call
+  of a mutating tool runs alone among the calls that share a key with it, while the calls of tools
+  that are not mutating share keys, as reads do (a nil `Keys` is every key; an error of `Keys` is
+  the code's `ToolError`, and the tool is not called). The calls wait in the order that the code
+  made them, so that a stream of reads does not starve a write. A call that waits when the Execute
+  ends is not made: the interrupt is raised there (in a thread of the code, `ToolError`), and the
+  `Result` stops as the end of the Execute says. Both backends have the same limits, applied in the
+  host.
 - **The limits of each Execute** (`Limits`; a zero field is its default, which has a name:
   `DefaultTimeout`, `DefaultMaxOutput` and so on): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step
