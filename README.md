@@ -733,7 +733,9 @@ available.
   sandbox an authorizer and a progress handler can only call `interrupt()`.
 - **Cycles with finalizers.** An object that has a finalizer and is part of a
   reference cycle is never freed by Go. Its finalizer runs at exit and its
-  memory stays until then. `gc.garbage` stays empty and `gc.collect()` returns
+  memory stays until then. The same holds for an object that keeps a
+  `memoryview` of itself, when its class defines `__release_buffer__` in
+  Python. `gc.garbage` stays empty and `gc.collect()` returns
   0. CPython's tests of such cycles (test_finalization, parts of test_gc)
   fail for this reason. A subprocess of `asyncio` with `stdin=PIPE` leaves such
   a cycle: about 6 kB stay for each one that a program starts.
