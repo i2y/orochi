@@ -923,9 +923,9 @@ func kqueue_tracking_remove_lock_held(state *_selectstate, self *kqueue_queue_fd
 }
 
 func kqueue_tracking_remove(state *_selectstate, self *kqueue_queue_Object) {
-	state.kqueue_open_list_mutex.Lock() // orochi: see the header
+	state.kqueue_open_list_mutex.Lock()
+	defer state.kqueue_open_list_mutex.Unlock() // orochi: see the header
 	kqueue_tracking_remove_lock_held(state, self.kqueue_queue_fds)
-	state.kqueue_open_list_mutex.Unlock()
 }
 
 func kqueue_queue_internal_close(ts *ThreadState, self *kqueue_queue_Object) int {
@@ -949,13 +949,13 @@ func kqueue_queue_internal_close(ts *ThreadState, self *kqueue_queue_Object) int
 // removes it from the list of state. orochi: see the header; it runs
 // outside Python, on the goroutine of Go's cleanups.
 func kqueue_queue_cleanup(c kqueue_queue_cleanup_arg) {
-	c.state.kqueue_open_list_mutex.Lock()
-	kqfd := c.fds.kqfd
-	if kqfd >= 0 {
-		c.fds.kqfd = -1
-		kqueue_tracking_remove_lock_held(c.state, c.fds)
-	}
-	c.state.kqueue_open_list_mutex.Unlock()
+	kqfd := -1
+	with_lock(&c.state.kqueue_open_list_mutex, func() {
+		if kqfd = c.fds.kqfd; kqfd >= 0 {
+			c.fds.kqfd = -1
+			kqueue_tracking_remove_lock_held(c.state, c.fds)
+		}
+	})
 	if kqfd >= 0 {
 		if c.fds.sb != nil {
 			c.fds.sb.fds.close(kqfd) // orochi: sandbox_fds.go

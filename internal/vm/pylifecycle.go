@@ -2469,9 +2469,9 @@ func new_interpreter(caller *ThreadState, tstate_p **ThreadState,
 	// src_interp for the copy would block where CPython does not, as when
 	// the thread that holds the main interpreter's GIL waits for a caller
 	// that runs no thread state.
-	src_interp.configMu.Lock()
-	status = _PyConfig_Copy(&interp.config.PyConfig, src_config)
-	src_interp.configMu.Unlock()
+	with_lock(&src_interp.configMu, func() {
+		status = _PyConfig_Copy(&interp.config.PyConfig, src_config)
+	})
 	if _PyStatus_EXCEPTION(status) {
 		goto error
 	}

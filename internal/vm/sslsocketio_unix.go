@@ -76,9 +76,9 @@ func sslBIOPeek(bio *PySSLMemoryBIO, n int) []byte {
 
 func sslBIODiscard(bio *PySSLMemoryBIO, n int) {
 	bio.mu.Lock()
+	defer bio.mu.Unlock()
 	bio.borrowed = false
 	sslBIOConsumeLocked(bio, n)
-	bio.mu.Unlock()
 }
 
 func sslBIOWriteBytes(bio *PySSLMemoryBIO, data []byte) {
@@ -93,12 +93,12 @@ func sslBIOWriteBytes(bio *PySSLMemoryBIO, data []byte) {
 
 func sslBIOWriteEOF(bio *PySSLMemoryBIO) {
 	bio.mu.Lock()
+	defer bio.mu.Unlock()
 	if !bio.eofWritten {
 		bio.eofWritten = true
 		bio.generation++
 		sslMemoryBIOSignal(bio)
 	}
-	bio.mu.Unlock()
 }
 
 // sslBlockingCall returns the interruption of a send or a receive on sock,

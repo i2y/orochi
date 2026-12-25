@@ -673,9 +673,7 @@ func sslAddCACerts(ts *ThreadState, ctx *PySSLContext, data []byte, pem bool) in
 		return -1
 	}
 	st := ctx.store
-	st.mu.Lock()
-	e := st.addCACertsLocked(data, pem)
-	st.mu.Unlock()
+	e := st.addCACerts(data, pem)
 	if e == nil {
 		return 0
 	}
@@ -761,10 +759,10 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 			if err == nil {
 				inf, err = sslReadX509Info(cafile)
 			}
-			st.mu.Lock()
-			st.hasFile = true
-			st.addX509InfoLocked(inf)
-			st.mu.Unlock()
+			with_lock(&st.mu, func() {
+				st.hasFile = true
+				st.addX509InfoLocked(inf)
+			})
 		}
 		if err == nil && hasCapath {
 			/* SSL_CTX_load_verify_dir: X509_LOOKUP_add_dir */
@@ -784,9 +782,9 @@ func sslContextLoadVerifyLocations(ts *ThreadState, self, cafile, capath, cadata
 				}
 			}
 			if err == nil {
-				st.mu.Lock()
-				err = st.addDirLookupLocked(PyBytes_AS_STRING(capathBytes), sb)
-				st.mu.Unlock()
+				with_lock(&st.mu, func() {
+					err = st.addDirLookupLocked(PyBytes_AS_STRING(capathBytes), sb)
+				})
 			}
 		}
 		PyEval_RestoreThread(_save) // PySSL_END_ALLOW_THREADS
@@ -849,9 +847,7 @@ func _ssl__SSLContext_get_ca_certs(ts *ThreadState, self Value, args []Value, kw
 // the store's objects.
 func sslContextGetCACerts(ts *ThreadState, self Value, binary bool) Value {
 	st := sslContextCast(self).store
-	st.mu.Lock()
-	objs := st.objectsLocked()
-	st.mu.Unlock()
+	objs := st.objects()
 	rlist := PyList_New(0)
 	for _, obj := range objs {
 		if obj.typ != x509LUX509 {
@@ -881,19 +877,19 @@ func sslContextGetCACerts(ts *ThreadState, self Value, binary bool) Value {
 func sslContextCertStoreStats(ts *ThreadState, self Value) Value {
 	st := sslContextCast(self).store
 	x509count, crl, ca := 0, 0, 0
-	st.mu.Lock()
-	for _, obj := range st.objs {
-		switch obj.typ {
-		case x509LUX509:
-			x509count++
-			if obj.x509.X509CheckCA() != 0 {
-				ca++
+	with_lock(&st.mu, func() {
+		for _, obj := range st.objs {
+			switch obj.typ {
+			case x509LUX509:
+				x509count++
+				if obj.x509.X509CheckCA() != 0 {
+					ca++
+				}
+			case x509LUCRL:
+				crl++
 			}
-		case x509LUCRL:
-			crl++
 		}
-	}
-	st.mu.Unlock()
+	})
 	d := PyDict_New()
 	PyDict_SetItemString(ts, d, "x509", MakeInt(int64(x509count)))
 	PyDict_SetItemString(ts, d, "crl", MakeInt(int64(crl)))

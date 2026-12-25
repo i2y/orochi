@@ -647,12 +647,12 @@ func _queues_init(queues *_queues, mutex *sync.Mutex) {
 func _queues_fini(ts *ThreadState, queues *_queues, p_mutex **sync.Mutex) {
 	mutex := queues.mutex
 
-	mutex.Lock()
-	if queues.count > 0 {
-		_queuerefs_clear(ts, queues.head)
-	}
-	*queues = _queues{}
-	mutex.Unlock()
+	with_lock(mutex, func() {
+		if queues.count > 0 {
+			_queuerefs_clear(ts, queues.head)
+		}
+		*queues = _queues{}
+	})
 
 	*p_mutex = mutex
 }
@@ -669,17 +669,15 @@ func _queues_next_id(queues *_queues) int64 { // needs lock
 
 func _queues_lookup(queues *_queues, qid int64, res **_queue) int {
 	queues.mutex.Lock()
+	defer queues.mutex.Unlock()
 
 	ref := _queuerefs_find(queues.head, qid, nil)
 	if ref == nil {
-		queues.mutex.Unlock()
 		return ERR_QUEUE_NOT_FOUND
 	}
 	queue := ref.queue
 	_queue_mark_waiter(queue, nil)
 	// The caller must unmark it.
-
-	queues.mutex.Unlock()
 
 	*res = queue
 	return 0
@@ -688,6 +686,7 @@ func _queues_lookup(queues *_queues, qid int64, res **_queue) int {
 func _queues_add(queues *_queues, queue *_queue) int64 {
 	qid := int64(-1)
 	queues.mutex.Lock()
+	defer queues.mutex.Unlock()
 
 	// Create a new ref.
 	_qid := _queues_next_id(queues)
@@ -705,7 +704,6 @@ func _queues_add(queues *_queues, queue *_queue) int64 {
 
 		qid = _qid
 	}
-	queues.mutex.Unlock()
 	return qid
 }
 
@@ -724,17 +722,15 @@ func _queues_remove_ref(queues *_queues, ref, prev *_queueref, p_queue **_queue)
 
 func _queues_remove(queues *_queues, qid int64, p_queue **_queue) int {
 	queues.mutex.Lock()
+	defer queues.mutex.Unlock()
 
 	var prev *_queueref
 	ref := _queuerefs_find(queues.head, qid, &prev)
 	if ref == nil {
-		queues.mutex.Unlock()
 		return ERR_QUEUE_NOT_FOUND
 	}
 
 	_queues_remove_ref(queues, ref, prev, p_queue)
-	queues.mutex.Unlock()
-
 	return 0
 }
 
@@ -742,6 +738,7 @@ func _queues_incref(queues *_queues, qid int64) int {
 	// XXX Track interpreter IDs?
 	res := -1
 	queues.mutex.Lock()
+	defer queues.mutex.Unlock()
 
 	ref := _queuerefs_find(queues.head, qid, nil)
 	if ref == nil {
@@ -750,42 +747,39 @@ func _queues_incref(queues *_queues, qid int64) int {
 		ref.refcount += 1
 		res = 0
 	}
-
-	queues.mutex.Unlock()
 	return res
 }
 
 func _queues_decref(ts *ThreadState, queues *_queues, qid int64) int {
-	res := -1
+	queue, res := _queues_decref_lock_held(queues, qid)
+
+	// Destroy if no longer used.
+	if queue != nil {
+		_queue_kill_and_wait(queue)
+		_queue_free(ts, queue)
+	}
+	return res
+}
+
+// _queues_decref_lock_held is the part of _queues_decref under the mutex, which it
+// takes. It returns the queue when it is no longer used.
+func _queues_decref_lock_held(queues *_queues, qid int64) (queue *_queue, res int) {
 	queues.mutex.Lock()
+	defer queues.mutex.Unlock()
 
 	var prev *_queueref
 	ref := _queuerefs_find(queues.head, qid, &prev)
 	if ref == nil {
-		res = ERR_QUEUE_NOT_FOUND
-		goto finally
+		return nil, ERR_QUEUE_NOT_FOUND
 	}
 	if ref.refcount == 0 {
-		res = ERR_QUEUE_NEVER_BOUND
-		goto finally
+		return nil, ERR_QUEUE_NEVER_BOUND
 	}
 	ref.refcount -= 1
-
-	// Destroy if no longer used.
 	if ref.refcount == 0 {
-		var queue *_queue
 		_queues_remove_ref(queues, ref, prev, &queue)
-		queues.mutex.Unlock()
-
-		_queue_kill_and_wait(queue)
-		_queue_free(ts, queue)
-		return 0
 	}
-
-	res = 0
-finally:
-	queues.mutex.Unlock()
-	return res
+	return queue, 0
 }
 
 type queue_id_and_info struct {
@@ -809,13 +803,12 @@ func _queues_list_all(queues *_queues, p_count *int64) []queue_id_and_info {
 
 func _queues_clear_interpreter(ts *ThreadState, queues *_queues, interpid int64) {
 	queues.mutex.Lock()
+	defer queues.mutex.Unlock()
 
 	ref := queues.head
 	for ; ref != nil; ref = ref.next {
 		_queue_clear_interpreter(ts, ref.queue, interpid)
 	}
-
-	queues.mutex.Unlock()
 }
 
 /* "high"-level queue-related functions *************************************/
@@ -1103,24 +1096,24 @@ type interpqueues_globals struct {
 
 func interpqueues_globals_init(g *interpqueues_globals) int {
 	g.mutex.Lock()
+	defer g.mutex.Unlock()
 	g.module_count++
 	if g.module_count == 1 {
 		// Called for the first time.
 		mutex := &sync.Mutex{}
 		_queues_init(&g.queues, mutex)
 	}
-	g.mutex.Unlock()
 	return 0
 }
 
 func interpqueues_globals_fini(ts *ThreadState, g *interpqueues_globals) {
 	g.mutex.Lock()
+	defer g.mutex.Unlock()
 	g.module_count--
 	if g.module_count == 0 {
 		var mutex *sync.Mutex
 		_queues_fini(ts, &g.queues, &mutex)
 	}
-	g.mutex.Unlock()
 }
 
 // _get_global_queues returns the queues of the run of ts.

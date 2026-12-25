@@ -316,8 +316,8 @@ func sqliteLeaveOpen(tls *libc.TLS, ts *ThreadState, m *sqliteGILMutex) {
 	}
 	e := &ts.interp.runtime.end
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	e.caches = append(e.caches, uintptr(unsafe.Pointer(m)))
-	e.mu.Unlock()
 }
 
 // sqliteUncount takes one connection off the count of the cache whose mutex is m, if

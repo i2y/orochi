@@ -478,9 +478,8 @@ func _fmt(ts *ThreadState, format string, t *tm, s []byte, pt, ptlim int, warnp 
 					pt = _add(t.tm_zone, s, pt, ptlim)
 				} else if t.tm_isdst >= 0 {
 					lt := get_libc_time(ts)
-					lt.lcl_rwlock.Lock()
-					name := lt.get_tzname(btoi(t.tm_isdst != 0))
-					lt.lcl_rwlock.Unlock()
+					var name string
+					with_lock(&lt.lcl_rwlock, func() { name = lt.get_tzname(btoi(t.tm_isdst != 0)) })
 					pt = _add(name, s, pt, ptlim)
 				}
 				/*

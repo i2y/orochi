@@ -509,95 +509,33 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 		return 0, t.headerErr
 	}
 	for {
-		t.inbio.mu.Lock()
-		pending := sslBIOPendingLocked(t.inbio)
-		if !t.firstChecked && pending != 0 {
-			if pending >= 5 {
-				t.firstChecked = true
-				hdr := t.inbio.buf[t.inbio.off : t.inbio.off+5]
-				serverSide := t.engine != nil && t.engine.serverSide
-				if err, alert := sslCheckFirstRecordHeader(hdr, serverSide); err != nil {
-					t.inbio.mu.Unlock()
-					t.headerErr = err
-					if alert != nil {
-						t.Write(alert)
-					}
-					return 0, err
-				}
-				// An alert, of two bytes as checked, is held until it is
-				// complete, for sslCloseNotifyFatal or for a server to
-				// reject it. The bytes leave the BIO, because the engine
-				// reads the body only once the header was consumed.
-				t.holding = hdr[0] == 21
-			} else if !t.inbio.eofWritten {
-				// Wait for the whole header of the first record.
-				pending = 0
+		in := t.take(p)
+		if in.n != 0 {
+			return in.n, nil
+		}
+		if in.failed != nil {
+			t.headerErr = in.failed
+			if in.alert != nil {
+				t.Write(in.alert)
 			}
+			return 0, in.failed
 		}
-		if t.holding {
-			n := min(sslAlertRecordSize-len(t.held), pending)
-			t.held = append(t.held, t.inbio.buf[t.inbio.off:t.inbio.off+n]...)
-			sslBIOConsumeLocked(t.inbio, n)
-			pending = 0
-			if len(t.held) == sslAlertRecordSize || t.inbio.eofWritten {
-				t.holding = false
-				if t.engine != nil && t.engine.serverSide {
-					if len(t.held) == sslAlertRecordSize {
-						t.inbio.mu.Unlock()
-						t.headerErr = &sslRecordHeaderError{"UNEXPECTED_MESSAGE", "unexpected message"}
-						t.Write([]byte{21, 3, 3, 0, 2, 2, 10})
-						return 0, t.headerErr
-					}
-				} else if err := sslCloseNotifyFatal(t.held); err != nil {
-					t.inbio.mu.Unlock()
-					t.headerErr = err
-					return 0, err
-				}
-			}
-		}
-		if !t.holding && len(t.held) != 0 {
-			n := copy(p, t.held)
-			t.held = t.held[n:]
-			t.inbio.mu.Unlock()
-			return n, nil
-		}
-		if pending != 0 {
-			next := t.inbio.buf[t.inbio.off:]
-			n := copy(p, next[:t.inRecords.rest(next)])
-			t.inRecords.scan(p[:n], func(byte) {})
-			sslBIOConsumeLocked(t.inbio, n)
-			t.inbio.mu.Unlock()
-			return n, nil
-		}
-		eof := t.inbio.eofWritten
-		generation := t.inbio.generation
-		if !eof && t.noWait.Load() {
-			t.inbio.mu.Unlock()
-			if t.engine != nil {
-				t.engine.inputWaitGen.Store(generation)
-				t.engine.inputWaiting.Store(true)
-			}
-			return 0, errSSLNoInput
-		}
-		var notify chan struct{}
-		if !eof {
-			if t.inbio.notify == nil {
-				t.inbio.notify = make(chan struct{})
-			}
-			notify = t.inbio.notify
-		}
-		t.inbio.mu.Unlock()
-		if eof {
+		if in.eof {
 			t.eofHit.Store(true)
 			return 0, io.EOF
 		}
 		if t.engine != nil {
-			t.engine.inputWaitGen.Store(generation)
+			t.engine.inputWaitGen.Store(in.generation)
 			t.engine.inputWaiting.Store(true)
+		}
+		if in.notify == nil {
+			return 0, errSSLNoInput
+		}
+		if t.engine != nil {
 			t.engine.signalInputWait()
 		}
 		select {
-		case <-notify:
+		case <-in.notify:
 			if t.engine != nil {
 				t.engine.inputWaiting.Store(false)
 				t.engine.signalInputWait()
@@ -609,6 +547,82 @@ func (t *sslMemoryTransport) Read(p []byte) (int, error) {
 			return 0, net.ErrClosed
 		}
 	}
+}
+
+// sslInput is what take finds: n bytes, the error of a first record that is none, with
+// the alert for it, the end of the input, or nothing. Then notify, which is nil when
+// the transport does not wait, is closed when there is more than at generation.
+type sslInput struct {
+	n          int
+	failed     error
+	alert      []byte
+	eof        bool
+	generation uint64
+	notify     <-chan struct{}
+}
+
+// take reads what the incoming BIO has into p, for Read.
+func (t *sslMemoryTransport) take(p []byte) sslInput {
+	t.inbio.mu.Lock()
+	defer t.inbio.mu.Unlock()
+	pending := sslBIOPendingLocked(t.inbio)
+	if !t.firstChecked && pending != 0 {
+		if pending >= 5 {
+			t.firstChecked = true
+			hdr := t.inbio.buf[t.inbio.off : t.inbio.off+5]
+			serverSide := t.engine != nil && t.engine.serverSide
+			if err, alert := sslCheckFirstRecordHeader(hdr, serverSide); err != nil {
+				return sslInput{failed: err, alert: alert}
+			}
+			// An alert, of two bytes as checked, is held until it is
+			// complete, for sslCloseNotifyFatal or for a server to
+			// reject it. The bytes leave the BIO, because the engine
+			// reads the body only once the header was consumed.
+			t.holding = hdr[0] == 21
+		} else if !t.inbio.eofWritten {
+			// Wait for the whole header of the first record.
+			pending = 0
+		}
+	}
+	if t.holding {
+		n := min(sslAlertRecordSize-len(t.held), pending)
+		t.held = append(t.held, t.inbio.buf[t.inbio.off:t.inbio.off+n]...)
+		sslBIOConsumeLocked(t.inbio, n)
+		pending = 0
+		if len(t.held) == sslAlertRecordSize || t.inbio.eofWritten {
+			t.holding = false
+			if t.engine != nil && t.engine.serverSide {
+				if len(t.held) == sslAlertRecordSize {
+					return sslInput{failed: &sslRecordHeaderError{"UNEXPECTED_MESSAGE", "unexpected message"},
+						alert: []byte{21, 3, 3, 0, 2, 2, 10}}
+				}
+			} else if err := sslCloseNotifyFatal(t.held); err != nil {
+				return sslInput{failed: err}
+			}
+		}
+	}
+	if !t.holding && len(t.held) != 0 {
+		n := copy(p, t.held)
+		t.held = t.held[n:]
+		return sslInput{n: n}
+	}
+	if pending != 0 {
+		next := t.inbio.buf[t.inbio.off:]
+		n := copy(p, next[:t.inRecords.rest(next)])
+		t.inRecords.scan(p[:n], func(byte) {})
+		sslBIOConsumeLocked(t.inbio, n)
+		return sslInput{n: n}
+	}
+	if t.inbio.eofWritten {
+		return sslInput{eof: true}
+	}
+	if t.noWait.Load() {
+		return sslInput{generation: t.inbio.generation}
+	}
+	if t.inbio.notify == nil {
+		t.inbio.notify = make(chan struct{})
+	}
+	return sslInput{generation: t.inbio.generation, notify: t.inbio.notify}
 }
 
 func (t *sslMemoryTransport) Write(p []byte) (int, error) {
@@ -1430,12 +1444,12 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 		}
 		policy := sslServerVerifyPolicy{mode: verifyMode, flags: verifyFlags, hostFlags: hostFlags}
 		cfg.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-			e.stateMu.Lock()
-			e.clientCiphers = append([]uint16(nil), hello.CipherSuites...)
-			// tls_get_ticket_from_client: the session_ticket extension
-			// of a client that wants a ticket, unless tickets are off.
-			e.ticketExpected = !e.noTicket && slices.Contains(hello.Extensions, 35)
-			e.stateMu.Unlock()
+			with_lock(&e.stateMu, func() {
+				e.clientCiphers = append([]uint16(nil), hello.CipherSuites...)
+				// tls_get_ticket_from_client: the session_ticket extension
+				// of a client that wants a ticket, unless tickets are off.
+				e.ticketExpected = !e.noTicket && slices.Contains(hello.Extensions, 35)
+			})
 			adjustALPN := func(in *tls.Config) *tls.Config {
 				if len(in.NextProtos) == 0 || len(hello.SupportedProtos) == 0 {
 					return in
@@ -1720,11 +1734,12 @@ func sslAutoChain(store *sslX509Store, c tls.Certificate) tls.Certificate {
 		return c
 	}
 	param := &sslVerifyParam{flags: X509_V_FLAG_TRUSTED_FIRST, depth: 100, trust: x509TrustDefault, authLevel: -1}
-	store.mu.Lock()
-	xs := sslX509StoreCtxInit(store, x, nil, param)
-	xs.X509VerifyCert()
-	chain := xs.chain
-	store.mu.Unlock()
+	var chain []*sslX509
+	with_lock(&store.mu, func() {
+		xs := sslX509StoreCtxInit(store, x, nil, param)
+		xs.X509VerifyCert()
+		chain = xs.chain
+	})
 	if len(chain) <= 1 {
 		return c
 	}
@@ -2444,11 +2459,11 @@ func sslSocketReadOnce(ts *ThreadState, self Value, size int, hasBuffer bool, me
 			// crypto/tls has read the alert behind the data, which
 			// SSL_read leaves to the next call: it returns the data
 			// here, and crypto/tls gives the error again.
-			e.stateMu.Lock()
-			if !e.shutdownSent && e.peerClosed(err) {
-				e.receivedShutdown = true
-			}
-			e.stateMu.Unlock()
+			with_lock(&e.stateMu, func() {
+				if !e.shutdownSent && e.peerClosed(err) {
+					e.receivedShutdown = true
+				}
+			})
 		}
 		if hasBuffer {
 			return MakeInt(int64(n)), false
@@ -2650,16 +2665,17 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 	// unwrap starts (asyncio's SSLProtocol always has one), and the peer's
 	// close_notify answer is exactly what un-parks it.
 	if !e.shutdownSent {
-		e.stateMu.Lock()
-		if !e.shutdownSent {
-			if err := e.conn.CloseWrite(); err != nil {
-				e.stateMu.Unlock()
-				sslRaiseGoError(ts, state, e, err, 3169)
-				return NULL
+		var err error
+		with_lock(&e.stateMu, func() {
+			if !e.shutdownSent {
+				err = e.conn.CloseWrite()
+				e.shutdownSent = err == nil
 			}
-			e.shutdownSent = true
+		})
+		if err != nil {
+			sslRaiseGoError(ts, state, e, err, 3169)
+			return NULL
 		}
-		e.stateMu.Unlock()
 	}
 	// With its close_notify sent, ssl3_shutdown reads the peer's records
 	// (ssl3_read_bytes with no record type) for the peer's close_notify.
@@ -2702,15 +2718,15 @@ func sslSocketShutdown(ts *ThreadState, self Value) Value {
 				break
 			}
 			err = res.err
-			e.plainMu.Lock()
-			pending = e.plainPendingLocked() != 0
-			e.plainMu.Unlock()
+			with_lock(&e.plainMu, func() {
+				pending = e.plainPendingLocked() != 0
+			})
 		}
 		if pending {
-			e.plainMu.Lock()
-			e.consumePlainLocked(e.plainPendingLocked())
-			e.afterPlainErr = nil
-			e.plainMu.Unlock()
+			with_lock(&e.plainMu, func() {
+				e.consumePlainLocked(e.plainPendingLocked())
+				e.afterPlainErr = nil
+			})
 			e.stateMu.Lock()
 			e.failed = true
 			e.stateMu.Unlock()

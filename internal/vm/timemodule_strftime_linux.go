@@ -395,13 +395,13 @@ func (w *strftime_writer) convert(c rune, spec strftime_spec) bool {
 		}
 		if zone == "" && t.tm_isdst >= 0 {
 			lt := get_libc_time(w.ts)
-			lt.lcl_rwlock.Lock()
-			i := btoi(t.tm_isdst != 0)
-			if lt.tzname[i] == tzname_wildabbr {
-				i = 1 - i // the zone has one name
-			}
-			zone = lt.get_tzname(i)
-			lt.lcl_rwlock.Unlock()
+			with_lock(&lt.lcl_rwlock, func() {
+				i := btoi(t.tm_isdst != 0)
+				if lt.tzname[i] == tzname_wildabbr {
+					i = 1 - i // the zone has one name
+				}
+				zone = lt.get_tzname(i)
+			})
 		}
 		// The flags for the letters do not reach the name, and - turns the
 		// width off.

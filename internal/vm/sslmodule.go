@@ -315,8 +315,8 @@ func sslBIOAppendLocked(bio *PySSLMemoryBIO, data []byte) {
 // sslBIOLen is the number of bytes that wait in bio.
 func sslBIOLen(bio *PySSLMemoryBIO) int {
 	bio.mu.Lock()
+	defer bio.mu.Unlock()
 	n := sslBIOPendingLocked(bio)
-	bio.mu.Unlock()
 	return n
 }
 
@@ -352,13 +352,13 @@ func memoryBIOEOFGet(ts *ThreadState, obj Value, closure any) Value {
 func _ssl_MemoryBIO_read_impl(ts *ThreadState, self Value, length int) Value {
 	bio := sslMemoryBIOCast(self)
 	bio.mu.Lock()
+	defer bio.mu.Unlock()
 	avail := sslBIOPendingLocked(bio)
 	if length < 0 || length > avail {
 		length = avail
 	}
 	out := string(bio.buf[bio.off : bio.off+length])
 	sslBIOConsumeLocked(bio, length)
-	bio.mu.Unlock()
 	return PyBytes_FromStringAndSize(out)
 }
 
@@ -400,10 +400,10 @@ func _ssl_MemoryBIO_write_impl(ts *ThreadState, self Value, data []byte) Value {
 func memoryBIOWriteEOF(ts *ThreadState, self Value) Value {
 	bio := sslMemoryBIOCast(self)
 	bio.mu.Lock()
+	defer bio.mu.Unlock()
 	bio.eofWritten = true
 	bio.generation++
 	sslMemoryBIOSignal(bio)
-	bio.mu.Unlock()
 	return Py_None
 }
 
@@ -821,11 +821,11 @@ func sslContextSetPSKServerCallback(ts *ThreadState, self, callback Value) Value
 func sslContextSessionStats(ts *ThreadState, self Value) Value {
 	ctx := sslContextCast(self)
 	ctx.mu.Lock()
+	defer ctx.mu.Unlock()
 	d := PyDict_New()
 	for _, k := range []string{"number", "connect", "connect_good", "connect_renegotiate", "accept", "accept_good", "accept_renegotiate", "hits", "misses", "timeouts", "cache_full"} {
 		PyDict_SetItemString(ts, d, k, MakeInt(int64(ctx.sessionStats[k])))
 	}
-	ctx.mu.Unlock()
 	return d
 }
 

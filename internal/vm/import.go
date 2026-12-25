@@ -1861,9 +1861,9 @@ func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info)
 			set_frozen_error(ts, FROZEN_INVALID, info.nameobj)
 			return NULL
 		}
-		importsOf(interp).frozenCodeMu.Lock()
-		importsOf(interp).frozenFuncs.note(info.frozenid, co)
-		importsOf(interp).frozenCodeMu.Unlock()
+		with_lock(&importsOf(interp).frozenCodeMu, func() {
+			importsOf(interp).frozenFuncs.note(info.frozenid, co)
+		})
 		return co
 	}
 	importsOf(interp).frozenCodeMu.Lock()
@@ -1881,18 +1881,18 @@ func frozen_source_code(ts *ThreadState, interp *Interpreter, info *frozen_info)
 		if co.IsNULL() {
 			return NULL
 		}
-		importsOf(interp).frozenCodeMu.Lock()
-		if prev, ok := importsOf(interp).frozenCode[info.frozenid]; ok {
-			// Another thread compiled it meanwhile.
-			co = prev
-		} else {
-			if importsOf(interp).frozenCode == nil {
-				importsOf(interp).frozenCode = make(map[string]Value)
+		with_lock(&importsOf(interp).frozenCodeMu, func() {
+			if prev, ok := importsOf(interp).frozenCode[info.frozenid]; ok {
+				// Another thread compiled it meanwhile.
+				co = prev
+			} else {
+				if importsOf(interp).frozenCode == nil {
+					importsOf(interp).frozenCode = make(map[string]Value)
+				}
+				importsOf(interp).frozenCode[info.frozenid] = co
+				importsOf(interp).frozenFuncs.note(info.frozenid, co)
 			}
-			importsOf(interp).frozenCode[info.frozenid] = co
-			importsOf(interp).frozenFuncs.note(info.frozenid, co)
-		}
-		importsOf(interp).frozenCodeMu.Unlock()
+		})
 	}
 	return co
 }
@@ -3276,9 +3276,9 @@ func _PyImport_ClearCore(interp *Interpreter) {
 	importsOf(interp).lazyImportsFilter = NULL
 	// orochi: and the code of the frozen modules (unmarshal_frozen_code).
 	importsOf(interp).frozenCodeMu.Lock()
+	defer importsOf(interp).frozenCodeMu.Unlock()
 	importsOf(interp).frozenCode = nil
 	importsOf(interp).frozenFuncs = frozenFunctions{}
-	importsOf(interp).frozenCodeMu.Unlock()
 }
 
 // _PyImport_FiniCore clears sys.meta_path and sys.modules, and the

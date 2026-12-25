@@ -267,9 +267,9 @@ func (b *sqliteBackup) finish(ts *ThreadState) {
 	e := &ts.interp.runtime.end
 	save := PyEval_SaveThread(ts)
 	sqlite3.Xsqlite3_backup_finish(sqliteThreadTLS(ts), backup)
-	e.mu.Lock()
-	e.backups = slices.DeleteFunc(e.backups, func(other uintptr) bool { return other == backup })
-	e.mu.Unlock()
+	with_lock(&e.mu, func() {
+		e.backups = slices.DeleteFunc(e.backups, func(other uintptr) bool { return other == backup })
+	})
 	PyEval_RestoreThread(save)
 	b.target.backups--
 	sqliteUnuseDB(ts, b.target)

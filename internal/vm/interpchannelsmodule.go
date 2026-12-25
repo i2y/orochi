@@ -728,9 +728,9 @@ func _channel_new(defaults _channeldefaults) *_channel_state {
 func _channel_free(ts *ThreadState, rt *_PyRuntimeState, chan_ *_channel_state) {
 	_channel_clear_closing(chan_)
 	chan_.mutex.Lock()
+	defer chan_.mutex.Unlock()
 	_channelqueue_free(ts, rt, chan_.queue)
 	_channelends_free(chan_.ends)
-	chan_.mutex.Unlock()
 }
 
 func _channel_add(ts *ThreadState, chan_ *_channel_state, interpid int64,
@@ -752,23 +752,23 @@ func _channel_add(ts *ThreadState, chan_ *_channel_state, interpid int64,
 func _channel_next(ts *ThreadState, chan_ *_channel_state, interpid int64,
 	p_data **_PyXIData_t, p_waiting **_waiting_t, p_unboundop *unboundop_t) int {
 	err := 0
-	chan_.mutex.Lock()
+	with_lock(&chan_.mutex, func() {
 
-	if !chan_.open {
-		err = ERR_CHANNEL_CLOSED
-	} else if _channelends_associate(chan_.ends, interpid, false) != 0 {
-		err = ERR_CHANNEL_INTERP_CLOSED
-	} else {
-		empty := _channelqueue_get(ts, chan_.queue, p_data, p_waiting, p_unboundop)
-		if empty != 0 {
-			if chan_.closing != nil {
-				chan_.open = false
+		if !chan_.open {
+			err = ERR_CHANNEL_CLOSED
+		} else if _channelends_associate(chan_.ends, interpid, false) != 0 {
+			err = ERR_CHANNEL_INTERP_CLOSED
+		} else {
+			empty := _channelqueue_get(ts, chan_.queue, p_data, p_waiting, p_unboundop)
+			if empty != 0 {
+				if chan_.closing != nil {
+					chan_.open = false
+				}
+				err = ERR_CHANNEL_EMPTY
 			}
-			err = ERR_CHANNEL_EMPTY
 		}
-	}
 
-	chan_.mutex.Unlock()
+	})
 	if chan_.queue.count == 0 {
 		_channel_finish_closing(ts, chan_)
 	}
@@ -779,9 +779,9 @@ func _channel_remove(ts *ThreadState, chan_ *_channel_state, itemid _channelitem
 	var data *_PyXIData_t
 	var waiting *_waiting_t
 
-	chan_.mutex.Lock()
-	_channelqueue_remove(ts, chan_.queue, itemid, &data, &waiting)
-	chan_.mutex.Unlock()
+	with_lock(&chan_.mutex, func() {
+		_channelqueue_remove(ts, chan_.queue, itemid, &data, &waiting)
+	})
 
 	// orochi: C releases the NULL data of an item that is gone.
 	if data != nil {
@@ -838,12 +838,11 @@ func _channel_release_all(chan_ *_channel_state, end int, force bool) int {
 
 func _channel_clear_interpreter(ts *ThreadState, chan_ *_channel_state, interpid int64) {
 	chan_.mutex.Lock()
+	defer chan_.mutex.Unlock()
 
 	_channelqueue_clear_interpreter(ts, chan_.queue, interpid)
 	_channelends_clear_interpreter(chan_.ends, interpid)
 	chan_.open = _channelends_is_open(chan_.ends)
-
-	chan_.mutex.Unlock()
 }
 
 /* the set of channels */
@@ -897,8 +896,8 @@ func _channels_init(channels *_channels) {
 
 func _channels_fini(channels *_channels) {
 	channels.mutex.Lock()
+	defer channels.mutex.Unlock()
 	_channels_init(channels)
-	channels.mutex.Unlock()
 }
 
 func _channels_next_id(channels *_channels) int64 { // needs lock
@@ -911,26 +910,20 @@ func _channels_next_id(channels *_channels) int64 { // needs lock
 	return cid
 }
 
-// _channels_lookup finds the channel cid. With locked, the caller must
-// unlock the mutex of channels after a success.
-func _channels_lookup(channels *_channels, cid int64, locked bool, res **_channel_state) int {
-	err := 0
-	*res = nil
+// _channels_lookup calls f with the channel cid while the mutex of channels is locked,
+// and returns what f returns, or the error that there is no such channel. C returns
+// the channel with the mutex locked, for the caller to unlock.
+func _channels_lookup(channels *_channels, cid int64, f func(chan_ *_channel_state) int) int {
 	channels.mutex.Lock()
+	defer channels.mutex.Unlock()
 
 	ref := _channelref_find(channels.head, cid, nil)
 	if ref == nil {
-		err = ERR_CHANNEL_NOT_FOUND
+		return ERR_CHANNEL_NOT_FOUND
 	} else if ref.chan_ == nil || !ref.chan_.open {
-		err = ERR_CHANNEL_CLOSED
-	} else {
-		*res = ref.chan_
+		return ERR_CHANNEL_CLOSED
 	}
-
-	if err != 0 || !locked {
-		channels.mutex.Unlock()
-	}
-	return err
+	return f(ref.chan_)
 }
 
 func _channels_add(channels *_channels, chan_ *_channel_state) int64 {
@@ -1072,6 +1065,7 @@ func _channels_list_all(channels *_channels) []channel_id_and_info {
 
 func _channels_clear_interpreter(ts *ThreadState, channels *_channels, interpid int64) {
 	channels.mutex.Lock()
+	defer channels.mutex.Unlock()
 
 	ref := channels.head
 	for ; ref != nil; ref = ref.next {
@@ -1079,8 +1073,6 @@ func _channels_clear_interpreter(ts *ThreadState, channels *_channels, interpid 
 			_channel_clear_interpreter(ts, ref.chan_, interpid)
 		}
 	}
-
-	channels.mutex.Unlock()
 }
 
 /* support for closing non-empty channels */
@@ -1152,25 +1144,18 @@ func channel_send(tstate *ThreadState, channels *_channels, cid int64, obj Value
 
 	// Look up the channel. orochi: twice, as the object is converted
 	// without the lock (see the header).
-	lookup := func(res **_channel_state) int {
-		err := _channels_lookup(channels, cid, true, res)
-		if err != 0 {
-			return err
-		}
-		// Past this point we are responsible for releasing the mutex.
-
-		if (*res).closing != nil {
-			channels.mutex.Unlock()
-			return ERR_CHANNEL_CLOSED
-		}
-		return 0
+	lookup := func(f func(chan_ *_channel_state) int) int {
+		return _channels_lookup(channels, cid, func(chan_ *_channel_state) int {
+			if chan_.closing != nil {
+				return ERR_CHANNEL_CLOSED
+			}
+			return f(chan_)
+		})
 	}
-	var chan_ *_channel_state
-	err := lookup(&chan_)
+	err := lookup(func(*_channel_state) int { return 0 })
 	if err != 0 {
 		return err
 	}
-	channels.mutex.Unlock()
 
 	// Convert the object to cross-interpreter data.
 	data := _PyXIData_New()
@@ -1179,11 +1164,9 @@ func channel_send(tstate *ThreadState, channels *_channels, cid int64, obj Value
 	}
 
 	// Add the data to the channel.
-	res := lookup(&chan_)
-	if res == 0 {
-		res = _channel_add(tstate, chan_, interpid, data, waiting, unboundop)
-		channels.mutex.Unlock()
-	}
+	res := lookup(func(chan_ *_channel_state) int {
+		return _channel_add(tstate, chan_, interpid, data, waiting, unboundop)
+	})
 	if res != 0 {
 		// We may chain an exception here:
 		interpchannels_release_xid_data(tstate, interp.runtime, data, 0)
@@ -1195,19 +1178,12 @@ func channel_send(tstate *ThreadState, channels *_channels, cid int64, obj Value
 
 // Basically, un-send an object.
 func channel_clear_sent(ts *ThreadState, channels *_channels, cid int64, waiting *_waiting_t) {
-	// Look up the channel.
-	var chan_ *_channel_state
-	err := _channels_lookup(channels, cid, true, &chan_)
-	if err != 0 {
-		// The channel was already closed, etc.
-		return // Ignore the error.
-	}
-	// Past this point we are responsible for releasing the mutex.
-
-	itemid := _waiting_get_itemid(waiting)
-	_channel_remove(ts, chan_, itemid)
-
-	channels.mutex.Unlock()
+	// Look up the channel. The error is ignored: the channel was already closed, etc.
+	_channels_lookup(channels, cid, func(chan_ *_channel_state) int {
+		itemid := _waiting_get_itemid(waiting)
+		_channel_remove(ts, chan_, itemid)
+		return 0
+	})
 }
 
 // Like channel_send(), but strictly wait for the object to be received.
@@ -1258,19 +1234,12 @@ func channel_recv(ts *ThreadState, channels *_channels, cid int64, res *Value, p
 	interp := _get_current_interp(ts)
 	interpid := PyInterpreterState_GetID(ts, interp)
 
-	// Look up the channel.
-	var chan_ *_channel_state
-	err := _channels_lookup(channels, cid, true, &chan_)
-	if err != 0 {
-		return err
-	}
-	// Past this point we are responsible for releasing the mutex.
-
 	// Pop off the next item from the channel.
 	var data *_PyXIData_t
 	var waiting *_waiting_t
-	err = _channel_next(ts, chan_, interpid, &data, &waiting, p_unboundop)
-	channels.mutex.Unlock()
+	err := _channels_lookup(channels, cid, func(chan_ *_channel_state) int {
+		return _channel_next(ts, chan_, interpid, &data, &waiting, p_unboundop)
+	})
 	if err != 0 {
 		return err
 	} else if data == nil {
@@ -1314,18 +1283,10 @@ func channel_release(ts *ThreadState, channels *_channels, cid int64, send, recv
 	interp := _get_current_interp(ts)
 	interpid := PyInterpreterState_GetID(ts, interp)
 
-	// Look up the channel.
-	var chan_ *_channel_state
-	err := _channels_lookup(channels, cid, true, &chan_)
-	if err != 0 {
-		return err
-	}
-	// Past this point we are responsible for releasing the mutex.
-
 	// Close one or both of the two ends.
-	res := _channel_release_interpreter(chan_, interpid, send-recv)
-	channels.mutex.Unlock()
-	return res
+	return _channels_lookup(channels, cid, func(chan_ *_channel_state) int {
+		return _channel_release_interpreter(chan_, interpid, send-recv)
+	})
 }
 
 // Close the channel (for all interpreters).  Fail if it's already closed.
@@ -1338,50 +1299,36 @@ func channel_close(ts *ThreadState, channels *_channels, cid int64, end int, for
 // Return true if the identified interpreter is associated
 // with the given end of the channel.
 func channel_is_associated(channels *_channels, cid, interpid int64, send bool) int {
-	var chan_ *_channel_state
 	// orochi: C reads the channel without the lock.
-	err := _channels_lookup(channels, cid, true, &chan_)
-	if err != 0 {
-		return err
-	}
-	defer channels.mutex.Unlock()
-	if send && chan_.closing != nil {
-		return ERR_CHANNEL_CLOSED
-	}
+	return _channels_lookup(channels, cid, func(chan_ *_channel_state) int {
+		if send && chan_.closing != nil {
+			return ERR_CHANNEL_CLOSED
+		}
 
-	first := chan_.ends.recv
-	if send {
-		first = chan_.ends.send
-	}
-	end := _channelend_find(first, interpid, nil)
-	if end != nil && end.open {
-		return 1
-	}
-	return 0
+		first := chan_.ends.recv
+		if send {
+			first = chan_.ends.send
+		}
+		end := _channelend_find(first, interpid, nil)
+		if end != nil && end.open {
+			return 1
+		}
+		return 0
+	})
 }
 
 func channel_get_defaults(channels *_channels, cid int64, defaults *_channeldefaults) int {
-	var channel *_channel_state
-	err := _channels_lookup(channels, cid, true, &channel)
-	if err != 0 {
-		return err
-	}
-	*defaults = channel.defaults
-	channels.mutex.Unlock()
-	return 0
+	return _channels_lookup(channels, cid, func(channel *_channel_state) int {
+		*defaults = channel.defaults
+		return 0
+	})
 }
 
 func _channel_get_count(channels *_channels, cid int64, p_count *int) int {
-	var chan_ *_channel_state
-	err := _channels_lookup(channels, cid, true, &chan_)
-	if err != 0 {
-		return err
-	}
-	count := chan_.queue.count
-	channels.mutex.Unlock()
-
-	*p_count = int(count)
-	return 0
+	return _channels_lookup(channels, cid, func(chan_ *_channel_state) int {
+		*p_count = int(chan_.queue.count)
+		return 0
+	})
 }
 
 /* channel info */
@@ -2036,22 +1983,22 @@ type interpchannels_globals struct {
 
 func interpchannels_globals_init(g *interpchannels_globals) int {
 	g.mutex.Lock()
+	defer g.mutex.Unlock()
 	g.module_count++
 	if g.module_count == 1 {
 		// Called for the first time.
 		_channels_init(&g.channels)
 	}
-	g.mutex.Unlock()
 	return 0
 }
 
 func interpchannels_globals_fini(g *interpchannels_globals) {
 	g.mutex.Lock()
+	defer g.mutex.Unlock()
 	g.module_count--
 	if g.module_count == 0 {
 		_channels_fini(&g.channels)
 	}
-	g.mutex.Unlock()
 }
 
 func interpchannels_clear_interpreter(ts *ThreadState, data any) {

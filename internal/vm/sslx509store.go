@@ -1507,6 +1507,20 @@ type sslAddCACertsError struct {
 	last *sslOSSLErr
 }
 
+// addCACerts is addCACertsLocked with the lock.
+func (st *sslX509Store) addCACerts(data []byte, pem bool) *sslAddCACertsError {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.addCACertsLocked(data, pem)
+}
+
+// objects is objectsLocked with the lock.
+func (st *sslX509Store) objects() []*sslX509Object {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.objectsLocked()
+}
+
 // addCACertsLocked is _add_ca_certs of CPython's _ssl.c over the store:
 // the PEM (pem true) or DER certificates of data. A nil result is
 // success.

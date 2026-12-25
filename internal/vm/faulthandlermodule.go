@@ -294,12 +294,12 @@ func fh_main_thread(interp *Interpreter) *ThreadState {
 func faulthandler_dump_traceback(fh *faulthandlerState, fd io.Writer, all_threads bool,
 	interp *Interpreter, tstate *ThreadState, max_threads int) {
 	fh.mu.Lock()
-	if fh.dumping {
-		fh.mu.Unlock()
-		return
-	}
+	dumping := fh.dumping
 	fh.dumping = true
 	fh.mu.Unlock()
+	if dumping {
+		return
+	}
 	defer func() {
 		fh.mu.Lock()
 		fh.dumping = false
@@ -323,12 +323,12 @@ func faulthandler_dump_traceback(fh *faulthandlerState, fd io.Writer, all_thread
 
 func faulthandler_dump_c_stack(fh *faulthandlerState, fd io.Writer, c_stack bool) {
 	fh.mu.Lock()
-	if fh.dumpingCSt {
-		fh.mu.Unlock()
-		return
-	}
+	dumping := fh.dumpingCSt
 	fh.dumpingCSt = true
 	fh.mu.Unlock()
+	if dumping {
+		return
+	}
 	defer func() {
 		fh.mu.Lock()
 		fh.dumpingCSt = false
@@ -517,33 +517,33 @@ func faulthandler_disable_fatal_handler(handler *fault_handler_t) {
    the previous handler. */
 
 func faulthandler_fatal_error(fh *faulthandlerState, signum int, tstate *ThreadState) {
-	fh.mu.Lock()
-	if !fh.fatal_error.enabled {
-		fh.mu.Unlock()
+	var handler *fault_handler_t
+	found := false
+	var interp *Interpreter
+	var out io.Writer
+	var all_threads, c_stack bool
+	with_lock(&fh.mu, func() {
+		if !fh.fatal_error.enabled {
+			return
+		}
+		out, all_threads = fh.fatal_error.out, fh.fatal_error.all_threads
+		interp, c_stack = fh.fatal_error.interp, fh.fatal_error.c_stack
+		for i := range fh.handlers {
+			handler = &fh.handlers[i]
+			if handler.signum == signum {
+				found = true
+				break
+			}
+		}
+
+		/* restore the previous handler */
+		faulthandler_disable_fatal_handler(handler)
+	})
+	if handler == nil {
 		return
 	}
 
-	var handler *fault_handler_t
-	found := false
-	for i := range fh.handlers {
-		handler = &fh.handlers[i]
-		if handler.signum == signum {
-			found = true
-			break
-		}
-	}
-
-	/* restore the previous handler */
-	faulthandler_disable_fatal_handler(handler)
-
-	out := fh.fatal_error.out
-	all_threads := fh.fatal_error.all_threads
-	interp := fh.fatal_error.interp
-	c_stack := fh.fatal_error.c_stack
-	name := handler.name
-	fh.mu.Unlock()
-
-	faulthandler_report_fatal_error(fh, out, found, name, signum,
+	faulthandler_report_fatal_error(fh, out, found, handler.name, signum,
 		all_threads, interp, tstate, c_stack)
 
 	/* call the previous signal handler: it is called immediately (the
@@ -1023,8 +1023,8 @@ skipOptionalPos:
 func faulthandler_cancel_dump_traceback_later_py(ts *ThreadState, self Value) Value {
 	fh := faulthandler_get_state(ts.interp)
 	fh.mu.Lock()
+	defer fh.mu.Unlock()
 	cancel_dump_traceback_later(fh)
-	fh.mu.Unlock()
 	return Py_None
 }
 

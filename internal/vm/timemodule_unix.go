@@ -405,9 +405,8 @@ func _Py_daylight(ts *ThreadState) int64 {
 // encoding, or NULL with an exception.
 func time_tznames(ts *ThreadState) (otz0, otz1 Value) {
 	lt := get_libc_time(ts)
-	lt.lcl_rwlock.Lock()
-	tzname0, tzname1 := lt.get_tzname(0), lt.get_tzname(1)
-	lt.lcl_rwlock.Unlock()
+	var tzname0, tzname1 string
+	with_lock(&lt.lcl_rwlock, func() { tzname0, tzname1 = lt.get_tzname(0), lt.get_tzname(1) })
 	otz0 = PyUnicode_DecodeLocale(ts, tzname0, cstr("surrogateescape"))
 	if otz0.IsNULL() {
 		return NULL, NULL

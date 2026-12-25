@@ -1423,8 +1423,8 @@ func tzset_basic(ts *ThreadState, lt *libc_time) {
 func tzset(ts *ThreadState) {
 	lt := get_libc_time(ts)
 	lt.lcl_rwlock.Lock()
+	defer lt.lcl_rwlock.Unlock()
 	tzset_basic(ts, lt)
-	lt.lcl_rwlock.Unlock()
 }
 
 /*
@@ -1530,9 +1530,9 @@ func localsub(ts *ThreadState, lt *libc_time, timep time_t, offset int64, tmp *t
 func localtime_r(ts *ThreadState, timep *time_t, tmp *tm) *tm {
 	lt := get_libc_time(ts)
 	lt.lcl_rwlock.Lock()
+	defer lt.lcl_rwlock.Unlock()
 	tzset_basic(ts, lt)
 	tmp = localsub(ts, lt, *timep, 0, tmp)
-	lt.lcl_rwlock.Unlock()
 	return tmp
 }
 
@@ -2067,8 +2067,8 @@ func mktime(ts *ThreadState, tmp *tm) time_t {
 	var mktime_return_value time_t
 	lt := get_libc_time(ts)
 	lt.lcl_rwlock.Lock()
+	defer lt.lcl_rwlock.Unlock()
 	tzset_basic(ts, lt)
 	mktime_return_value = time1(ts, lt, tmp, 0)
-	lt.lcl_rwlock.Unlock()
 	return mktime_return_value
 }

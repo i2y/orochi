@@ -317,9 +317,9 @@ func syslog_syslog_impl(ts *ThreadState, priority int32, message string) Value {
 	// orochi: C keeps the GIL on macOS, where its syslog() is not
 	// thread-safe (gh-98178). The lock is enough.
 	save := PyEval_SaveThread(ts)
-	st.mu.Lock()
-	st.libc.syslog(ts.interp.runtime, priority, message)
-	st.mu.Unlock()
+	with_lock(&st.mu, func() {
+		st.libc.syslog(ts.interp.runtime, priority, message)
+	})
 	PyEval_RestoreThread(save)
 	return Py_None
 }
