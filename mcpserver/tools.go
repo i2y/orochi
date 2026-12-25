@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -33,6 +34,14 @@ func (s *server) runPython(arguments json.RawMessage, ctx context.Context, struc
 	res, err := s.exec.Execute(ctx, code)
 	if err != nil {
 		return toolErrorResult("run_python could not execute the code: " + err.Error())
+	}
+
+	if res.Crash != nil {
+		stack := ""
+		if internal := (*orochi.InternalError)(nil); errors.As(res.Crash, &internal) {
+			stack = "\n" + strings.TrimRight(string(internal.Stack), "\n")
+		}
+		s.logf("the session was lost: %v%s", res.Crash, stack)
 	}
 
 	result := toolTextResult(formatResult(res), resultIsError(res))
