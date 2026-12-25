@@ -44,6 +44,15 @@ type Interpreter struct {
 	// internedOld are the interned strings that internedAge has moved out of
 	// interned, which hold no string alive.
 	internedOld map[string]weak.Pointer[StrObject]
+	// startShare is what the interpreter has of the code of the start that
+	// others have read before it (code_shared.go), or nil. sharedInterned are
+	// the interned strings that it does not have alone: those of startShare,
+	// else staticInterned.
+	startShare     *startShare
+	sharedInterned map[string]*StrObject
+	// keepsInterned is set in an interpreter that makes what others share:
+	// internedAge would take strings out of its table.
+	keepsInterned bool
 
 	// fs_codec is the codec of the file names (CPython's
 	// interp->unicode.fs_codec).
@@ -212,6 +221,12 @@ type Interpreter struct {
 	// the fields the eval loop reads keep their offsets.
 	asyncioTasksHead    asyncioTaskNode
 	asyncioTaskNodeFree *asyncioTaskNode
+
+	// startReads are the marshal data of the code objects that the
+	// interpreter has read, while startReading is set: until the end of its
+	// start (code_shared.go).
+	startReads   []string
+	startReading bool
 
 	// fin is the state of the finalizers of the interpreter's objects
 	// (finalize.go).
@@ -825,7 +840,14 @@ func _PyInterpreterState_Enable(runtime *_PyRuntimeState) PyStatus {
 // interpreter, which keeps a dict for each (staticDicts).
 func alloc_interpreter() *Interpreter {
 	initStaticTypes()
+	share, interned := currentStartShare(), staticInterned
+	if share != nil {
+		interned = share.interned
+	}
 	return &Interpreter{
+		startShare:       share,
+		sharedInterned:   interned,
+		startReading:     true,
 		_whence:          _PyInterpreterState_WHENCE_NOTSET,
 		recursionLimit:   defaultRecursionLimit,
 		intMaxStrDigits:  defaultMaxStrDigits,

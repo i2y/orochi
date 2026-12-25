@@ -1023,9 +1023,20 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 		return
 	}
 	co.coQuickened = true
-	co.code = co.instructions()
 	co.consts = co.coConsts.ObItem
-	if pool := bytecode.Specialize(co.code, co.coExceptiontable, co.coNlocalsplus, len(co.consts)); len(pool) != 0 {
+	var pool []bytecode.PoolConst
+	shared := sharedSpecialized(ts, co)
+	if made := shared.load(); made != nil {
+		co.code, pool, co.coInlineCount = slices.Clone(made.instrs), made.pool, made.ncaches
+	} else {
+		co.code = co.instructions()
+		pool = bytecode.Specialize(co.code, co.coExceptiontable, co.coNlocalsplus, len(co.consts))
+		co.coInlineCount = numberCaches(co.code)
+		if shared != nil {
+			shared.code.Store(&specializedInstrs{slices.Clone(co.code), pool, co.coInlineCount})
+		}
+	}
+	if len(pool) != 0 {
 		consts := make([]Value, len(co.consts), len(co.consts)+len(pool))
 		copy(consts, co.consts)
 		common := commonConstantValues()
@@ -1038,7 +1049,6 @@ func codeQuicken(ts *ThreadState, co *PyCodeObject) {
 		}
 		co.consts = consts
 	}
-	co.coInlineCount = numberCaches(co.code)
 	co.makeCaches(ts)
 	if co.coAOT != nil {
 		aotInstall(co)
@@ -1293,7 +1303,11 @@ func intern_strings(ts *ThreadState, tuple *TupleObject) int {
 			PyErr_SetString(ts, PyExc_SystemError, "non-string found in code slot")
 			return -1
 		}
-		tuple.ObItem[i] = PyUnicode_InternMortal(ts, asStr(v)).value()
+		// orochi: interpreters may share a tuple whose strs are interned
+		// (startShare), which nothing may write to.
+		if w := PyUnicode_InternMortal(ts, asStr(v)).value(); !Is(w, v) {
+			tuple.ObItem[i] = w
+		}
 	}
 	return 0
 }

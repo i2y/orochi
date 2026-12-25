@@ -2127,6 +2127,30 @@ func new_code_refs(data string) *ListObject {
 // executable, not input.
 // static says that str is itself part of the executable, not a copy.
 func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string, static bool) Value {
+	if !static {
+		return readTrusted(ts, str, false, read_object)
+	}
+	if t := codeTemplateOf(ts, str); t != nil {
+		return readTemplate(ts, str, t)
+	}
+	v := readTrusted(ts, str, true, read_object)
+	if !v.IsNULL() && PyCode_Check(v) {
+		noteStartCode(ts, str)
+	}
+	return v
+}
+
+// readTemplate is read_object for the marshal data data, whose template is t.
+func readTemplate(ts *ThreadState, data string, t *codeTemplate) Value {
+	if PySys_Audit(ts, "marshal.loads", PyBytes_FromString(data)) < 0 {
+		return NULL
+	}
+	return t.instantiate(ts)
+}
+
+// readTrusted reads the object of str with read, which is read_object or
+// r_object (without the audit event).
+func readTrusted(ts *ThreadState, str string, static bool, read func(ts *ThreadState, p *RFILE) Value) Value {
 	var rf RFILE
 	rf.static = static
 	rf.allow_code = 1
@@ -2138,7 +2162,7 @@ func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string, static b
 	rf.end = len(str)
 	rf.depth = 0
 	rf.refs = new_code_refs(str)
-	return read_object(ts, &rf)
+	return read(ts, &rf)
 }
 
 // _PyMarshal_WriteObjectToString returns the bytes of x in the format
@@ -2335,8 +2359,14 @@ func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, a
 	rf.refs = new_code_refs(bytes)
 	if len(bytes) >= codeDataMin && bytes[0]&^FLAG_REF == TYPE_CODE {
 		rf.data, rf.static = shareCodeData(bytes, own), true
+		if t := codeTemplateOf(ts, rf.data); t != nil && allow_code != 0 {
+			return readTemplate(ts, rf.data, t)
+		}
 	}
 	result := read_object(ts, &rf)
+	if rf.static && !result.IsNULL() && PyCode_Check(result) {
+		noteStartCode(ts, rf.data)
+	}
 	return result
 }
 

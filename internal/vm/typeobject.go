@@ -164,6 +164,7 @@ func initStaticTypes() {
 		interp := &Interpreter{
 			interned:         make(map[string]*StrObject, staticInternedMin),
 			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
+			keepsInterned:    true,
 		}
 		ts := &ThreadState{interp: interp, cRecursionRemaining: defaultCRecursionLimit, pyRecursionRemaining: defaultRecursionLimit}
 		// init_global_interned_strings: the static strings are interned

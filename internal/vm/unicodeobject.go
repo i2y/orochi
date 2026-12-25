@@ -1372,7 +1372,7 @@ func PyUnicode_InternMortal(ts *ThreadState, s *StrObject) *StrObject {
 // internedLookup returns the interned string whose generalized UTF-8 is key, or
 // nil when there is none or it is one of the old ones (internedAge).
 func internedLookup(interp *Interpreter, key string) *StrObject {
-	if t, ok := staticInterned[key]; ok {
+	if t, ok := interp.sharedInterned[key]; ok {
 		return t
 	}
 	return interp.interned[key]
@@ -1382,7 +1382,7 @@ func internedLookup(interp *Interpreter, key string) *StrObject {
 func internStr(interp *Interpreter, s *StrObject) *StrObject {
 	// The key is the generalized UTF-8, which is one-to-one.
 	key := PyUnicode_AsUTF8(s)
-	if t, ok := staticInterned[key]; ok {
+	if t, ok := interp.sharedInterned[key]; ok {
 		return t
 	}
 	if t, ok := interp.interned[key]; ok {
@@ -1393,7 +1393,7 @@ func internStr(interp *Interpreter, s *StrObject) *StrObject {
 			s = t
 		}
 	}
-	if len(interp.interned) >= max(internedMin, len(interp.internedOld)) && staticInterned != nil {
+	if len(interp.interned) >= max(internedMin, len(interp.internedOld)) && !interp.keepsInterned {
 		internedAge(interp)
 	}
 	s.interned = SSTATE_INTERNED_MORTAL
@@ -1428,7 +1428,7 @@ func internedAge(interp *Interpreter) {
 // internedSize is the number of the interned strings of interp that are not
 // static.
 func internedSize(interp *Interpreter) int {
-	n := len(interp.interned)
+	n := len(interp.interned) + len(interp.sharedInterned) - len(staticInterned)
 	for key, p := range interp.internedOld {
 		if _, young := interp.interned[key]; !young && p.Value() != nil {
 			n++
@@ -1440,7 +1440,7 @@ func internedSize(interp *Interpreter) int {
 // PyUnicode_InternFromString returns the interned str of the generalized
 // UTF-8 s.
 func PyUnicode_InternFromString(ts *ThreadState, s string) *StrObject {
-	if t, ok := staticInterned[s]; ok {
+	if t, ok := ts.interp.sharedInterned[s]; ok {
 		return t
 	}
 	if t, ok := ts.interp.interned[s]; ok {
