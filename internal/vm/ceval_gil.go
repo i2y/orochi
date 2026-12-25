@@ -1484,12 +1484,15 @@ func handle_pending(tstate *ThreadState) int {
 
 	/* GIL drop request */
 	if (breaker & (_PY_GIL_DROP_REQUEST_BIT | _PY_GIL_YIELD_BIT)) != 0 {
+		// orochi: it wants the GIL back, also before it comes to wait for it.
+		tstate.wantsGIL.Store(true)
 		/* Give another thread a chance */
 		_PyThreadState_Detach(tstate)
 
 		/* Other threads may run now */
 
 		_PyThreadState_Attach(tstate)
+		tstate.wantsGIL.Store(false)
 	}
 
 	/* Check for asynchronous exception. */
