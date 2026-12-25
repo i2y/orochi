@@ -705,3 +705,153 @@ host.log("three times as many")
 	}
 	waitGoroutines(t, before)
 }
+
+// TestHostPanicOuterThreadInGreenlet recovers a panic in a function of the host that runs
+// in a greenlet and uses the Thread of the Run, also when the code that panics has been in
+// another greenlet in the meantime.
+func TestHostPanicOuterThreadInGreenlet(t *testing.T) {
+	var outer *orochi.Thread
+	var deep orochi.Object
+	caught := 0
+	it, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, Modules: []*orochi.Module{orochi.NewModule("host", orochi.Members{
+		"panic": orochi.Func("panic", func(*orochi.Thread, orochi.Args) (orochi.Object, error) { panic("mine") }),
+		"middle": orochi.Func("middle", func(*orochi.Thread, orochi.Args) (obj orochi.Object, err error) {
+			defer func() {
+				if r := recover(); r != "mine" {
+					t.Errorf("panic %v", r)
+				}
+				caught++
+				obj = orochi.None
+			}()
+			return outer.Call(deep)
+		}),
+	})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer it.Close()
+	err = it.Run(context.Background(), func(th *orochi.Thread) error {
+		outer = th
+		if err := th.Exec(`
+import greenlet, host, sys
+main = greenlet.getcurrent()
+def deep():
+    if away: main.switch('away')
+    host.panic()
+def g(a):
+    b = a + 1
+    try: raise KeyError
+    except KeyError as e:
+        host.middle()
+        assert sys.exception() is e
+    return a + b
+def top():
+    global away
+    n = 0
+    for away in False, True:
+        x, y = greenlet.greenlet(g), greenlet.greenlet(g)
+        if away:
+            assert x.switch(1) == y.switch(2) == 'away'
+            assert g_in_main() == 7
+        n += x.switch(*() if away else (1,)) + y.switch(*() if away else (2,))
+        assert x.dead and y.dead
+    return n
+def g_in_main():
+    global away
+    away = False
+    try: return g(3)
+    finally: away = True
+`); err != nil {
+			return err
+		}
+		if deep, err = th.Eval("deep"); err != nil {
+			return err
+		}
+		top, err := th.Eval("top")
+		if err != nil {
+			return err
+		}
+		for range 100 {
+			res, err := th.Call(top)
+			if err != nil {
+				return err
+			}
+			if n, err := th.Int(res); n != 16 || err != nil {
+				t.Errorf("top() returns %d, %v", n, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Error(err)
+	}
+	if caught != 500 {
+		t.Errorf("%d panics", caught)
+	}
+}
+
+// TestHostPanicKeepsFilesOfGreenlets: the lock of a file is not taken from a greenlet that
+// waits in the read, and the panic of a greenlet in a read releases it.
+func TestHostPanicKeepsFilesOfGreenlets(t *testing.T) {
+	it, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, Modules: []*orochi.Module{orochi.NewModule("host", orochi.Members{
+		"panic": orochi.Func("panic", func(*orochi.Thread, orochi.Args) (orochi.Object, error) { panic("mine") }),
+		"guard": orochi.Func("guard", func(th *orochi.Thread, args orochi.Args) (obj orochi.Object, err error) {
+			defer func() {
+				if recover() != nil {
+					obj, err = th.NewStr("recovered"), nil
+				}
+			}()
+			return th.Call(args.Arg(0))
+		}),
+	})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer it.Close()
+	if err := it.Exec(context.Background(), `
+import greenlet, host, io
+main = greenlet.getcurrent()
+class Raw(io.RawIOBase):
+    first = None
+    def readable(self): return True
+    def readinto(self, b):
+        first, self.first = self.first, None
+        if first: first()
+        b[:3] = b'abc'
+        return 3
+for i in range(50):
+    raw = Raw()
+    raw.first = lambda: main.switch('waits')
+    r, out = io.BufferedReader(raw), []
+    g = greenlet.greenlet(lambda: out.append(r.read(3)))
+    def f():
+        assert g.switch() == 'waits'
+        host.panic()
+    assert host.guard(f) == 'recovered'
+    try: r.read(1)
+    except RuntimeError as e: assert 'reentrant' in str(e), e
+    else: assert 0, 'the lock is free'
+    g.switch()
+    assert out == [b'abc'], out
+    # In the greenlet itself, and in the main one, which has the lock already.
+    raw.first = host.panic
+    greenlet.greenlet(lambda: host.guard(lambda: r.read(3))).switch()
+    assert r.read(3) == b'abc'
+    raw.first = host.panic
+    assert host.guard(lambda: r.read(3)) == 'recovered' and r.read(3) == b'abc'
+`); err != nil {
+		t.Error(err)
+	}
+	// The panic leaves the greenlet, and the Run.
+	func() {
+		defer func() {
+			if p, ok := recover().(*greenlet.Panic); !ok || p.Value != "mine" {
+				t.Errorf("panic %v", p)
+			}
+		}()
+		it.Exec(context.Background(), "raw.first = host.panic\ngreenlet.greenlet(lambda: r.read(3)).switch()")
+	}()
+	if err := it.Exec(context.Background(), "assert r.read(3) == b'abc'"); err != nil {
+		t.Error(err)
+	}
+}

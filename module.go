@@ -65,7 +65,7 @@ func (i *Interpreter) initHostModule(ts *vm.ThreadState, mod *Module) vm.Value {
 	def := &vm.PyModuleDef{MName: mod.name}
 	def.MExec = func(execTS *vm.ThreadState, module vm.Value) int {
 		thread := &Thread{interp: i, ts: execTS}
-		thread.active.Store(true)
+		thread.enter()
 		defer thread.leave()
 
 		keys := make([]string, 0, len(mod.members))
@@ -179,7 +179,7 @@ func moduleNameOf(ts *vm.ThreadState, module vm.Value) string {
 
 func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, values []vm.Value, kwnames *vm.TupleObject) vm.Value {
 	thread := &Thread{interp: i, ts: ts}
-	thread.active.Store(true)
+	thread.enter()
 	i.enterGreenlet(vm.PyThreadState_GreenletHost(ts), thread)
 	defer thread.leave()
 

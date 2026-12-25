@@ -41,10 +41,18 @@ type HostMark struct {
 	excInfo *errStackItem
 	// The handled exception, the context, the event loop and its task, or nil.
 	exc, context, loop, task *Object
+	// The chunks and the tops of the two stacks of the frames. They are above frame when
+	// the function got its arguments on the stack (vectorcallStack), or while a call
+	// is made ready.
+	data              *datastackChunk
+	frames            *frameChunk
+	dataTop, frameTop int32
 	// The depth of the Python calls and what is left for those of Go code.
 	depth, cRemaining int32
 	// call is ThreadState.hostCall in the function.
 	call uint32
+	// host is ThreadState.hostDepth in the function.
+	host int32
 	// rest is nil for a thread state that has nothing of it, as nearly always.
 	rest *markRest
 }
@@ -63,14 +71,42 @@ type RunMark struct {
 	panicOnFault   bool
 	trace, profile Value
 	sigint         Value // its handler
-	// outer is what the thread state had in hostMarks.
-	outer []HostMark
+	// outer and outerDepth are what the thread state had in hostMarks and hostDepth.
+	outer      []HostMark
+	outerDepth int32
 }
 
-// PyThreadState_MarkHost marks what ts has in a function of the host, or of a Run, which
-// calls the first method of its Thread that can run Python code. The result is for
-// PyThreadState_UnmarkHost.
-func PyThreadState_MarkHost(ts *ThreadState) int32 {
+// PyThreadState_EnterHost begins a function of the host that Python code calls with ts, and
+// PyThreadState_LeaveHost ends it, also when it panics.
+func PyThreadState_EnterHost(ts *ThreadState) { ts.hostDepth++ }
+
+func PyThreadState_LeaveHost(ts *ThreadState) {
+	if n := len(ts.hostMarks); n != 0 && ts.hostMarks[n-1].host == ts.hostDepth {
+		host_unmark(ts)
+	}
+	ts.hostDepth--
+}
+
+// PyThreadState_HostCalls is called before the host's Go code calls what can run Python
+// code: PyThreadState_PanicPasses needs a mark of what ts has in the code of the host that
+// runs now. The first call of a function makes it, for all its calls. own says that the
+// mark is only for this one (PyThreadState_HostCalled): the code is not of the function
+// with the mark, but called by what that calls, as an audit hook, with its Thread.
+func PyThreadState_HostCalls(ts *ThreadState) (own bool) {
+	if n := len(ts.hostMarks); n != 0 && ts.hostMarks[n-1].host == ts.hostDepth {
+		if m := &ts.hostMarks[n-1]; m.frame == ts.currentFrame && m.cRemaining == int32(ts.cRecursionRemaining) {
+			return false
+		}
+		own = true
+	}
+	host_push(ts)
+	return own
+}
+
+// PyThreadState_HostCalled forgets the mark of a call, also when it panics.
+func PyThreadState_HostCalled(ts *ThreadState) { host_unmark(ts) }
+
+func host_push(ts *ThreadState) {
 	n := len(ts.hostMarks)
 	if n == cap(ts.hostMarks) {
 		ts.hostMarks = append(ts.hostMarks, HostMark{})
@@ -78,30 +114,36 @@ func PyThreadState_MarkHost(ts *ThreadState) int32 {
 		ts.hostMarks = ts.hostMarks[:n+1]
 	}
 	host_mark(ts, &ts.hostMarks[n])
-	return int32(n + 1)
 }
 
-// PyThreadState_UnmarkHost forgets the mark at the end of the function, also when it
-// panics.
-func PyThreadState_UnmarkHost(ts *ThreadState, mark int32) {
-	if n := int(mark) - 1; n < len(ts.hostMarks) {
-		clear(ts.hostMarks[n+1:])
+// host_unmark forgets the innermost mark.
+func host_unmark(ts *ThreadState) {
+	if n := len(ts.hostMarks) - 1; n >= 0 {
 		m := &ts.hostMarks[n]
-		m.frame, m.excInfo, m.exc, m.context, m.loop, m.task, m.rest = nil, nil, nil, nil, nil, nil, nil
+		*m = HostMark{}
 		ts.hostMarks = ts.hostMarks[:n]
 	}
 }
 
 // host_mark writes what ts has into mark, which is empty.
 func host_mark(ts *ThreadState, mark *HostMark) {
+	if ts.heldFrame != nil {
+		settleHeldTraceback(ts) // of the exception that the program handles: thread_unwind forgets it
+	}
 	interp := ts.interp
 	call := ts.hostCall + 1
 	ts.hostCall = call
-	mark.call = call
+	mark.call, mark.host = call, ts.hostDepth
 	mark.depth, mark.cRemaining = int32(interp.recursionLimit-ts.pyRecursionRemaining), int32(ts.cRecursionRemaining)
 	frame, excInfo, context, loop, task := ts.currentFrame, ts.excInfo, ts.contextState.context.O, ts.asyncioRunningLoop.O, ts.asyncioRunningTask.O
 	exc := excInfo.excValue.O
 	mark.frame, mark.excInfo, mark.exc, mark.context, mark.loop, mark.task = frame, excInfo, exc, context, loop, task
+	if data := ts.datastack; data != nil {
+		mark.data, mark.dataTop = data, int32(data.top)
+	}
+	if frames := ts.framestack; frames != nil {
+		mark.frames, mark.frameTop = frames, int32(frames.top)
+	}
 	if ts.thread.session != nil || ts.tracing|len(ts.reprStack)|len(ts.sandboxPins)|len(ts.checkedFrames) != 0 ||
 		interp.importLock.thread.Load() == ts || interp.warnings.lock.thread.Load() == ts {
 		mark.rest = host_mark_rest(ts)
@@ -142,19 +184,18 @@ func lock_count(ts *ThreadState, m *_PyRecursiveMutex) int {
 	return int(m.level) + 1
 }
 
-// PyThreadState_PanicPasses is called by the deferred function of what the host calls,
-// with r, a panic that it has recovered, and the mark of the
-// function of the host, and raises r again: a function of the host may
-// recover it next. A mistake of orochi's own code ends the run at once, as nobody would
-// know of it afterwards. After a panic of the host's Go code the thread state gets back
-// what it had when the function of the host began.
-func PyThreadState_PanicPasses(ts *ThreadState, mark int32, r any) {
+// PyThreadState_PanicPasses is called by the deferred function of what the host calls
+// (PyThreadState_HostCalls), with r, a panic that it has recovered, and raises r again: the
+// code of the host may recover it next. A mistake of orochi's own code ends the run at once,
+// as nobody would know of it afterwards. After a panic of the host's Go code the thread
+// state gets back what it had when the code of the host began.
+func PyThreadState_PanicPasses(ts *ThreadState, r any) {
 	rt := ts.interp.runtime
 	if _, exit := r.(runExit); !exit && rt.end.ch != nil && !rt.end.ended.Load() && ts.thread.panicked == nil {
 		if f, origin := run_fault_of(ts, r); f != nil {
 			run_end_by(rt, f)
-		} else if origin == panicOfHost {
-			host_panicked(ts, &ts.hostMarks[mark-1])
+		} else if n := len(ts.hostMarks); origin == panicOfHost && n != 0 {
+			host_panicked(ts, &ts.hostMarks[n-1])
 		}
 	}
 	panic(r)
@@ -173,6 +214,7 @@ func PyThreadState_EnterRun(ts *ThreadState) *RunMark {
 		trace:        ts.traceObj, profile: ts.profileObj,
 	}
 	mark.outer, ts.hostMarks = ts.hostMarks, nil
+	mark.outerDepth, ts.hostDepth = ts.hostDepth, 0
 	host_mark(ts, &mark.HostMark)
 	return mark
 }
@@ -180,7 +222,7 @@ func PyThreadState_EnterRun(ts *ThreadState) *RunMark {
 // PyThreadState_LeaveRun ends the use of ts by a Run, and gives the
 // goroutine its setting back.
 func PyThreadState_LeaveRun(ts *ThreadState, mark *RunMark) {
-	ts.hostMarks = mark.outer
+	ts.hostMarks, ts.hostDepth = mark.outer, mark.outerDepth
 	ts.thread.gone.Store(true)
 	debug.SetPanicOnFault(mark.panicOnFault)
 }
@@ -250,7 +292,7 @@ func thread_give_up(ts *ThreadState) bool {
 // ts has the GIL.
 func thread_unwind(ts *ThreadState, mark *HostMark) {
 	interp, had := ts.interp, mark.had()
-	frames_unwind(ts, mark.frame)
+	frames_unwind(ts, mark)
 
 	// What the Go code of the functions that have not ended would have put back.
 	ts.forgetHeldTraceback()
@@ -286,8 +328,9 @@ func thread_unwind(ts *ThreadState, mark *HostMark) {
 	files_unwind(ts, mark)
 }
 
-// frames_unwind ends the frames of ts down to base.
-func frames_unwind(ts *ThreadState, base *_PyInterpreterFrame) {
+// frames_unwind ends the frames of ts down to that of mark.
+func frames_unwind(ts *ThreadState, mark *HostMark) {
+	base := mark.frame
 	unwinds := ts.unwinds
 	ts.unwinds = true
 	_Py_set_eval_breaker_bit(ts, _PY_UNWIND_BIT)
@@ -312,12 +355,12 @@ func frames_unwind(ts *ThreadState, base *_PyInterpreterFrame) {
 			}
 		}
 		last.special |= frameEntry
-		stacks_settle(ts, frame)
+		stacks_settle(ts, frame, mark)
 		import_release(ts)
 		greenlet_unwind(ts)
 		_PyEval_EvalFrameDefault(ts, frame, false, evalFastFailed)
 	}
-	stacks_settle(ts, base)
+	stacks_settle(ts, nil, mark)
 	PyErr_Clear(ts)
 }
 
@@ -354,36 +397,48 @@ func locks_unwind(ts *ThreadState, frame *_PyInterpreterFrame) {
 	}
 }
 
-// stacks_settle takes the frames above frame off the stacks of ts, those that were pushed for
-// a call that has not begun.
-func stacks_settle(ts *ThreadState, frame *_PyInterpreterFrame) {
+// stacks_settle takes what is above frame off the stacks of ts, frames that were pushed for
+// a call that has not begun and arguments, but nothing that mark has. With nil for frame
+// they get back the tops of mark.
+func stacks_settle(ts *ThreadState, frame *_PyInterpreterFrame, mark *HostMark) {
 	for frame != nil && frame.owner != FRAME_OWNED_BY_THREAD {
 		frame = frame.previous
 	}
 	for chunk := ts.framestack; chunk != nil; chunk = chunk.previous {
 		ts.framestack = chunk
-		for chunk.top > 0 && &chunk.frames[chunk.top-1] != frame {
+		floor := 0
+		if chunk == mark.frames {
+			floor = int(mark.frameTop)
+		}
+		for chunk.top > floor && &chunk.frames[chunk.top-1] != frame {
 			chunk.top--
 			chunk.frames[chunk.top].clearSpecial()
 		}
-		if chunk.top > 0 {
+		if chunk.top > 0 || chunk == mark.frames {
 			break
 		}
 	}
-	for ts.datastack != nil {
-		chunk := ts.datastack
-		if frame != nil && len(frame.localsplus) != 0 {
+	// A frame without registers is nowhere on the data stack: the next one tells.
+	for frame != nil && (frame.owner != FRAME_OWNED_BY_THREAD || len(frame.localsplus) == 0) {
+		frame = frame.previous
+	}
+	for chunk := ts.datastack; chunk != nil; chunk = ts.datastack {
+		top := 0
+		if chunk == mark.data {
+			top = int(mark.dataTop)
+		}
+		if frame != nil {
 			at := uintptr(unsafe.Pointer(&frame.localsplus[0])) - uintptr(unsafe.Pointer(&chunk.data[0]))
 			if i := int(at / unsafe.Sizeof(Value{})); at < uintptr(len(chunk.data))*unsafe.Sizeof(Value{}) {
-				chunk.top = i + len(frame.localsplus)
-				break
+				top = max(top, i+len(frame.localsplus))
 			}
 		}
-		chunk.top = 0
-		if chunk.previous == nil {
+		chunk.top = top
+		if top > 0 || chunk == mark.data || chunk.previous == nil {
 			break
 		}
-		ts.datastack, chunk.previous = chunk.previous, nil
+		ts.datastack, chunk.previous = chunk.previous, nil // as _PyThreadState_PopFrame
+		ts.spareChunk = chunk
 	}
 }
 

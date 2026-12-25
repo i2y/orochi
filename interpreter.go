@@ -371,7 +371,7 @@ func startInterrupted(cause, err error) error {
 // calls Options.Audit with the event's arguments.
 func (i *Interpreter) callAuditHook(ts *vm.ThreadState, event string, args vm.Value) int {
 	thread := &Thread{interp: i, ts: ts}
-	thread.active.Store(true)
+	thread.enter()
 	i.enterGreenlet(vm.PyThreadState_GreenletHost(ts), thread)
 	defer thread.leave()
 	n := vm.PyTuple_Size(ts, args)

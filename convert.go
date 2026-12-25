@@ -70,8 +70,7 @@ func (t *Thread) Int(obj Object) (int64, error) {
 		return 0, err
 	}
 	if !vm.PyObject_IsPlain(obj.value) {
-		t.begins()
-		defer t.passes()
+		defer t.passes(t.begins())
 	}
 	v := vm.PyLong_AsLongLong(t.ts, obj.value)
 	if v == -1 && vm.PyErr_Occurred(t.ts) != nil {
@@ -92,8 +91,7 @@ func (t *Thread) uint(obj Object) (uint64, error) {
 // and __index__ are accepted. The result is a copy the caller may change.
 func (t *Thread) BigInt(obj Object) (*big.Int, error) {
 	t.check()
-	t.begins()
-	defer t.passes()
+	defer t.passes(t.begins())
 	if err := t.checkObject(obj); err != nil {
 		return nil, err
 	}
@@ -116,8 +114,7 @@ func (t *Thread) Float(obj Object) (float64, error) {
 		return 0, err
 	}
 	if !vm.PyObject_IsPlain(obj.value) {
-		t.begins()
-		defer t.passes()
+		defer t.passes(t.begins())
 	}
 	v := vm.PyFloat_AsDouble(t.ts, obj.value)
 	if v == -1 && vm.PyErr_Occurred(t.ts) != nil {
@@ -171,8 +168,7 @@ func (t *Thread) FromGo(x any) (Object, error) {
 	switch x.(type) {
 	case nil, bool, int, int64, float64, string, []byte, Object:
 	default:
-		t.begins()
-		defer t.passes()
+		defer t.passes(t.begins())
 	}
 	return t.fromGoValue(reflect.ValueOf(x), 0)
 }
@@ -314,8 +310,7 @@ func pythonFieldName(field reflect.StructField) (string, bool) {
 // 1,024 items) and the memory limit stop the conversion of many items.
 func (t *Thread) ToGo(obj Object, dst any) error {
 	t.check()
-	t.begins()
-	defer t.passes()
+	defer t.passes(t.begins())
 	if err := t.checkObject(obj); err != nil {
 		return err
 	}

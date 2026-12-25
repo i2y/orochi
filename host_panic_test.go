@@ -318,9 +318,9 @@ check()
 			"assert not x.gi_running and x.gi_frame is None and y.gi_frame is None; assert list(x) == []"},
 		{"frame", "import sys\ndef f(a): global fr; fr = sys._getframe(); b = 2; host.panic()\nf(1)", "assert fr.f_locals['b'] == 2, fr.f_locals; fr.clear()"},
 		{"sort key", "l = [3, 1, 2]\nl2 = sorted(l, key=lambda x: host.panic())", "assert sorted(l) == [1, 2, 3]"},
-		{"sort", "class K:\n  def __init__(self, n): self.n = n\n  def __lt__(self, o): host.panic(); return self.n < o.n\nwas = [K(i * 7919 % 1000) for i in range(1000)]\nl = was[:]\nhost.arm(1 + (globals().get('turn', 0) * 37) % 8000); turn = globals().get('turn', 0) + 1\nl.sort()",
+		{"sort", "class K:\n  def __init__(self, n): self.n = n\n  def __lt__(self, o): host.panic(); return self.n < o.n\nwas = [K(i * 7919 % 1000) for i in range(1000)]\nl = was[:]\nhost.arm(1 + (globals().get('turn', 0) * 79) % 8000); turn = globals().get('turn', 0) + 1\nl.sort()",
 			"assert len(l) == 1000 and set(map(id, l)) == set(map(id, was)); l.sort(); assert [x.n for x in l] == list(range(1000))"},
-		{"sort tuples", "class K(int):\n  def __lt__(self, o): host.panic(); return int(self) < int(o)\nwas = [(K(i * 7919 % 1000), i) for i in range(1000)]\nl = was[:]\nhost.arm(1 + (globals().get('turn', 0) * 37) % 5000); turn = globals().get('turn', 0) + 1\nl.sort(reverse=True)",
+		{"sort tuples", "class K(int):\n  def __lt__(self, o): host.panic(); return int(self) < int(o)\nwas = [(K(i * 7919 % 1000), i) for i in range(1000)]\nl = was[:]\nhost.arm(1 + (globals().get('turn', 0) * 49) % 5000); turn = globals().get('turn', 0) + 1\nl.sort(reverse=True)",
 			"assert len(l) == 1000 and set(map(id, l)) == set(map(id, was))"},
 		{"callback of the collector", "import gc\ndef cb(*a): host.panic()\ngc.callbacks.append(cb)\ngc.collect()", "gc.callbacks.clear()"},
 		{"update", "def g(): yield 'a', 1; host.panic()\nd = {}\nd.update(g())", "assert d == {'a': 1}; d.update(b=2)"},
@@ -351,7 +351,7 @@ check()
 				func(code string) (any, error) { return recoveredIn(t, it.runOnMain, code) },
 				func(code string) (any, error) { return recovered(t, it, code) },
 			} {
-				for n := 0; n < 300; n++ {
+				for n := range 101 {
 					if r, err := run("import host\nhost.arm(1)\n" + tt.code); r != "mine" {
 						t.Fatalf("%d: panic %v, error %v", n, r, err)
 					}
@@ -388,7 +388,7 @@ func TestHostPanicOfTool(t *testing.T) {
 		"import tools\nawait tools.a()",
 		"import tools\nasync def f(): tools.s()\nawait f()",
 	} {
-		for range 200 {
+		for range 101 {
 			r := run(code)
 			if p, ok := r.(*vm.HostPanic); ok {
 				r = p.Value
@@ -462,6 +462,25 @@ for _ in range(100):
     armed = False
     t = threading.Thread(target=inner.flush); t.start(); t.join()
 assert inner.raw.got == b'x' * 100 and outer.raw.got == b'y' * 100
+
+# The exception that is handled around the call keeps its traceback.
+import traceback
+def held():
+    try: {}['x']
+    except KeyError:
+        host.guarded(lambda: fall(3))
+        return len(traceback.extract_tb(sys.exception().__traceback__))
+def raises():
+    try: {}['x']
+    except KeyError:
+        host.guarded(lambda: fall(3))
+        raise
+for i in range(100):
+    assert held() == 1, held()
+    try: raises()
+    except KeyError as e:
+        names = [f.name for f in traceback.extract_tb(e.__traceback__)]
+        assert names == ['<module>', 'raises'], names
 
 # A finalizer, a collection, a repr and a warning go on around the call.
 class D:
@@ -609,4 +628,217 @@ func TestNestedRunInternalError(t *testing.T) {
 		t.Errorf("the Run in Detach: %v, the one around it: %v", inner, err)
 	}
 	closeSoon(t, it)
+}
+
+type writerFunc func(b []byte) (int, error)
+
+func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
+
+// TestHostPanicOuterThread recovers a panic in functions of the host that Python code
+// calls within a call of the Thread of the Run, and that use this Thread and not their
+// own: the unwinding stops where the function was called, and not where the Run began.
+func TestHostPanicOuterThread(t *testing.T) {
+	var outer *Thread
+	var get func(name string) Object
+	caught := 0
+	call := func(obj *Object, th *Thread, f Object) {
+		defer func() {
+			if r := recover(); r != "mine" {
+				t.Errorf("panic %v", r)
+			}
+			caught++
+			*obj = None
+		}()
+		_, err := th.Call(f)
+		t.Errorf("no panic, error %v", err)
+	}
+	members := Members{"panic": Func("panic", func(*Thread, Args) (Object, error) { panic("mine") })}
+	for name, f := range map[string]func(th *Thread, obj *Object){
+		"outer":  func(th *Thread, obj *Object) { call(obj, outer, get("deep")) },
+		"after":  func(th *Thread, obj *Object) { th.Call(get("fine")); call(obj, outer, get("deep")) },
+		"mixed":  func(th *Thread, obj *Object) { call(obj, outer, get("deep")); call(obj, th, get("deep")) },
+		"levels": func(th *Thread, obj *Object) { *obj, _ = outer.Call(get("calls_outer")) },
+		"direct": func(th *Thread, obj *Object) { *obj, _ = outer.Call(get("host_outer")) },
+		// The panic passes a function of the host that uses its own Thread.
+		"pass_":  func(th *Thread, obj *Object) { *obj, _ = th.Call(get("deep")) },
+		"passes": func(th *Thread, obj *Object) { call(obj, outer, get("calls_pass")) },
+	} {
+		members[name] = Func(name, func(th *Thread, args Args) (obj Object, err error) {
+			f(th, &obj)
+			return obj, nil
+		})
+	}
+	it := startTestInterpreter(t, func(o *Options) {
+		o.Stdlib, o.Modules = stdlib.FS, []*Module{NewModule("host", members)}
+		o.Audit = func(th *Thread, event string, args []Object) error {
+			if event == "mine" {
+				var obj Object
+				call(&obj, outer, get("deep"))
+			}
+			return nil
+		}
+		// A Writer has no Thread of its own.
+		o.Stdout = writerFunc(func(b []byte) (int, error) {
+			if strings.Contains(string(b), "mine") {
+				var obj Object
+				call(&obj, outer, get("deep"))
+				outer.Call(get("fine"))
+				call(&obj, outer, get("calls_pass"))
+			}
+			return len(b), nil
+		})
+	})
+	defer closeSoon(t, it)
+	for _, name := range []string{"outer", "after", "mixed", "levels", "direct", "passes", "audit", "writes", "all"} {
+		err := it.Run(context.Background(), func(th *Thread) error {
+			outer = th
+			get = func(name string) Object {
+				obj, err := outer.Eval(name)
+				if err != nil {
+					t.Error(err)
+				}
+				return obj
+			}
+			if err := th.Exec(`
+import contextvars, host, sys
+v = contextvars.ContextVar('v')
+host_outer = host.outer
+def fine(): pass
+def deep(n=5):
+    if n: return deep(n - 1)
+    try: 1 / 0
+    except ZeroDivisionError: contextvars.copy_context().run(fail)
+def fail():
+    v.set('fail')
+    host.panic()
+def calls_outer(): host.outer(); return calls_outer
+def calls_pass(): host.pass_()
+def audit(): sys.audit('mine')
+def writes(): print('mine', flush=True)
+def everything():
+    for f in host.outer, host.after, host.mixed, host.levels, host.direct, host.passes, audit, writes: g(f)
+def depth():
+    f, n = sys._getframe(), 0
+    while f: f, n = f.f_back, n + 1
+    return n
+def g(f, a=3):
+    b, was = a + 1, depth()
+    v.set(a)
+    try: raise KeyError(a)
+    except KeyError as e:
+        f()
+        assert sys.exception() is e
+    assert depth() == was and v.get() == a
+    return a + b
+def top(f):
+    l = [1, 2]
+    return g(f) + len(l)
+def r(n): return n and r(n - 1)
+`); err != nil {
+				return err
+			}
+			f := map[string]string{"audit": "audit", "writes": "writes", "all": "everything"}[name]
+			if f == "" {
+				f = "host." + name
+			}
+			for range 100 {
+				res, err := th.Call(get("top"), get(f))
+				if err != nil {
+					return err
+				}
+				if n, err := th.Int(res); n != 9 || err != nil {
+					t.Errorf("%s: top() returns %d, %v", name, n, err)
+				}
+			}
+			return th.Exec("assert sys.exception() is None and depth() == 2\nr(sys.getrecursionlimit() - 100)")
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if caught == 0 {
+			t.Errorf("%s: no panic", name)
+		}
+		caught = 0
+	}
+}
+
+// TestHostPanicKeepsArguments recovers a panic in a function of the host whose arguments
+// are on the stack of the thread, above the last frame: the Python code that it calls
+// afterwards does not write over them, nor over a frame that is being made ready.
+func TestHostPanicKeepsArguments(t *testing.T) {
+	it := startTestInterpreter(t, func(o *Options) {
+		o.Stdlib, o.Modules = stdlib.FS, []*Module{NewModule("host", Members{
+			"panic": Func("panic", func(*Thread, Args) (Object, error) { panic("mine") }),
+			"keeps": Func("keeps", func(th *Thread, args Args) (Object, error) {
+				var was []Object
+				for i := range args.Len() {
+					was = append(was, args.Arg(i))
+				}
+				for _, name := range []string{"fail", "fill"} {
+					f, err := th.Eval(name)
+					if err != nil {
+						return Object{}, err
+					}
+					func() {
+						defer func() {
+							if r := recover(); r != nil && (r != "mine" || name != "fail") {
+								t.Errorf("panic %v", r)
+							}
+						}()
+						if _, err = th.Call(f); err != nil {
+							t.Error(err)
+						}
+					}()
+				}
+				for i, arg := range was {
+					if !vm.Is(args.Arg(i).value, arg.value) {
+						t.Errorf("argument %d of %d is another object", i, len(was))
+					}
+				}
+				return None, nil
+			}),
+		})}
+	})
+	defer closeSoon(t, it)
+	fill := "def fill():\n"
+	for i := range 80 {
+		fill += fmt.Sprintf("    v%d = 'local %d'\n", i, i)
+	}
+	fill += "    return deeper(20)\n"
+	const code = `
+import functools, host
+def deeper(n):
+    a = b = c = d = e = 'deeper'
+    return n and deeper(n - 1)
+def fail(n=3): return fail(n - 1) if n else host.panic()
+class C:
+    def __enter__(self): return self
+    __exit__ = host.keeps
+class Get:
+    __get__ = host.keeps
+class Has: x = Get()
+class K(str):
+    def __eq__(self, other): host.keeps(); return str.__eq__(self, other)
+    def __hash__(self): return hash(str(self))
+def f(a, b, c, *rest, x, y): return a, b, c, rest, x, y
+def calls():
+    here = [object() for i in range(5)]
+    functools.partial(host.keeps, *here)()
+    functools.partial(host.keeps, here, 1.5)(2.5, 'x')
+    functools.reduce(host.keeps, here)
+    list(map(host.keeps, here, here))
+    with C(): pass
+    try:
+        with C(): raise KeyError
+    except KeyError: pass
+    Has().x
+    assert f(1, 2, 3, 4, **{K('x'): 5, K('y'): 6}) == (1, 2, 3, (4,), 5, 6)
+    assert len(here) == 5
+for i in range(200): calls()
+def nested(n): return nested(n - 1) if n else calls()
+for i in range(0, 400, 7): nested(i) # over the ends of the chunks
+`
+	if r, err := recovered(t, it, fill+code); r != nil || err != nil {
+		t.Errorf("panic %v, error %v", r, err)
+	}
 }

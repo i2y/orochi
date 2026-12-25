@@ -150,6 +150,14 @@ func (th *greenletThread) running() *greenletState {
 	return th.current.s
 }
 
+// greenlet_running is running for a thread that may use no greenlets: nil then.
+func greenlet_running(ts *ThreadState) *greenletState {
+	if ts.greenlets == nil {
+		return nil
+	}
+	return ts.greenlets.running()
+}
+
 // greenletRegs is the part of the thread state that each greenlet has for
 // itself: C's PythonState and ExceptionState.
 type greenletRegs struct {
@@ -200,6 +208,7 @@ type greenletRegs struct {
 	sqliteCalls                     []cancelUnblocker
 	sqliteCallbacks, sqliteCompiles []uintptr
 	hostMarks                       []HostMark
+	hostDepth                       int32
 
 	// whatFrame and whatEvent are the event of a callback that the greenlet is
 	// in (reportedEvent). orochi: C leaves what_event to the thread, and takes
@@ -229,7 +238,7 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 	r.recursionHeadroom = ts.recursionHeadroom
 	r.aotRec, r.aotRefused = ts.aotRec, ts.aotRefused
 	r.heldDepth = ts.heldDepth
-	r.hostMarks = ts.hostMarks
+	r.hostMarks, r.hostDepth = ts.hostMarks, ts.hostDepth
 	r.whatFrame, r.whatEvent = ts.whatFrame, ts.whatEvent
 	r.stackUsed = goroutine_stack_used()
 	if ts.sqliteTLS != nil {
@@ -278,7 +287,7 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	ts.contextState.contextVer++ // the cached values of context variables
 	ts.aotRec, ts.aotRefused = r.aotRec, r.aotRefused
 	ts.heldDepth = r.heldDepth
-	ts.hostMarks = r.hostMarks
+	ts.hostMarks, ts.hostDepth = r.hostMarks, r.hostDepth
 	ts.finalizers, ts.finalizing, ts.finalizerPass = r.finalizers, r.finalizing, r.finalizerPass
 	ts.lateFrame = r.lateFrame
 	if r.finalizers != 0 && _PyThreadState_IsAttached(ts) {
@@ -866,7 +875,8 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 	if r != nil {
 		sig = greenletSignal{why: greenletPanics, panicked: greenlet_panicked(ts, r)}
 		if p, ok := sig.panicked.(*GreenletPanic); ok && p.origin == panicOfHost && !s.ends && _PyThreadState_IsAttached(ts) {
-			frames_unwind(ts, nil) // the frames of the main greenlet: PyThreadState_HostPanicked
+			frames_unwind(ts, &HostMark{}) // the frames of the main greenlet: PyThreadState_HostPanicked
+			files_unwind(ts, &HostMark{})
 		}
 	}
 	if s.ends {

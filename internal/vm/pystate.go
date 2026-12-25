@@ -773,8 +773,10 @@ type ThreadState struct {
 	hostScope *HostScope
 
 	// hostMarks are the marks of the functions of the host that run on the thread,
-	// and hostCall counts them (runtime_unwind.go).
+	// hostDepth is how many run, one in the other, in the running greenlet, and hostCall
+	// counts the marks (runtime_unwind.go).
 	hostMarks []HostMark
+	hostDepth int32
 	hostCall  uint32
 
 	// aotRec is the deopt buffer of the frameless compiled code that runs on

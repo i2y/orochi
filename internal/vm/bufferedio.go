@@ -380,6 +380,8 @@ type buffered struct {
 	owner uint64 // C's volatile unsigned long owner
 	// hostCall is that of the thread state when it took the lock (thread_unwind).
 	hostCall uint32
+	// greenlet is the one that has the lock, if the thread uses greenlets.
+	greenlet *greenletState
 
 	bufferSize int
 	bufferMask int
@@ -548,6 +550,9 @@ func bufferedEnter(ts *ThreadState, self *buffered) bool {
 		return false
 	}
 	self.owner, self.hostCall = PyThread_get_thread_ident(ts), ts.hostCall
+	if ts.greenlets != nil {
+		self.greenlet = ts.greenlets.running()
+	}
 	return true
 }
 
@@ -592,6 +597,9 @@ func bufferedEnterFailed(ts *ThreadState, self *buffered) bool {
 
 func LEAVE_BUFFERED(self *buffered) {
 	self.owner = 0
+	if self.greenlet != nil {
+		self.greenlet = nil
+	}
 	bufferedReleaseLock(self.lock)
 }
 
