@@ -53,6 +53,41 @@ for i in range(20):  # the calls are specialized
     with_handler(resizer(b, log), call_dropped, [functools.partial(memoryview, b), interrupted(5)])
     print(log)
 
+# The handler sees the old value of the variable, can write it, and when it
+# raises the variable keeps what it had.
+def variable(f):
+    r = 'old'
+    r = f()
+    return r
+def variable_ex(f, args=()):
+    r = 'old'
+    r = f(*args)
+    return r
+def variable_method(it):
+    r = 'old'
+    r = it.__next__()
+    return r
+def variable_kept(f):
+    r = 'old'
+    try: r = f()
+    except KeyError: pass
+    return r
+def looks(log, write=None, raises=None):
+    def look(signum, frame):
+        while 'r' not in frame.f_code.co_varnames: frame = frame.f_back
+        log.append(frame.f_locals['r'])
+        if write: frame.f_locals['r'] = write
+        if raises: raise raises
+    return look
+def one(value):
+    return map(operator.itemgetter(1), zip(map(_thread.interrupt_main, [signal.SIGINT]), [value]))
+for i in range(20):
+    for f, make in (variable, interrupted), (variable_ex, interrupted), (variable_method, one), (variable_kept, interrupted):
+        log = []; print(f.__name__, with_handler(looks(log), f, make(5)), log)
+        log = []; print(f.__name__, with_handler(looks(log, 'written'), f, make(5)), log)
+    log = []; print(with_handler(looks(log, None, KeyError), variable_kept, interrupted(5)), log)
+    log = []; print(with_handler(looks(log, 'written', KeyError), variable_kept, interrupted(5)), log)
+
 def loop(it):
     for x in it:
         y = bytes(x); x = None

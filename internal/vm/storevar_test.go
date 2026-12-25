@@ -909,3 +909,95 @@ for f in fs:
             for l in log: print('   ', *l)
 `)
 }
+
+// TestStoreVariableForgotten has loops that end before an instruction with the store of another one right before it: no
+// event and no store of that one may come. While the callback of a store runs, the value has the exports that it has on
+// the stack in C.
+func TestStoreVariableForgotten(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis
+M = sys.monitoring; E = M.events
+def g(v): return v
+def ends(xs, x, y):
+    for x in xs: y = g(5); break
+    return x, y
+def ends_twice(xs, x, y):
+    for n in g((0, 1)):
+        for x in xs: y = g(n); break
+        x = [x, y]
+    return x, y
+def views(b, x):
+    x = g(memoryview(b))
+    x = bytes(x)
+    for x in map(memoryview, [b]): x = bytes(x)
+    x = memoryview(b)[1:]
+    x = None
+    b.append(9)
+    return x, bytes(b)
+def run(f, *args, resize=None, events=E.INSTRUCTION):
+    c = f.__code__; log = []; names = {i.offset: (i.opname, i.argval) for i in dis.get_instructions(c)}
+    def at(code, off):
+        name, arg = names[off]
+        if name.startswith('STORE_FAST'):
+            log.append((name, arg, {k: repr(v) for k, v in sorted(sys._getframe(1).f_locals.items()) if k in 'xy' and k != 'b' and not isinstance(v, memoryview)}))
+            if resize is not None:
+                try: resize.append(1); log.append('resized')
+                except BufferError as e: log.append(str(e))
+    def left(code, src, dst):
+        log.append('left')
+    M.use_tool_id(4, 't'); M.register_callback(4, E.INSTRUCTION, at); M.register_callback(4, E.BRANCH_LEFT, left)
+    M.set_local_events(4, c, events)
+    try: r = f(*args)
+    finally: M.set_local_events(4, c, 0); M.register_callback(4, E.INSTRUCTION, None); M.register_callback(4, E.BRANCH_LEFT, None); M.free_tool_id(4)
+    print(f.__name__, r, *log, sep='\n    ')
+for events in E.INSTRUCTION, E.INSTRUCTION | E.BRANCH_LEFT, E.INSTRUCTION | E.BRANCH_RIGHT, E.INSTRUCTION | E.LINE:
+    for f in ends, ends_twice:
+        run(f, [], 'x', 'y', events=events); run(f, [1, 2], 'x', 'y', events=events)
+b = bytearray(b'abc')
+run(views, b, 0, resize=b)
+`)
+}
+
+// TestStoreVariableBranchJump has a callback of BRANCH_LEFT that jumps: the item of the loop is not stored, no event of a
+// store comes, and the frame does not keep the old value of the variable. (CPython 3.15.3 ends with a segmentation fault
+// here.)
+func TestStoreVariableBranchJump(t *testing.T) {
+	checkOutput(t, `
+import sys, dis, gc, warnings
+warnings.simplefilter('ignore')  # the jump gives None to y and z
+M = sys.monitoring; E = M.events
+class Seen:
+    def __repr__(self): return 'seen'
+    def __del__(self): gone.append('gone')
+def g(v): return v
+def f(xs):
+    x = Seen()
+    for x in xs:
+        y = g(5)
+        z = 'z'
+        x = None
+        gc.collect()
+        return y, z, list(gone)
+c = f.__code__; stores = {i.offset: i.argval for i in dis.get_instructions(c) if i.opname == 'STORE_FAST'}
+def left(code, src, dst):
+    if jumps: sys._getframe(1).f_lineno = jumps.pop()
+    if off: M.set_local_events(4, c, 0)
+def at(code, offset):
+    if offset in stores: log.append((stores[offset], repr(sys._getframe(1).f_locals.get(stores[offset]))))
+M.use_tool_id(4, 't'); M.register_callback(4, E.INSTRUCTION, at); M.register_callback(4, E.BRANCH_LEFT, left)
+for off in True, False:
+    for to in 2, 3, 4, 5:
+        log = []; gone = []; jumps = [c.co_firstlineno + to]
+        M.set_local_events(4, c, E.INSTRUCTION | E.BRANCH_LEFT)
+        print(off, to, f([1]), log)
+M.set_local_events(4, c, 0); M.free_tool_id(4)
+`, `True 2 (5, 'z', ['gone']) [('x', 'None')]
+True 3 (5, 'z', ['gone']) [('x', 'None')]
+True 4 (None, 'z', ['gone']) [('x', 'None')]
+True 5 (None, None, ['gone']) [('x', 'None')]
+False 2 (5, 'z', ['gone']) [('x', 'None'), ('x', 'seen'), ('y', 'None'), ('z', 'None'), ('x', '1')]
+False 3 (5, 'z', ['gone']) [('x', 'None'), ('y', 'None'), ('z', 'None'), ('x', 'seen')]
+False 4 (None, 'z', ['gone']) [('x', 'None'), ('z', 'None'), ('x', 'seen')]
+False 5 (None, None, ['gone']) [('x', 'None'), ('x', 'seen')]
+`)
+}

@@ -1882,7 +1882,7 @@ resume:
 				if branches {
 					// The callback comes before the store in C, and a jump of
 					// its own leaves the item out.
-					n := ts.holdResult(next)
+					n, at := ts.holdResult(next), frame.instrPtr
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
 					ts.dropResults(n)
 					if dest < 0 {
@@ -1890,7 +1890,7 @@ resume:
 						mode = loopUnwind
 						goto handle
 					}
-					if dest != pc+1 {
+					if dest != pc+1 || frame.instrPtr != at { // the jump can go to pc+1 too
 						monitoringForgetStore(frame)
 						pc = dest
 						continue
