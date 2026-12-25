@@ -1502,7 +1502,10 @@ def snap(frame):
 def states(run):
     seen = set()
     def tracer(frame, event, arg):
-        frame.f_trace_opcodes = True
+        # Only in the functions that run again after this: the opcode events of
+        # another one, such as the callback of a weak reference that comes now,
+        # would keep the monitoring on, and with it the compiled code out.
+        frame.f_trace_opcodes = frame.f_code.co_filename.endswith('aotfast.py')
         seen.add(snap(frame))
         return tracer
     sys.settrace(tracer)
