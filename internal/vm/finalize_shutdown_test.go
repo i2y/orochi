@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -68,6 +69,249 @@ for name in ("a", "b"):
 	}
 	if na := collections("-c", "import sys; sys.addaudithook(lambda *a: None)"); na <= n {
 		t.Errorf("with an audit hook, the finalization ran Go's collector %d times, want more than %d", na, n)
+	}
+}
+
+// TestShutdownCollectionsIdle: what a program has closed or ended is no reason to
+// run Go's collector at the finalization of the interpreter, although it still has
+// a finalizer or a callback, nor is a file, a socket or a database that is only to
+// be closed. What runs code of the program, prints a message or writes text is. (A
+// collection walks over the heap of the whole process, that of the host of an
+// embedded interpreter.)
+func TestShutdownCollectionsIdle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "data.txt")
+	if err := os.WriteFile(path, []byte("some text\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	collections := func(src string) int64 {
+		t.Helper()
+		before := shutdownGoCollections.Load()
+		var stdout, stderr strings.Builder
+		status := Py_BytesMain([]string{"orochi", "-I", "-S", "-c", src, path}, strings.NewReader(""), &stdout, &stderr)
+		if status != 0 || stdout.Len() != 0 || stderr.Len() != 0 && !strings.HasPrefix(src, "# warns") {
+			t.Fatalf("%s: status %d, stdout %q, stderr %q", src, status, stdout.String(), stderr.String())
+		}
+		return shutdownGoCollections.Load() - before
+	}
+	const (
+		aio = "import asyncio\nasync def f(x): await asyncio.sleep(0); return x\n"
+		sql = "import sqlite3\ncon = sqlite3.connect(':memory:')\ncon.execute('create table t(x)')\n" +
+			"con.executemany('insert into t values(?)', [(b'1',), (b'2',)])\n"
+		pool  = "import concurrent.futures as c\n"
+		temp  = "import os, sys, tempfile\nd = os.path.dirname(sys.argv[1])\n"
+		zip   = "import gzip, io, zipfile\nb = io.BytesIO()\n"
+		warns = "# warns\nimport warnings; warnings.simplefilter('default')\n"
+	)
+	for _, src := range []string{
+		"import asyncio, subprocess, selectors",
+		aio + "async def main(): return await asyncio.gather(f(1), asyncio.create_task(f(2)), asyncio.to_thread(len, 'a'))\nasyncio.run(main())",
+		aio + "loop = asyncio.new_event_loop(); loop.run_until_complete(f(1)); loop.close()",
+		sql,
+		sql + "con.close()",
+		sql + "class C(sqlite3.Connection): pass\nC(':memory:')",
+		sql + "cur = con.execute('select * from t'); cur.fetchone(); con.commit(); con.close()",
+		sql + "con.commit(); b = con.blobopen('t', 'x', 1); con.close()",
+		pool + "with c.ThreadPoolExecutor(3) as e: assert list(e.map(len, ['a', 'bc'])) == [1, 2]",
+		pool + "e = c.ThreadPoolExecutor(1); assert e.submit(len, 'a').result() == 1",
+		"import socket\na, b = socket.socketpair(); a.close(); f = b.makefile(); f.close(); b.close()",
+		"import os, socket\na, b = socket.socketpair(); a.close(); os.close(b.detach())",
+		"import subprocess\np = subprocess.Popen(['true']); assert p.wait() == 0\nassert subprocess.run(['echo'], capture_output=True).stdout",
+		"import sys\nassert open(sys.argv[1]).read() and open(sys.argv[1], 'rb').read(1) and open(sys.argv[1], 'rb', 0).read()",
+		"import sys\nf = open(sys.argv[1]); g = open(sys.argv[1], 'r+b'); g.read(1); h = open(sys.argv[1], 'a')",
+		"import io, sys\nf = io.TextIOWrapper(open(sys.argv[1], 'rb')); b = f.detach(); r = b.detach()",
+		"import io\nf = io.TextIOWrapper(io.BytesIO(b'a')); assert f.read() == 'a'",
+		"import socket\na, b = socket.socketpair()",
+		"import _socket\ns = _socket.socket()",
+		"import selectors\ns = selectors.DefaultSelector()",
+		"import os\ni = os.scandir('/'); next(i)",
+		temp + "with tempfile.NamedTemporaryFile(dir=d) as f: f.write(b'1')\nwith tempfile.TemporaryDirectory(dir=d) as e: open(e + '/x', 'w').close()",
+		temp + "f = tempfile.NamedTemporaryFile(dir=d); f.write(b'1'); f.flush(); e = tempfile.TemporaryDirectory(dir=d)",
+		zip + "with zipfile.ZipFile(b, 'w') as z: z.writestr('a', 'b')\nwith zipfile.ZipFile(b) as z: assert z.read('a') == b'b'",
+		zip + "with gzip.GzipFile(fileobj=b, mode='w') as f: f.write(b'a')\nb.seek(0)\nwith gzip.GzipFile(fileobj=b) as f: assert f.read() == b'a'",
+		"import weakref\nclass A: pass\na = A(); f = weakref.finalize(a, len, ''); b = A(); weakref.finalize(b, len, ''); del b",
+		"import gc, weakref\nclass A: pass\nclass finalize:\n  def __call__(self, wr): pass\na = A(); r = weakref.ref(a, finalize()); del a; gc.collect(); assert r() is None\n" +
+			"b = A(); f = weakref.finalize(b, len, '')",
+	} {
+		if n := collections(src); n != 0 {
+			t.Errorf("%s: the finalization ran Go's collector %d times, want 0", src, n)
+		}
+	}
+	for _, src := range []string{
+		aio + "loop = asyncio.new_event_loop(); loop.run_until_complete(f(1))",
+		aio + "class L(asyncio.SelectorEventLoop):\n  def is_closed(self): return super().is_closed()\nloop = L(); loop.run_until_complete(f(1)); loop.close()",
+		aio + "class L(asyncio.SelectorEventLoop):\n  def __del__(self): super().__del__()\nloop = L(); loop.run_until_complete(f(1)); loop.close()",
+		aio + "class L(asyncio.SelectorEventLoop):\n  def __getattribute__(self, n): return super().__getattribute__(n)\nloop = L(); loop.close()",
+		aio + "loop = asyncio.new_event_loop(); loop.close(); loop.is_closed = lambda: True",
+		aio + "loop = asyncio.BaseEventLoop()",
+		aio + "import asyncio.unix_events as u\nw = u._ThreadedChildWatcher(); w._threads[1] = u.threading.Thread()",
+		"# warns\n" + aio + "asyncio.run(f(1)); c = f(2)",
+		"class BaseEventLoop:\n  _closed = False\n  def is_closed(s): return s._closed\n  def __del__(s): pass\nloop = BaseEventLoop(); loop._closed = True",
+		aio + "class L(asyncio.BaseEventLoop):\n  _closed = property(lambda s: False, lambda s, v: None)\nloop = L(); loop.__dict__['_closed'] = True",
+		sql + "con.close()\nclass C(sqlite3.Connection):\n  def __del__(self): pass\nC(':memory:').close()",
+		sql + "con.close()\nclass C(sqlite3.Connection):\n  def __repr__(self): return 'C'\nC(':memory:')",
+		sql + "con.commit(); b = con.blobopen('t', 'x', 1); con.__init__(':memory:'); con.close()",
+		pool + "import _queue\nclass Q(_queue.SimpleQueue): pass\ne = c.ThreadPoolExecutor(1); e._work_queue = Q(); e.submit(len, 'a').result()",
+		pool + "import weakref\ne = c.ThreadPoolExecutor(1); e.submit(len, 'a').result(); r = weakref.ref(e, lambda r: None)",
+		"import socket\nclass S(socket.socket):\n  def __repr__(self): return 'S'\ns = S()",
+		"# warns\nimport io\nb = io.BytesIO(b'a'); v = b.getbuffer(); f = io.TextIOWrapper(b)",
+		temp + "f = tempfile.NamedTemporaryFile(dir=d); f.write(b'1')",
+		zip + "z = zipfile.ZipFile(b, 'w')",
+		zip + "f = gzip.GzipFile(fileobj=b, mode='w')",
+		warns + "import sqlite3\nc = sqlite3.connect(':memory:')",
+		warns + "import _socket\ns = _socket.socket()",
+		warns + "import os\ni = os.scandir('/'); next(i)",
+		warns + "import tempfile\nf = tempfile.NamedTemporaryFile(); f.file.close()",
+		"import atexit, weakref\nclass A: pass\na = A(); f = weakref.finalize(a, len, ''); atexit.unregister(weakref.finalize._exitfunc)",
+		"import atexit, importlib, weakref\nclass A: pass\na = A(); f = weakref.finalize(a, len, ''); atexit.unregister(weakref.finalize._exitfunc)\n" +
+			"importlib.reload(weakref)\nb = A(); g = weakref.finalize(b, len, '')",
+		"import weakref\nclass A: pass\na = A(); f = weakref.finalize(a, len, ''); f.atexit = False\nweakref.finalize.__call__ = lambda self, wr=None: None",
+		"import subprocess\nclass P(subprocess.Popen):\n  def __del__(self): super().__del__()\nassert P(['true']).wait() == 0",
+		"import subprocess\np = subprocess.Popen(['true'])",
+		"import sys\nf = open(sys.argv[1], 'a'); f.write('more')",
+		"import sys\nf = open(sys.argv[1], 'ab'); f.write(b'more')",
+		"import sys\nf = open(sys.argv[1]); f.flush = lambda: None",
+		"import io, sys\nclass F(io.FileIO): pass\nf = io.BufferedReader(F(sys.argv[1]))",
+		"import sys, warnings\nf = open(sys.argv[1]); warnings.filterwarnings('ignore', 'unclosed', ResourceWarning)",
+		"import sys, warnings\nf = open(sys.argv[1]); warnings.filterwarnings('ignore', module='sys')",
+	} {
+		if n := collections(src); n == 0 {
+			t.Errorf("%s: the finalization ran no collection", src)
+		}
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "some text\nmoremore" {
+		t.Errorf("the file has %q (%v)", data, err)
+	}
+	if left, err := os.ReadDir(filepath.Dir(path)); err != nil || len(left) != 1 {
+		t.Errorf("the folder has %v (%v)", left, err)
+	}
+}
+
+// TestShutdownCollectionsQuiet: what decides whether the finalization runs Go's
+// collector (shutdownCollectionFinds) runs no code of the program, such as the
+// __eq__ of a key in the __dict__ of an object, of a class or of a module. It goes
+// through the list of the objects with a finalizer, which such code can change. Nor
+// does it follow a buffer whose raw stream is over the buffer itself.
+func TestShutdownCollectionsQuiet(t *testing.T) {
+	g := newGILTest(t)
+	g.def("finds", func(ts *ThreadState) Value { return PyBool_FromLong(shutdownCollectionFinds(ts)) })
+	g.must(`
+import asyncio, gc, gzip, io, subprocess, sys, warnings, weakref, zipfile
+calls, bad = [], []
+class K(str): # a key that has the hash of its text and equals nothing
+    __hash__ = str.__hash__
+    def __eq__(self, other): calls.append(self); return False
+def hide(d, name): # puts such a key where a search for name finds it first
+    key, items = K(name), list(d.items())
+    d.clear()
+    d[key] = 1
+    d.update(items)
+    return key
+def finds_quietly(what, want):
+    calls.clear()
+    got = finds()
+    if calls or want is not None and got is not want:
+        bad.append((what, got, len(calls)))
+def closed(o): o.close(); return o
+def ended(cls):
+    p = cls(["true"]); p.wait(); return p
+def loop(cls=asyncio.SelectorEventLoop): return closed(cls())
+def zip(cls=zipfile.ZipFile): return closed(cls(io.BytesIO(), "w"))
+def process(cls=subprocess.Popen): return ended(cls)
+def settle():
+    for i in range(3): gc.collect()
+settle()
+finds_quietly("nothing", False)
+for new, name in (lambda: open("/dev/null", "rb", 0), "name"), (lambda: open("/dev/null"), "mode"):
+    o = new()
+    finds_quietly(type(o), False)
+    o.__dict__.clear()
+    o.__dict__[K(name)] = 1
+    finds_quietly((type(o), name), True)
+    o = None
+    settle()
+for new, names in [
+    (loop, ["__del__", "is_closed", "_closed"]),
+    (zip, ["__del__", "close", "fp"]),
+    (process, ["__del__", "_internal_poll", "returncode"]),
+]:
+    o = new()
+    finds_quietly(type(o), False)
+    for name in names:
+        hide(o.__dict__, name)
+        finds_quietly((type(o), name), True)
+        o = None
+        settle()
+        o = new()
+for new, cls, name in [(loop, asyncio.SelectorEventLoop, "_closed"), (zip, zipfile.ZipFile, "fp"),
+        (process, subprocess.Popen, "returncode"), (lambda cls: closed(cls(fileobj=io.BytesIO(), mode="w")), gzip.GzipFile, "__del__")]:
+    o = None
+    settle()
+    finds_quietly("before " + name, False)
+    o = new(type(cls.__name__, (cls,), {K(name): 1}))
+    finds_quietly((cls, name), True)
+o = None
+settle()
+f = open("/dev/null", "rb", 0)
+for d, name, want in (sys.modules, "warnings", True), (vars(warnings), "filters", True), (vars(sys), "stdout", None):
+    finds_quietly("before " + name, False)
+    key = hide(d, name)
+    finds_quietly(name, want)
+    del d[key]
+filters = warnings.filters
+warnings.filters = tuple(filters)
+finds_quietly("filters that are no list", True)
+warnings.filters = filters
+class Module(type(sys)):
+    def __getattribute__(self, name): calls.append(name); return super().__getattribute__(name)
+warnings.__class__ = Module
+finds_quietly("the class of the module", True)
+warnings.__class__ = type(sys)
+finds_quietly("after", False)
+f = None
+settle()
+class Raw(io.RawIOBase):
+    def readable(self): return True
+one, two = io.BufferedReader(Raw()), io.BufferedReader(Raw())
+one.readable = two.readable = lambda: True
+one.__init__(two); two.__init__(one)
+del one.readable, two.readable
+settle() # the Raw objects go, which are a reason to collect
+finds_quietly("two buffers that are each other's", True)
+one.__init__(Raw()); two.__init__(Raw())
+two = None
+text = io.TextIOWrapper(one)
+text.readable = lambda: True
+one.__init__(text)
+del text.readable
+settle()
+finds_quietly("a text over a buffer over the text", True)
+one.__init__(Raw())
+class C: pass
+c = C()
+f = type("finalize", (weakref.finalize,), {K("_shutdown"): 1, "__call__": weakref.finalize.__call__})(c, print)
+finds_quietly("finalize", True)
+f.detach()
+values, ok = bad, not bad
+`)
+	g.checkTrue("")
+}
+
+// TestShutdownMessages: the messages about what a program left open, or did not
+// await, are those of CPython, also beside an event loop that is closed.
+func TestShutdownMessages(t *testing.T) {
+	const show = "import warnings\nwarnings.simplefilter('default')\n"
+	for _, src := range []string{
+		"f = open('/dev/null', 'rb')",
+		show + "f = open('/dev/null', 'rb')",
+		show + "f = open('/dev/null')\nclass A:\n  def __del__(self, print=print): print('A')\na = A()",
+		"import warnings\nwarnings.simplefilter('ignore', lineno=2**100)\nf = open('/dev/null', 'rb')",
+		"import asyncio\nasync def f(): pass\nasync def main(): f()\nasyncio.run(main())",
+		"import asyncio\nasync def f(): pass\nasync def main(): pass\nasyncio.run(main())\nc = f()",
+		"import asyncio\nasync def f(): await asyncio.sleep(9)\nloop = asyncio.new_event_loop()\n" +
+			"t = loop.create_task(f(), name='late'); loop.run_until_complete(asyncio.sleep(0)); loop.close()",
+		"import asyncio\nloop = asyncio.new_event_loop()\nf = loop.create_future(); f.set_exception(ValueError(1)); loop.close()",
+	} {
+		checkSameAsCPython(t, src)
 	}
 }
 
@@ -327,26 +571,36 @@ for _ in range(3): gc.collect()
 	}
 }
 
-// TestShutdownCollectionReleases: a SQLite connection's release of its
-// handle counts until Go collects the connection.
+// TestShutdownCollectionReleases: the release of a buffer that a method
+// __release_buffer__ takes back counts until Go collects what holds it.
 func TestShutdownCollectionReleases(t *testing.T) {
 	g := newGILTest(t)
 	fs := &g.ts.interp.fin
-	if err := g.run(g.ts, "import gc, sqlite3\nfor _ in range(3): gc.collect()"); err != "" {
+	if err := g.run(g.ts, `
+import gc, pickle
+log = []
+class B:
+    def __buffer__(self, flags): return memoryview(b"abc")
+    def __release_buffer__(self, view): log.append(bytes(view))
+for _ in range(3): gc.collect()
+`); err != "" {
 		t.Fatal(err)
 	}
 	n0 := fs.releases.Load()
-	if err := g.run(g.ts, "con = sqlite3.connect(':memory:')\ncon.execute('select 1').fetchall()"); err != "" {
+	if err := g.run(g.ts, "p = pickle.PickleBuffer(B())"); err != "" {
 		t.Fatal(err)
 	}
-	if n := fs.releases.Load(); n <= n0 {
-		t.Errorf("with a connection: %d releases, want more than %d", n, n0)
+	if n := fs.releases.Load(); n != n0+1 {
+		t.Errorf("with a holder: %d releases, want %d", n, n0+1)
 	}
-	if err := g.run(g.ts, "del con\nfor _ in range(3): gc.collect()"); err != "" {
+	if err := g.run(g.ts, "del p\nfor _ in range(3): gc.collect()"); err != "" {
 		t.Fatal(err)
 	}
 	if n := fs.releases.Load(); n != n0 {
-		t.Errorf("after the connection was collected: %d releases, want %d", n, n0)
+		t.Errorf("after the holder was collected: %d releases, want %d", n, n0)
+	}
+	if got := reprOf(t, g.ts, g.get("log")); got != "[b'abc']" {
+		t.Errorf("released %s, want [b'abc']", got)
 	}
 }
 

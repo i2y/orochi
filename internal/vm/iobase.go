@@ -1043,6 +1043,7 @@ func init() {
 	// orochi: the io objects are finalized (closed) when Go frees them
 	// and at the interpreter's exit (finalize.go).
 	registerFinalizerKind(iobase_finalize, finIO)
+	registerFinalizerIdle(iobase_finalize, idleFile)
 }
 
 /* --- The documentation (Modules/_io/iobase.c, clinic) ---------------- */

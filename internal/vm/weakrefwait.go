@@ -250,7 +250,7 @@ func callbackPackage(ts *ThreadState, callback Value) string {
 		case PyObject_TypeCheck(callback, &partial_type):
 			callback = cast[partialobject](callback.O).fn
 		default:
-			callback = _PyType_Lookup(ts, Py_TYPE(callback), _Py_ID.__call__)
+			callback, _ = typeAttrQuiet(ts, Py_TYPE(callback), _Py_ID.__call__)
 			if callback.IsNULL() || !PyFunction_Check(callback) {
 				return ""
 			}
@@ -265,13 +265,7 @@ func globalsPackage(ts *ThreadState, globals *DictObject) string {
 	if globals == nil {
 		return ""
 	}
-	key := _Py_ID.__name__.value()
-	var name Value
-	if DK_IS_UNICODE(globals.maKeys) {
-		_Py_dict_lookup(ts, globals, key, unicode_get_hash(key), &name)
-	} else if ix := dictProbe(globals.maKeys, key, unicode_get_hash(key)); ix >= 0 {
-		name = globals.maKeys.dkEntries[ix].meValue
-	}
+	name, _ := dictGetQuiet(globals, _Py_ID.__name__)
 	if name.IsNULL() || !PyUnicode_CheckExact(name) {
 		return ""
 	}

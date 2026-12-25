@@ -208,8 +208,14 @@ type _gc_runtime_state struct {
 	// callbacks whose referents Go has not collected yet (setHasCallbacks
 	// and weakrefListCleanup): a collection can still find one of them.
 	// Lists that have only callbacks whose work no program can see
-	// (quietWeakrefCallback) do not count.
-	callbackLists atomic.Int64
+	// (quietWeakrefCallback) do not count. earlyLists is the number of those
+	// among them that have only callbacks that do nothing any more once the
+	// finalization of the interpreter has begun (earlyWeakrefCallback).
+	callbackLists, earlyLists atomic.Int64
+	// finalizeClass is weakref.finalize when earlyLists counts one of its
+	// objects (finalizeHasRun): the first such class, if a program loads
+	// weakref again.
+	finalizeClass Value
 }
 
 // GCState is the state of the collector of an interpreter.
@@ -514,11 +520,20 @@ func gc_collect_main(ts *ThreadState, generation int, reason _PyGC_Reason) int {
 // finalization of ts's interpreter can change what the program sees: when
 // it can find something whose finalizer, weak reference callback or release
 // then runs (a list of weak references with callbacks whose referent Go has
-// not collected, a release of a handle, sqliteOnCollect, whose object Go
-// has not collected, or a live object of the registry that still has its Go
-// finalizer, finEntry.armed), or when an audit hook or the output of -v can
+// not collected, a release of a handle, finalizerReleaseRegistered, whose
+// object Go has not collected, a cursor or a Blob of sqlite3 that has a lock,
+// or a live object of the registry that still has its Go finalizer,
+// finEntry.armed), or when an audit hook or the output of -v can
 // see which modules the first collection of finalize_modules leaves alive;
 // no other code of the program runs during the rest of the finalization.
+//
+// A callback or a finalizer that does nothing at this point is no reason to
+// collect (earlyWeakrefCallback, registerFinalizerIdle): that of an event loop
+// or a database that the program has closed, say. finalizeLiveObjects calls
+// these finalizers. A collection takes processor time in proportion to the heap of
+// the process, which is the host's where the interpreter is embedded. They
+// count while there is an object whose end can need a message
+// (reportsWait), so that the messages come before the modules go.
 // The standard streams that the sys module holds, or held at an earlier
 // collection of the finalization, are not counted among the armed objects
 // (sysStreamsHeld): no collection finds them while sys holds them, and their
@@ -535,11 +550,19 @@ func shutdownCollectionFinds(ts *ThreadState) bool {
 		}
 	}
 	interp.fin.demote(ts) // registers the generators that have a finalizer
-	if interp.gc.callbackLists.Load() > 0 || interp.fin.releases.Load() > 0 || codeTraced(ts) ||
-		should_audit(interp) != 0 || _PyInterpreterState_GetConfig(interp).Verbose != 0 {
+	lists := interp.gc.callbackLists.Load()
+	reports := interp.fin.reportsWait(ts)
+	if !reports && finalizeHasRun(ts) {
+		lists -= interp.gc.earlyLists.Load()
+	}
+	if lists > 0 || interp.fin.releases.Load() > 0 || interp.fin.locksHeld != nil && interp.fin.locksHeld() ||
+		codeTraced(ts) || should_audit(interp) != 0 || _PyInterpreterState_GetConfig(interp).Verbose != 0 {
 		return true
 	}
-	return interp.fin.armedExcept(interp.fin.sysStreams)
+	if reports {
+		return interp.fin.armedExcept(interp.fin.sysStreams)
+	}
+	return interp.fin.armedVisible(ts, interp.fin.sysStreams)
 }
 
 // shutdownGoCollections counts the Go collections that the collections of

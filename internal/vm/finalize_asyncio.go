@@ -185,14 +185,21 @@ func (fs *finalizerState) afterCollection(ts *ThreadState) {
 	fs.sentinel = false
 	fs.queueDeadReports(ts)
 	fs.demote(ts)
+	if fs.reportsWait(ts) {
+		fs.armSentinel(ts)
+		fs.unwindIfGrown(ts)
+	}
+}
+
+// reportsWait reports whether there is an object whose end can need a message: a
+// coroutine that nobody has awaited, a task that is pending, a future with an
+// exception that nobody retrieved. It looks at the ones that demote has recorded.
+func (fs *finalizerState) reportsWait(ts *ThreadState) bool {
 	waiting := len(fs.futures) > 0 || len(fs.coros) > 0
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
 		waiting = waiting || !asyncioLListEmpty(head)
 	})
-	if waiting {
-		fs.armSentinel(ts)
-		fs.unwindIfGrown(ts)
-	}
+	return waiting
 }
 
 // liveHeap returns the size of the objects that Go's last collection found

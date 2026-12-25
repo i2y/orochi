@@ -2221,6 +2221,18 @@ func sock_finalize(ts *ThreadState, self Value) {
 	PyErr_SetRaisedException(ts, exc)
 }
 
+// idleSocket reports whether the finalizer of o, a socket, does nothing, as the
+// socket is closed or detached, or only closes it (registerFinalizerIdle): the text
+// of its warning calls the __repr__ of the class, which must be this module's or
+// that of socket.py.
+func idleSocket(ts *ThreadState, o *Object) bool {
+	if get_sock_fd(cast[PySocketSockObject](o)) == INVALID_SOCKET {
+		return true
+	}
+	return (isFunc(o.ObType.TpRepr, sock_repr) || definesInLibrary(ts, o.ObType, "socket.py", "socket", "__repr__")) &&
+		resourceWarningsIgnored(ts)
+}
+
 func sock_repr(ts *ThreadState, self Value) Value {
 	s := _PySocketSockObject_CAST(self)
 	var sock_fd int64
@@ -2570,6 +2582,7 @@ func init() {
 	// orochi: a socket that is freed while open warns and is closed, and
 	// one that is open at the interpreter's exit is too (finalize.go).
 	registerFinalizerKind(sock_finalize, finOther)
+	registerFinalizerIdle(sock_finalize, idleSocket)
 }
 
 // binaryNativeUint32 reads the C unsigned int at the start of b.

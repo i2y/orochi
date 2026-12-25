@@ -99,6 +99,17 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKey
 	}
 }
 
+// dictGetQuiet returns the value of the key name in d, or NULL when d has none,
+// and runs no Python code. sure is false when d has a key of the same hash that is
+// no exact str: its __eq__, which can be the program's, would have to decide.
+func dictGetQuiet(d *DictObject, name *StrObject) (value Value, sure bool) {
+	ix := dictProbe(d.maKeys, name.value(), unicodeHash(name))
+	if ix >= 0 {
+		return d.maKeys.dkEntries[ix].meValue, true
+	}
+	return NULL, ix != dictProbeSlow
+}
+
 // dictProbeObject is dictProbe for a table of mixed keys and any key: it finds
 // what no Python code is needed for, as quietEqual does. dictProbeSlow says that
 // do_lookup must decide.

@@ -783,13 +783,33 @@ func databaseChanged(ts *ThreadState, v Value) bool {
 // instanceAttr returns the attribute name in the __dict__ of v, or NULL. It runs
 // no Python code.
 func instanceAttr(ts *ThreadState, v Value, name string) Value {
-	var x Value
-	if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
-		if PyDict_GetItemStringRef(ts, (*dictptr).value(), name, &x) < 0 {
-			PyErr_Clear(ts)
-		}
-	} else if ext, ok := instanceShapeStorage(v); ok {
-		x, _, _ = shapeLookupSlot(ext, PyUnicode_InternFromString(ts, name))
-	}
+	x, _ := instanceAttrQuiet(ts, v, name)
 	return x
+}
+
+// instanceAttrQuiet is instanceAttr, and says whether that is sure (dictGetQuiet).
+func instanceAttrQuiet(ts *ThreadState, v Value, name string) (x Value, sure bool) {
+	key := PyUnicode_InternFromString(ts, name)
+	if dictptr := _PyObject_ComputedDictPointer(v); dictptr != nil && *dictptr != nil {
+		return dictGetQuiet(*dictptr, key)
+	}
+	if ext, ok := instanceShapeStorage(v); ok {
+		x, _, _ = shapeLookupSlot(ext, key)
+	}
+	return x, true
+}
+
+// typeAttrQuiet returns what _PyType_Lookup finds for name, but runs no Python code
+// and says whether that is sure (dictGetQuiet).
+func typeAttrQuiet(ts *ThreadState, tp *TypeObject, name *StrObject) (x Value, sure bool) {
+	mro := lookup_tp_mro(tp)
+	if mro == nil {
+		return NULL, false
+	}
+	for _, base := range mro.ObItem {
+		if x, sure = dictGetQuiet(lookup_tp_dict(ts, asType(base)), name); !sure || !x.IsNULL() {
+			return x, sure
+		}
+	}
+	return NULL, true
 }

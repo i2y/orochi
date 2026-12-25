@@ -123,6 +123,19 @@ func registerFinalizerKind(f destructor, kind finKind) {
 	finalizerKinds[funcPtr(f)] = kind
 }
 
+// finalizerIdles maps tp_finalize functions to what registerFinalizerIdle
+// recorded for them.
+var finalizerIdles = map[unsafe.Pointer]func(ts *ThreadState, o *Object) bool{}
+
+// registerFinalizerIdle records idle for the objects whose tp_finalize is f:
+// it reports whether f does nothing that a program can see when it runs on
+// the object, as it is now, at the finalization of the interpreter. It runs
+// no code of the program and leaves no exception. It is called from init
+// functions.
+func registerFinalizerIdle(f destructor, idle func(ts *ThreadState, o *Object) bool) {
+	finalizerIdles[funcPtr(f)] = idle
+}
+
 // finalizerExempt are the types whose exact instances need no finalizer
 // (io.BytesIO and io.StringIO: closing them frees memory only); their
 // subclasses do.
@@ -605,6 +618,23 @@ func (fs *finalizerState) armedExcept(held []*Object) bool {
 	return false
 }
 
+// armedVisible is armedExcept without the objects whose finalizers do nothing
+// that a program can see at the finalization of the interpreter
+// (registerFinalizerIdle).
+func (fs *finalizerState) armedVisible(ts *ThreadState, held []*Object) bool {
+	for i := 0; i < len(fs.registry); i++ {
+		e := &fs.registry[i]
+		o := e.wp.Value()
+		if o == nil || !e.armed() || slices.Contains(held, o) {
+			continue
+		}
+		if idle := finalizerIdles[funcPtr(o.ObType.TpFinalize)]; idle == nil || !idle(ts, o) {
+			return true
+		}
+	}
+	return false
+}
+
 // passTables looks through the tables of weak pointers that have grown, once
 // after each collection of Go's: when a thread sweeps the frames or runs the
 // finalizers that it queued, whichever comes first.
@@ -654,21 +684,30 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 // goroutine that must not run Python code, calls it to release what C
 // releases in a type's tp_dealloc when the release needs the GIL (the
 // statements, cursors and blobs of _sqlite3). gc.collect() runs the actions
-// of the objects it finds, as it runs their finalizers. The cleanup that
-// calls it was counted by finalizerReleaseRegistered when it was registered.
-// Those with a lower rank run first. runs says what action runs.
+// of the objects it finds, as it runs their finalizers. Those with a lower
+// rank run first. runs says what action runs.
 func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, runs actionKind, action func(ts *ThreadState)) {
 	interp := wi.Value()
 	if interp == nil {
 		return
 	}
 	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action, runs: runs})
-	interp.fin.releases.Add(-1)
 }
 
 // finalizerReleaseRegistered records that an object of ts's interpreter has
-// a cleanup that will call finalizerEnqueueAction once.
+// a cleanup that will call finalizerEnqueueRelease once, so that the
+// finalization of the interpreter collects while the object is there
+// (shutdownCollectionFinds).
 func finalizerReleaseRegistered(ts *ThreadState) { ts.interp.fin.releases.Add(1) }
+
+// finalizerEnqueueRelease is finalizerEnqueueAction for a cleanup that
+// finalizerReleaseRegistered has counted.
+func finalizerEnqueueRelease(wi weak.Pointer[Interpreter], rank uint8, runs actionKind, action func(ts *ThreadState)) {
+	finalizerEnqueueAction(wi, rank, runs, action)
+	if interp := wi.Value(); interp != nil {
+		interp.fin.releases.Add(-1)
+	}
+}
 
 // enqueue appends q to the queue of interp's finalizers and, when the queue
 // was empty, schedules its run on the threads of interp.

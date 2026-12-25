@@ -150,8 +150,9 @@ type weakrefList struct {
 	// cleanup reads it from another goroutine.
 	hasCallbacks atomic.Bool
 
-	// counted is set when the list counts in callbackLists.
-	counted atomic.Bool
+	// counted is set when the list counts in callbackLists, and early while it
+	// counts in earlyLists too.
+	counted, early atomic.Bool
 
 	// waits is set while the referent is a young async generator and has no
 	// cleanup for the callbacks in the list yet (cleanupWaits). The GIL guards
@@ -1322,10 +1323,18 @@ func (l *weakrefList) setHasCallbacks(ts *ThreadState, obj, callback Value) {
 		l.hasCallbacks.Store(true)
 		return
 	}
-	if !l.counted.Load() && !quietWeakrefCallback(ts, callback) {
-		if interp := l.interp.Value(); interp != nil && l.counted.CompareAndSwap(false, true) {
+	if (!l.counted.Load() || l.early.Load()) && !quietWeakrefCallback(ts, callback) {
+		early := earlyWeakrefCallback(ts, callback)
+		if interp := l.interp.Value(); interp == nil {
+		} else if l.counted.CompareAndSwap(false, true) {
 			interp.gc.callbackLists.Add(1)
+			if early {
+				l.early.Store(true)
+				interp.gc.earlyLists.Add(1)
+			}
 			weakrefListCounted(ts, obj)
+		} else if !early && l.early.CompareAndSwap(true, false) {
+			interp.gc.earlyLists.Add(-1)
 		}
 	}
 	if !l.hasCallbacks.Load() {
@@ -1374,6 +1383,9 @@ func weakrefListCleanup(list *weakrefList) {
 	gcstate.weakrefPending = append(gcstate.weakrefPending, list)
 	gcstate.weakrefMu.Unlock()
 	if list.counted.Load() {
+		if list.early.Load() {
+			gcstate.earlyLists.Add(-1)
+		}
 		gcstate.callbackLists.Add(-1)
 	}
 	scheduleGCAll(interp)

@@ -904,9 +904,20 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   while an audit hook or `-v` can see which modules the first collection of `finalize_modules`
   leaves alive. The standard streams that `sys` still holds are not counted: no collection finds
   them before `sys` is cleared, and the finalizers of the streams that the start-up makes run no
-  code of the program. Otherwise the collections leave the memory to Go. At the exit of
-  `orochi -c pass`, two Go collections run where six did (the manual one of `Py_FinalizeEx`, for
-  the weak reference callbacks of the import locks, and the one that finalizes the streams).
+  code of the program. Nor is an object whose finalizer does nothing that a program can see, as
+  the object is now (`registerFinalizerIdle`): one that is closed or has ended, such as an event
+  loop, a Popen, a ZipFile or a temporary file, and, while the filters ignore every ResourceWarning,
+  one that its finalizer only closes: a file with nothing to write, a socket, a database connection.
+  To find that out runs no code of the program, not even the `__eq__` of a key in a dict.
+  The same holds for the callback by which a dropped ThreadPoolExecutor wakes its threads, which are
+  gone by then, and for those of `weakref.finalize`, which call nothing once weakref's exit function
+  has run. The statements and cursors of sqlite3 count while they hold a lock. While a coroutine that
+  nobody awaited, a pending task or a future with an exception is left, all of these count, so that
+  the messages come before the modules go. Otherwise the collections leave the memory to Go: a
+  collection walks over the heap of the process, and the heap of a host that closes interpreters
+  can be large. At the exit of `orochi -c pass`, two Go collections run where six did (the manual
+  one of `Py_FinalizeEx`, for the weak reference callbacks of the import locks, and the one that
+  finalizes the streams).
 - Nowhere else: an object's `tp_finalize` runs at most once (`gc.is_finalized(obj)` is true
   after it; the flag is a weak-keyed set, as `Object` has no header bits), and an object that
   its finalizer resurrects is not finalized again when it dies a second time.

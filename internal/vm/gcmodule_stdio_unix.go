@@ -17,10 +17,7 @@ func sysStreamsHeld(ts *ThreadState) []*Object {
 	}
 	var held []*Object
 	for _, name := range [...]string{"stdin", "stdout", "stderr", "__stdin__", "__stdout__", "__stderr__"} {
-		var text Value
-		if PyDict_GetItemStringRef(ts, sysdict.value(), name, &text) < 0 {
-			PyErr_Clear(ts)
-		}
+		text, _ := dictGetQuiet(sysdict, PyUnicode_InternFromString(ts, name))
 		if text.IsNULL() || !Py_IS_TYPE(text, &PyTextIOWrapper_Type) {
 			continue
 		}
@@ -51,4 +48,60 @@ func sysStreamsHeld(ts *ThreadState) []*Object {
 // bytecode is not cached leaves one.
 func unopenedFileIO(o *Object) bool {
 	return o.ObType == &PyFileIO_Type && cast[fileio](o).fd < 0
+}
+
+// idleFile reports whether the finalizer of o, a file object, does nothing but
+// to close the descriptor (registerFinalizerIdle), which the program, of which
+// no code runs any more, cannot see: o is a FileIO, a buffer over one or the
+// text over such a buffer, with the methods of these types, nothing is left to
+// write, and the filters ignore the warning that o was not closed. A program
+// that reads a file as open(path).read() leaves three such objects. A text over a
+// BytesIO is as good, and so is the buffer that a GzipFile writes to: it stays open
+// when the GzipFile is closed. No other object may be under a buffer: a program can
+// make two buffers that are each other's.
+func idleFile(ts *ThreadState, o *Object) bool {
+	switch o.ObType {
+	case &PyBufferedReader_Type, &PyBufferedWriter_Type, &PyBufferedRandom_Type:
+		b := cast[buffered](o)
+		if b.ok <= 0 {
+			return true // detached
+		}
+		return hasOnly(ts, b.dict, "") && (!VALID_WRITE_BUFFER(b) || b.writePos == b.writeEnd) &&
+			!b.raw.IsNULL() && idleRaw(ts, b.raw.O)
+	case &PyTextIOWrapper_Type:
+		t := cast[textio](o)
+		if t.ok <= 0 || t.detached != 0 {
+			return true
+		}
+		return hasOnly(ts, t.dict, "mode") && t.pending_bytes_count == 0 && !t.buffer.IsNULL() &&
+			t.buffer.O.ObType != &PyTextIOWrapper_Type && idleFile(ts, t.buffer.O)
+	case &PyBytesIO_Type:
+		return cast[bytesio](o).exports == 0 // else close() raises an exception
+	}
+	return idleRaw(ts, o)
+}
+
+// idleRaw is idleFile for what is under a buffer.
+func idleRaw(ts *ThreadState, o *Object) bool {
+	if o.ObType != &PyFileIO_Type {
+		return definesInLibrary(ts, o.ObType, "gzip.py", "_WriteBufferStream", "write")
+	}
+	f := cast[fileio](o)
+	return f.fd < 0 || hasOnly(ts, f.dict, "name") && (!f.closefd || resourceWarningsIgnored(ts))
+}
+
+// hasOnly reports whether d, the __dict__ of an object or nil, has no entry but
+// one with the key name.
+func hasOnly(ts *ThreadState, d *DictObject, name string) bool {
+	if d == nil {
+		return true
+	}
+	switch PyDict_Size(ts, d.value()) {
+	case 0:
+		return true
+	case 1:
+		x, _ := dictGetQuiet(d, PyUnicode_InternFromString(ts, name))
+		return !x.IsNULL()
+	}
+	return false
 }

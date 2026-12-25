@@ -451,9 +451,13 @@ func sqliteLoadPtr(p uintptr) uintptr { return libc.AtomicLoadNUintptr(p, 0) }
 // Blob fail. aggregates is the flag of the state for a release that ends a
 // statement, and nil for others: a window function that has rows left gets a call
 // of its finalize method then, which is Python code.
+//
+// These releases do not count among those for which the finalization of the
+// interpreter collects (finalizerReleaseRegistered): they do nothing once the
+// connection is closed, an open connection counts itself
+// (sqliteConnectionIdle), and so does what has a lock (locksHeld).
 func sqliteOnCollect[T any](ts *ThreadState, obj Value, rank uint8, aggregates *atomic.Bool, release func(ts *ThreadState, arg T), arg T) {
 	wi := interpreterWeakPointer(ts.interp)
-	finalizerReleaseRegistered(ts)
 	runtime.AddCleanup(obj.O, func(arg T) {
 		runs := actionNative
 		if aggregates != nil && aggregates.Load() {

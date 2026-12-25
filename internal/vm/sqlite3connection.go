@@ -712,6 +712,15 @@ func sqliteConnectionFinalize(ts *ThreadState, selfV Value) {
 	PyErr_SetRaisedException(ts, exc)
 }
 
+// sqliteConnectionIdle reports whether the finalizer of o, a connection, does
+// nothing (registerFinalizerIdle), as when it is closed, or only closes the
+// database: at the finalization of the interpreter that calls none of the callbacks
+// that the program has set. What has a lock counts by itself (sqliteLocksHeld).
+func sqliteConnectionIdle(ts *ThreadState, o *Object) bool {
+	con := cast[sqliteConnection](o)
+	return len(con.closing) == 0 && (con.db == 0 || isFunc(o.ObType.TpRepr, object_repr) && resourceWarningsIgnored(ts))
+}
+
 // sqliteConnectionReleaseAll closes the Blobs of self and drops its statements for
 // close(). It returns false with an exception, and has done nothing, when the wait
 // for a thread that uses self ended (sqliteHold): self stays open.
@@ -1200,6 +1209,7 @@ var sqliteConnectionMethods = []PyMethodDef{
 
 func init() {
 	registerFinalizerKind(sqliteConnectionFinalize, finOther)
+	registerFinalizerIdle(sqliteConnectionFinalize, sqliteConnectionIdle)
 	sqliteConnectionType = TypeObject{
 		TpName:      "sqlite3.Connection",
 		specSlots:   true,

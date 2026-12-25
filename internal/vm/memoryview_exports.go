@@ -590,12 +590,9 @@ func memoryview_release_buffer(ts *ThreadState, st *memoryview_export_state, buf
 		buf.Obj = NULL
 		return
 	}
-	if interp := st.interp.Value(); interp != nil {
-		interp.fin.releases.Add(1)
-		finalizerEnqueueAction(st.interp, 0, actionPython, func(ts *ThreadState) { // __release_buffer__
-			PyBuffer_Release(ts, buf)
-		})
-	}
+	finalizerEnqueueAction(st.interp, 0, actionPython, func(ts *ThreadState) { // __release_buffer__
+		PyBuffer_Release(ts, buf)
+	})
 }
 
 func memoryview_view_cleanup(st *memoryview_export_state) {
@@ -608,7 +605,7 @@ func memoryview_view_cleanup(st *memoryview_export_state) {
 // release that adjusts counts may run: any other is queued.
 func memoryview_holder_cleanup(st *memoryview_export_state) {
 	if st.queued {
-		finalizerEnqueueAction(st.interp, 0, actionPython, func(ts *ThreadState) { // __release_buffer__
+		finalizerEnqueueRelease(st.interp, 0, actionPython, func(ts *ThreadState) { // __release_buffer__
 			memoryview_release_export_state(ts, st)
 		})
 		return

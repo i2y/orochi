@@ -7702,6 +7702,9 @@ func init() {
 	}
 	registerStaticType(&ScandirIterator_Type)
 	registerFinalizerKind(ScandirIterator_finalize, finOther)
+	registerFinalizerIdle(ScandirIterator_finalize, func(ts *ThreadState, o *Object) bool {
+		return ScandirIterator_is_closed(cast[ScandirIterator](o)) || resourceWarningsIgnored(ts)
+	})
 
 	PyImport_AppendInittab(MODNAME, PyInit_posix)
 }

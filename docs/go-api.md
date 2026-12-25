@@ -1657,7 +1657,11 @@ does for all.
 - **The Go heap.** The objects of every interpreter are in one heap. `gc.collect()` in any
   interpreter runs a collection of the whole heap (`runtime.GC`), and `GOGC` and `GOMEMLIMIT`
   are one setting for all interpreters. So is the limit of `SetMemoryLimit`: the objects of every
-  interpreter count against it.
+  interpreter count against it. `Close` runs a collection too, once or twice, when the code
+  leaves something behind whose end a program can see: an object with a `__del__` method, a weak
+  reference with a callback, a generator suspended in a `try` or a `with`, an event loop of
+  asyncio that is not closed, or a file with text to write. In a process with a large heap,
+  `Close` is faster after code that leaves nothing of this kind.
 - **The hash secret.** `PYTHONHASHSEED` is read from the process's environment once, when the
   first interpreter starts, and every interpreter hashes `str` and `bytes` with that secret.
 - **The CA certificates.** `SSLContext.set_default_verify_paths()`, which

@@ -1504,6 +1504,7 @@ var select_kqueue_constants = []select_constant{
 
 func init() {
 	registerFinalizerKind(kqueue_queue_finalize, finOther)
+	registerFinalizerIdle(kqueue_queue_finalize, func(*ThreadState, *Object) bool { return true }) // it closes the descriptor
 }
 
 // EVFILT_USER and EVFILT_EXCEPT are <sys/event.h>'s filters of a user
