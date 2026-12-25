@@ -417,6 +417,15 @@ func PyType_Modified(ts *ThreadState, t *TypeObject) {
 	type_modified_unlocked(ts, t)
 }
 
+// PyType_ModifiedInPlace is PyType_Modified for a class in whose __bases__ and __mro__ its
+// module has put other classes than it was made with. The class gets no version any more,
+// so nothing keeps what a look-up finds: those classes do not have it in their lists of
+// subclasses, and a change of one of them does not reach it.
+func PyType_ModifiedInPlace(ts *ThreadState, t *TypeObject) {
+	type_modified_unlocked(ts, t)
+	t.tpVersionsUsed = _Py_ATTR_CACHE_UNUSED
+}
+
 // type_set_flags sets the flags of tp. (orochi: C stores them with a
 // relaxed atomic store under the type lock; the interpreter's threads run
 // one at a time, so this is a plain store.)

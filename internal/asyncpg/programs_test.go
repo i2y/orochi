@@ -158,3 +158,25 @@ func TestContainers(t *testing.T) { t.Parallel(); runProgram(t, "containers") }
 func TestRecord(t *testing.T)     { t.Parallel(); runProgram(t, "record") }
 func TestFlows(t *testing.T)      { t.Parallel(); runProgram(t, "flows") }
 func TestConnect(t *testing.T)    { t.Parallel(); runProgram(t, "connect") }
+
+// TestUUIDBase: UUID has uuid.UUID in its MRO, which does not have it among its subclasses,
+// and yet it has at once what changes in that class.
+func TestUUIDBase(t *testing.T) {
+	got, err := runPython(`import gc, uuid
+from asyncpg.pgproto import pgproto
+u = pgproto.UUID('12345678123456781234567812345678')
+def make(n):
+    def attr(self): return n
+    return attr
+for use in (lambda o: o.attr(), lambda o: getattr(o, 'attr')(), lambda o: type(o).attr(o), lambda o: super(type(o), o).attr()):
+    for n in range(3):
+        uuid.UUID.attr = make(n)
+        gc.collect()
+        print(*{use(u) for _ in range(300)}, end=' ')
+del uuid.UUID.attr
+print(hasattr(u, 'attr'), isinstance(u, uuid.UUID))
+`)
+	if want := "0 1 2 0 1 2 0 1 2 0 1 2 False True\n"; err != nil || got != want {
+		t.Errorf("%q, %v, want %q", got, err, want)
+	}
+}

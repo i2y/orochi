@@ -242,6 +242,6 @@ func makeUUIDClass(ts *TS, std Value) *vm.TypeObject {
 	}
 	t.TpBases.ObItem[0] = std
 	t.TpMro.ObItem[1] = std
-	vm.PyType_Modified(ts, t)
+	vm.PyType_ModifiedInPlace(ts, t)
 	return t
 }
