@@ -602,6 +602,76 @@ def f(a, *, b=(1, 'two words', b'three')):
 	})
 }
 
+// TestStartCodeOwnParts checks what each code object of a template has for
+// itself: a version, which the caches tell the functions of an interpreter
+// apart by, and the table of a frozenset whose strs are the interpreter's own.
+func TestStartCodeOwnParts(t *testing.T) {
+	inFreshProcess(t, func(t *testing.T) {
+		const src = "def f(x): return x in {'a b', 'c d', 'e f', 'g h', 'i j', 'k l', 'm n', 'o p', 'q r', 's t'}\n" +
+			"def g(x): return f(x)\nhas = f('c d') and g('s t') and not g('c  d')\n"
+		read := func(ts *ThreadState, data string) Value {
+			co := marshal_loads_impl(ts, NULL, strings.Clone(data), true, 1)
+			if co.IsNULL() {
+				t.Fatal(formatExceptionForPanic(ts))
+			}
+			return co
+		}
+		var data string
+		first := startWith(t, func(ts *ThreadState) {
+			co := marshalTestCompile(t, ts, src+"x = '"+strings.Repeat("s", codeDataMin)+"'\n", "file.py")
+			data = PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
+			read(ts, data)
+		})
+		defer Py_FinalizeEx(first)
+		ts := startWith(t, func(ts *ThreadState) {})
+		defer Py_FinalizeEx(ts)
+		if codeTemplateOf(ts, shareCodeData(data, false)) == nil {
+			t.Fatal("no template")
+		}
+
+		versions, seen := make(map[uint32]bool), make(map[*Object]bool)
+		codes := 0
+		version := func(v Value) {
+			if PyCode_Check(v) {
+				codes++
+				versions[asCode(v).coVersion] = true
+			}
+		}
+		eachObject(marshalTestCompile(t, ts, src, "other.py").value(), seen, version)
+		for range 2 {
+			for _, tmpl := range ts.interp.startShare.templates {
+				eachObject(tmpl.instantiate(ts), seen, version)
+			}
+		}
+		if len(versions) != codes {
+			t.Errorf("%d code objects have %d versions", codes, len(versions))
+		}
+
+		sets := func(co Value) (sets []*PySetObject) {
+			eachObject(co, make(map[*Object]bool), func(v Value) {
+				if PyFrozenSet_Check(v) {
+					sets = append(sets, cast[PySetObject](v.O))
+				}
+			})
+			return sets
+		}
+		one := read(ts, data)
+		if n := len(sets(one)); n != 1 || len(sets(one)[0].table) <= PySet_MINSIZE {
+			t.Fatalf("%d sets in the code, want one with a table of its own", n)
+		}
+		before := slices.Clone(sets(one)[0].table)
+		two := read(ts, data)
+		if &sets(one)[0].table[0] == &sets(two)[0].table[0] {
+			t.Error("two frozensets have one table")
+		}
+		for i, e := range sets(one)[0].table {
+			if !Is(e.key.value(), before[i].key.value()) {
+				t.Errorf("entry %d of a frozenset has changed", i)
+			}
+		}
+	})
+}
+
 // TestStartCodeWithoutDebugRanges checks that an interpreter without the
 // columns of the positions neither makes nor uses templates, which have them.
 func TestStartCodeWithoutDebugRanges(t *testing.T) {
