@@ -5,11 +5,13 @@ package orochi
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"runtime/pprof"
 	"strings"
 	"sync"
 	"syscall"
@@ -125,4 +127,67 @@ func TestRunKeepsSignals(t *testing.T) {
 		syscall.Kill(os.Getpid(), syscall.SIGTERM)
 		time.Sleep(hangTime)
 	}
+}
+
+// TestTimersEndWithInterpreter checks that the interval timers of the process, which
+// alarm() and setitimer() set, are off once the interpreter whose code set them last has
+// ended: their signals would come to the others. The end of another one leaves them on.
+// They are timers of an hour, so none of them sends a signal here.
+func TestTimersEndWithInterpreter(t *testing.T) {
+	run := func(it *testInterpreter, code string) {
+		t.Helper()
+		if err := it.Exec(context.Background(), "import signal\n"+code); err != nil {
+			t.Fatal(tracebackOf(err))
+		}
+	}
+	reader := startTestInterpreter(t, nil)
+	defer closeTestInterpreter(t, reader)
+	on := func(when, want string) {
+		t.Helper()
+		if err := reader.Exec(context.Background(), "import signal\non = [signal.getitimer(i)[0] > 0 for i in range(3)]\nassert on == "+want+", on"); err != nil {
+			t.Errorf("%s: %s", when, tracebackOf(err))
+		}
+	}
+	const off = "[False, False, False]"
+	on("at first", off)
+	for _, c := range []struct{ code, want string }{
+		{"for i in range(3): signal.setitimer(i, 3600, 3600)", "[True, True, True]"},
+		{"signal.setitimer(signal.ITIMER_REAL, 3600)", "[True, False, False]"},
+		{"signal.alarm(3600)", "[True, False, False]"},
+		{"signal.alarm(3600); signal.alarm(0); signal.setitimer(1, 3600); signal.setitimer(1, 0)", off},
+	} {
+		first, other := startTestInterpreter(t, nil), startTestInterpreter(t, nil)
+		run(first, c.code)
+		on(c.code, c.want)
+		closeTestInterpreter(t, other)
+		on(c.code+", after the end of another interpreter", c.want)
+		closeTestInterpreter(t, first)
+		on(c.code+", after the end", off)
+	}
+
+	// A timer belongs to the interpreter that set it last.
+	first, second := startTestInterpreter(t, nil), startTestInterpreter(t, nil)
+	run(first, "for i in range(3): signal.setitimer(i, 3600)")
+	run(second, "signal.setitimer(0, 3600)")
+	closeTestInterpreter(t, first)
+	on("the first has ended", "[True, False, False]")
+	closeTestInterpreter(t, second)
+	on("both have ended", off)
+
+	// Go's CPU profile sets ITIMER_PROF itself: it goes on.
+	first = startTestInterpreter(t, nil)
+	run(first, "for i in range(3): signal.setitimer(i, 3600)")
+	if err := pprof.StartCPUProfile(io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	closeTestInterpreter(t, first)
+	on("the host has set ITIMER_PROF since", "[False, False, True]")
+	pprof.StopCPUProfile()
+	on("the profile has ended", off)
+
+	e := newTestExecutor(t, ExecOptions{NoSandbox: true})
+	checkStop(t, execute(t, e, "import signal\nsignal.setitimer(0, 3600)"), StopFinished, "")
+	on("in a session", "[True, False, False]")
+	e.Close()
+	on("after the session", off)
 }

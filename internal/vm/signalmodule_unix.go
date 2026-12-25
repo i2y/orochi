@@ -449,6 +449,13 @@ var sighub struct {
 	savedOK    [Py_NSIG]bool
 
 	alarm sighub_alarm
+	// timers are the interval timers of the process (ITIMER_REAL, ITIMER_VIRTUAL,
+	// ITIMER_PROF) as a run set them last: its state, nil for a timer that nobody
+	// set or that is off, and the interval, as the system has it.
+	timers [3]struct {
+		state    *_signals_runtime_state
+		interval timeval
+	}
 
 	// unwatchProf ends the watch of SIGPROF (sighub_watch_sigprof), when
 	// there is one.
@@ -665,6 +672,7 @@ func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals
 	var ended sigset_t
 	defer sighub_each(&kept, sighub_apply, false)
 	defer sighub_each(&ended, sighub_release, false)
+	defer sighub_stop_timers(state)
 	for sig := 1; sig < Py_NSIG; sig++ {
 		mine := sighub.owner[sig] == state
 		if mine {
@@ -677,6 +685,51 @@ func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals
 		if !sighub.command && sighub.set[sig] && sighub.disp[sig] != sig_chandler &&
 			(mine || sighub.owner[sig] == nil && sighub.disp[sig] == signal_handler) && !sighub_handled_locked(sig) {
 			ended.add(sig)
+		}
+	}
+}
+
+// sighub_set_timer makes the call set, which sets the interval timer which, and turns
+// it off unless on, and returns what it returns: 0 when it did. The timer is then one of
+// the run of state (sighub_stop_timers).
+func sighub_set_timer(state *_signals_runtime_state, which int, on bool, set func() int) (r int) {
+	with_lock(&sighub.mu, func() {
+		if r = set(); r != 0 {
+			return
+		}
+		t := &sighub.timers[which]
+		t.state = nil
+		var now itimerval
+		var errno int
+		if on && getitimer(which, &now, &errno) == 0 {
+			t.state, t.interval = state, now.it_interval
+		}
+	})
+	return r
+}
+
+// sighub_stop_timers turns off the interval timers that the run of state, which ends,
+// set last: in a program that embeds orochi their signals would go to its other
+// interpreters and to those that it makes later. In the command they go on until the
+// process ends, as in C. A timer with another interval is one that the host has set
+// since, as Go's CPU profile sets ITIMER_PROF, and stays on. The caller holds sighub.mu.
+func sighub_stop_timers(state *_signals_runtime_state) {
+	for which := range sighub.timers {
+		t := &sighub.timers[which]
+		if t.state != state {
+			continue
+		}
+		t.state = nil
+		if sighub.command {
+			continue
+		}
+		if which == ITIMER_REAL {
+			sighub.alarm.timer = itimerval{}
+		}
+		var now itimerval
+		var errno int
+		if getitimer(which, &now, &errno) == 0 && now.it_interval == t.interval {
+			setitimer(which, &itimerval{}, &now, &errno)
 		}
 	}
 }

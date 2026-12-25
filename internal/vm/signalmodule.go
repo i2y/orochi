@@ -370,10 +370,12 @@ func signal_alarm_impl(ts *ThreadState, module Value, seconds int) int64 {
 	var left itimerval
 	var r uint32
 	sighub_set_alarm(ts, itimerval{it_value: timeval{tv_sec: time_t(uint32(seconds))}}, &left, func() int {
-		var errno int
-		getitimer(ITIMER_REAL, &left, &errno)
-		r = alarm(uint32(seconds))
-		return 0
+		return sighub_set_timer(signal_global_state(ts), ITIMER_REAL, seconds != 0, func() int {
+			var errno int
+			getitimer(ITIMER_REAL, &left, &errno)
+			r = alarm(uint32(seconds))
+			return 0
+		})
 	})
 	return int64(r)
 }
@@ -627,7 +629,11 @@ func signal_setitimer_impl(ts *ThreadState, module Value, which int, seconds Val
 
 	/* Let OS check "which" value */
 	var old itimerval
-	set := func() int { return setitimer(which, &new_, &old, &ts.errno) }
+	set := func() int {
+		return sighub_set_timer(signal_global_state(ts), which, new_.it_value != timeval{}, func() int {
+			return setitimer(which, &new_, &old, &ts.errno)
+		})
+	}
 	r := 0
 	if which == ITIMER_REAL {
 		r = sighub_set_alarm(ts, new_, &old, set) // orochi: waits for a signal on its way

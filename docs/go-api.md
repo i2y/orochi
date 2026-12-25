@@ -1725,6 +1725,9 @@ does for all.
   signal, the last one set holds. A signal that comes from outside the process reaches every
   interpreter, and each runs its own Python handler for it. `signal.raise_signal` and
   `signal.pthread_kill` send a signal to the interpreter that calls them only.
+- **Interval timers.** `signal.alarm` and `signal.setitimer` set the timers of the process, so an
+  interpreter that sets one replaces what another one has set. A timer is turned off when the
+  interpreter that set it last is closed.
 - **faulthandler's signal handlers.** faulthandler's state is the interpreter's, but the actions
   that `faulthandler.enable` and `faulthandler.register` set for signals are the process's, as
   above.
