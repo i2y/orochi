@@ -243,3 +243,25 @@ print(n, c.co_filename)
 		t.Errorf("got:\n%s%.2000s", stdout, stderr)
 	}
 }
+
+// TestQueueHoldsQueue destroys the last of many queues between interpreters each
+// of which holds the only reference to the one before it.
+func TestQueueHoldsQueue(t *testing.T) {
+	stdout, stderr := runOrochiInChild(t, 4<<20, `
+import _interpqueues as q, gc
+from concurrent import interpreters
+last = interpreters.create_queue()
+for i in range(30000):
+    next = interpreters.create_queue()
+    next.put(last)
+    last = next
+del next
+gc.collect(); gc.collect()
+print(len(q.list_all()))
+q.destroy(last.id)
+print(len(q.list_all()))
+`)
+	if stdout != "30001\n0\n" || stderr != "" {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
+	}
+}
