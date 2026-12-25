@@ -982,7 +982,11 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   object always before the ones it holds: a BZ2File before the file that it compresses into,
   whichever is older. Of two file objects over one raw stream or descriptor the one with data goes
   first, here and in the queue of a collection (`internal/vm/finalize_writers.go`): the other one
-  closes the stream. What is left once the interpreter is cleared (the standard streams, objects
+  closes the stream. An object whose memoryview is still alive gets its `__del__` first and its
+  `__release_buffer__` after it. This is the order of CPython in a program that defines a function or a
+  class: the program's names are then in a cycle, and the collector calls every `__del__` before it
+  releases a view. Without one CPython drops the names one by one and releases the view first.
+  What is left once the interpreter is cleared (the standard streams, objects
   that finalizers made) is finalized after it. A file that was written and never closed is flushed,
   and with `-X dev` or `-W` it warns `unclosed file` (as `<sys>:0:` at exit). What a frame of a
   daemon thread still holds is not finalized, as in CPython, where such a thread never ends, except

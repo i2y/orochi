@@ -41,3 +41,16 @@ class Print(E):
 atexit = memoryview(Print("kept"))
 `)
 }
+
+// TestMemoryviewReleaseAtExit: the __del__ of an object whose view is alive at the exit
+// runs before its __release_buffer__, as CPython's collector calls every __del__ first.
+func TestMemoryviewReleaseAtExit(t *testing.T) {
+	checkSameAsCPython(t, `
+class B:
+    data = bytearray(8)
+    def __buffer__(self, flags, memoryview=memoryview): return memoryview(self.data)
+    def __release_buffer__(self, view, print=print): print("release")
+    def __del__(self, print=print): print("del")
+b = B(); view = memoryview(b)
+`)
+}
