@@ -118,12 +118,12 @@ func init() {
 		Path:        "forms.py",
 		Qualname:    "triangle",
 		Firstlineno: 16,
-		Hash:        [32]byte{0x47, 0x48, 0x00, 0xfa, 0x02, 0x30, 0x08, 0xd4, 0x10, 0xdc, 0xcd, 0xa2, 0x2d, 0x17, 0x12, 0x8b, 0x91, 0x79, 0x80, 0xaa, 0x07, 0xe7, 0x0e, 0x5e, 0xcb, 0xf6, 0xab, 0xe4, 0xab, 0xe0, 0x39, 0xf4},
+		Hash:        [32]byte{0x34, 0x5e, 0x19, 0x80, 0x0f, 0x9c, 0x26, 0xbb, 0xc7, 0xd9, 0xab, 0xb0, 0x37, 0xc5, 0x4c, 0x48, 0xb7, 0x0f, 0xde, 0xcb, 0xa5, 0x54, 0x57, 0x6d, 0xbc, 0xa3, 0x18, 0x14, 0x62, 0x59, 0x62, 0x95},
 		Args:        []aotrt.Arg{aotrt.ArgInt},
 		Closure:     &aotK_forms_Striangle,
 		Entry:       aotEntry_forms_Striangle,
 		Loops: []aotrt.Loop{
-			{Header: 8, Back: []int{11}, Enter: aotLoop_forms_Striangle_8},
+			{Header: 8, Back: []int{10}, Enter: aotLoop_forms_Striangle_8},
 		},
 	}
 	aotrt.Register(&aotFunc_forms_Striangle)
@@ -159,12 +159,12 @@ func init() {
 		Path:        "forms.py",
 		Qualname:    "vowels",
 		Firstlineno: 42,
-		Hash:        [32]byte{0x66, 0xfd, 0xc2, 0x02, 0x2a, 0x05, 0xcd, 0xa5, 0xd5, 0xf2, 0x1f, 0xd2, 0xfa, 0x74, 0x5d, 0x4e, 0x69, 0xe6, 0xf4, 0x16, 0x6d, 0x0d, 0x26, 0x60, 0x1c, 0xc9, 0x03, 0xe5, 0xb8, 0x52, 0xa8, 0xd0},
+		Hash:        [32]byte{0x63, 0x43, 0x5a, 0x5a, 0x80, 0x2d, 0x68, 0x8d, 0xa4, 0x3b, 0x78, 0x34, 0x35, 0x61, 0xd0, 0x04, 0x19, 0xc9, 0xef, 0xf4, 0x92, 0x14, 0x98, 0xbc, 0x91, 0x39, 0xfa, 0xf1, 0xdd, 0xff, 0xd3, 0xf1},
 		Args:        []aotrt.Arg{aotrt.ArgStr},
 		Closure:     &aotK_forms_Svowels,
 		Entry:       aotEntry_forms_Svowels,
 		Loops: []aotrt.Loop{
-			{Header: 5, Back: []int{10, 13}, Enter: aotLoop_forms_Svowels_5},
+			{Header: 5, Back: []int{9, 12}, Enter: aotLoop_forms_Svowels_5},
 		},
 	}
 	aotrt.Register(&aotFunc_forms_Svowels)
@@ -172,12 +172,12 @@ func init() {
 		Path:        "forms.py",
 		Qualname:    "double",
 		Firstlineno: 51,
-		Hash:        [32]byte{0xa1, 0x6d, 0xad, 0x60, 0x14, 0xb9, 0xa3, 0x9a, 0xbe, 0xc9, 0x6a, 0x7e, 0xcc, 0x24, 0x00, 0xa7, 0xe7, 0x0c, 0x77, 0x5f, 0xd5, 0x39, 0xa5, 0x50, 0xca, 0x8d, 0x23, 0x33, 0xf5, 0x86, 0xcf, 0x93},
+		Hash:        [32]byte{0xa9, 0x06, 0xa7, 0x30, 0xc7, 0x7a, 0x9d, 0x3c, 0x3c, 0xb9, 0x59, 0xa1, 0x9d, 0x5c, 0x96, 0xb9, 0x4a, 0x14, 0x7e, 0x20, 0xf7, 0xc2, 0xd4, 0x27, 0xb9, 0xaa, 0xa6, 0x06, 0xbf, 0x2e, 0x31, 0x9e},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Closure:     &aotK_forms_Sdouble,
 		Entry:       aotEntry_forms_Sdouble,
 		Loops: []aotrt.Loop{
-			{Header: 9, Back: []int{16}, Enter: aotLoop_forms_Sdouble_9},
+			{Header: 9, Back: []int{15}, Enter: aotLoop_forms_Sdouble_9},
 		},
 	}
 	aotrt.Register(&aotFunc_forms_Sdouble)
@@ -185,11 +185,11 @@ func init() {
 		Path:        "forms.py",
 		Qualname:    "largest",
 		Firstlineno: 57,
-		Hash:        [32]byte{0x30, 0xa7, 0x4e, 0xea, 0xc1, 0xe7, 0x8b, 0x60, 0x25, 0x29, 0xee, 0x21, 0x42, 0x65, 0x56, 0x51, 0x92, 0x5f, 0xb6, 0x04, 0x9f, 0xb2, 0x73, 0xbb, 0xff, 0x6c, 0x78, 0x6f, 0xf5, 0x94, 0xd6, 0x49},
+		Hash:        [32]byte{0xe4, 0x6f, 0x2e, 0xa0, 0xb0, 0x7e, 0x4d, 0x82, 0x10, 0x88, 0xce, 0x03, 0xee, 0x02, 0x56, 0x32, 0x1a, 0xb0, 0x4d, 0x0d, 0x77, 0x32, 0x32, 0x5b, 0x3b, 0xb1, 0x28, 0x59, 0xf6, 0xe5, 0x81, 0xd2},
 		Args:        []aotrt.Arg{aotrt.ArgList},
 		Entry:       aotEntry_forms_Slargest,
 		Loops: []aotrt.Loop{
-			{Header: 6, Back: []int{10, 12}, Enter: aotLoop_forms_Slargest_6},
+			{Header: 5, Back: []int{8, 10}, Enter: aotLoop_forms_Slargest_5},
 		},
 	}
 	aotrt.Register(&aotFunc_forms_Slargest)
@@ -551,11 +551,10 @@ s10:
 //	  5 Move A=5 B=0 C=0
 //	  6 Call A=3 B=3 C=1
 //	  7 GetIter A=3 B=3 C=0
-//	  8 ForIter A=4 B=3 C=12
-//	  9 Move A=2 B=4 C=0
-//	 10 InplaceAdd A=1 B=1 C=2
-//	 11 JumpBackward A=8 B=0 C=0
-//	 12 Return A=1 B=0 C=0
+//	  8 ForIter A=2 B=3 C=11
+//	  9 InplaceAdd A=1 B=1 C=2
+//	 10 JumpBackward A=8 B=0 C=0
+//	 11 Return A=1 B=0 C=0
 
 func aotEntry_forms_Striangle(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0, _ := aotrt.AsInt(args[0])
@@ -581,7 +580,6 @@ func aotFast_forms_Striangle(ts *aotrt.Thread, room int, l0_n int64) (int64, aot
 		t3nx     int64
 		t3sp     int64
 		t3st     int64
-		t4i      int64
 		t5i      int64
 		ok       bool
 		xi       int64
@@ -596,7 +594,6 @@ func aotFast_forms_Striangle(ts *aotrt.Thread, room int, l0_n int64) (int64, aot
 	_ = t3nx
 	_ = t3sp
 	_ = t3st
-	_ = t4i
 	_ = t5i
 	_ = ok
 	_ = xi
@@ -611,23 +608,22 @@ func aotFast_forms_Striangle(ts *aotrt.Thread, room int, l0_n int64) (int64, aot
 	t3nx, t3sp, t3ln = t3lo, t3st, xi
 L8:
 	if t3ln <= 0 {
-		goto L12
+		goto L11
 	}
-	t4i = t3nx
+	l2_i = t3nx
+	l2_iok = true
 	t3nx += t3sp
 	t3ln--
-	l2_i = t4i
-	l2_iok = true
 	xi, ok = aotrt.AddInt(l1_total, l2_i)
 	if !ok {
-		goto s10
+		goto s9
 	}
 	l1_total = xi
 	if aotrt.Breaker(ts) {
-		goto s11
+		goto s10
 	}
 	goto L8
-L12:
+L11:
 	return l1_total, aotrt.Returned
 s7:
 	{
@@ -637,18 +633,18 @@ s7:
 		rec.Range(ts, 3, t3lo, t3hi, t3st)
 	}
 	return 0, aotrt.Deopt
-s10:
+s9:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Striangle, 10)
+		rec := aotrt.Before(ts, &aotFunc_forms_Striangle, 9)
 		rec.Int(0, l0_n)
 		rec.Int(1, l1_total)
 		rec.Int(2, l2_i)
 		rec.RangeIter(3, t3nx, t3sp, t3ln)
 	}
 	return 0, aotrt.Deopt
-s11:
+s10:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Striangle, 11)
+		rec := aotrt.Before(ts, &aotFunc_forms_Striangle, 10)
 		rec.Int(0, l0_n)
 		rec.Int(1, l1_total)
 		rec.Int(2, l2_i)
@@ -1030,16 +1026,15 @@ s7:
 //	  2 Move A=1 B=3 C=0
 //	  3 Move A=3 B=0 C=0
 //	  4 GetIter A=3 B=3 C=0
-//	  5 ForIter A=4 B=3 C=14
-//	  6 Move A=2 B=4 C=0
-//	  7 LoadConst A=4 B=1 C=0
-//	  8 In A=4 B=2 C=4
-//	  9 JumpIfTrue A=4 B=11 C=0
-//	 10 JumpBackward A=5 B=0 C=0
-//	 11 LoadInt A=4 B=1 C=0
-//	 12 InplaceAdd A=1 B=1 C=4
-//	 13 JumpBackward A=5 B=0 C=0
-//	 14 Return A=1 B=0 C=0
+//	  5 ForIter A=2 B=3 C=13
+//	  6 LoadConst A=4 B=1 C=0
+//	  7 In A=4 B=2 C=4
+//	  8 JumpIfTrue A=4 B=10 C=0
+//	  9 JumpBackward A=5 B=0 C=0
+//	 10 LoadInt A=4 B=1 C=0
+//	 11 InplaceAdd A=1 B=1 C=4
+//	 12 JumpBackward A=5 B=0 C=0
+//	 13 Return A=1 B=0 C=0
 
 func aotEntry_forms_Svowels(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0 := args[0]
@@ -1093,46 +1088,45 @@ L5:
 	v, ok = aotrt.StrNext(ts, t3sq, t3ix)
 	if !ok {
 		t3ix = -1
-		goto L14
+		goto L13
 	}
 	t3ix++
-	t4v = v
-	l2_c = t4v
+	l2_c = v
 	l2_cok = true
 	t4v = k1
 	t4b = aotrt.StrHasByte(ts, t4v, l2_c, 0x0, 0x20822200000000)
 	if t4b {
-		goto L11
+		goto L10
 	}
 	if aotrt.Breaker(ts) {
-		goto s10
+		goto s9
 	}
 	goto L5
-L11:
+L10:
 	t4i = 1
 	xi, ok = aotrt.AddInt(l1_n, t4i)
 	if !ok {
-		goto s12
+		goto s11
 	}
 	l1_n = xi
 	if aotrt.Breaker(ts) {
-		goto s13
+		goto s12
 	}
 	goto L5
-L14:
+L13:
 	return l1_n, aotrt.Returned
-s10:
+s9:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 10)
+		rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 9)
 		rec.Value(0, l0_text)
 		rec.Int(1, l1_n)
 		rec.Value(2, l2_c)
 		rec.StrIter(3, t3sq, t3ix)
 	}
 	return 0, aotrt.Deopt
-s12:
+s11:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 12)
+		rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 11)
 		rec.Value(0, l0_text)
 		rec.Int(1, l1_n)
 		rec.Value(2, l2_c)
@@ -1140,9 +1134,9 @@ s12:
 		rec.Int(4, t4i)
 	}
 	return 0, aotrt.Deopt
-s13:
+s12:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 13)
+		rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 12)
 		rec.Value(0, l0_text)
 		rec.Int(1, l1_n)
 		rec.Value(2, l2_c)
@@ -1162,16 +1156,15 @@ s13:
 //	  6 Call A=4 B=4 C=1
 //	  7 Call A=2 B=2 C=1
 //	  8 GetIter A=2 B=2 C=0
-//	  9 ForIter A=3 B=2 C=17
-//	 10 Move A=1 B=3 C=0
-//	 11 GetItem A=3 B=0 C=1
-//	 12 LoadInt A=4 B=2 C=0
-//	 13 Multiply A=3 B=3 C=4
-//	 14 Move A=4 B=0 C=0
-//	 15 StoreItem A=4 B=1 C=3
-//	 16 JumpBackward A=9 B=0 C=0
-//	 17 LoadNone A=2 B=0 C=0
-//	 18 Return A=2 B=0 C=0
+//	  9 ForIter A=1 B=2 C=16
+//	 10 GetItem A=3 B=0 C=1
+//	 11 LoadInt A=4 B=2 C=0
+//	 12 Multiply A=3 B=3 C=4
+//	 13 Move A=4 B=0 C=0
+//	 14 StoreItem A=4 B=1 C=3
+//	 15 JumpBackward A=9 B=0 C=0
+//	 16 LoadNone A=2 B=0 C=0
+//	 17 Return A=2 B=0 C=0
 
 func aotEntry_forms_Sdouble(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0 := args[0]
@@ -1229,37 +1222,36 @@ func aotFast_forms_Sdouble(ts *aotrt.Thread, room int, l0_xs aotrt.Value) aotrt.
 	t2nx, t2sp, t2ln = t2lo, t2st, xi
 L9:
 	if t2ln <= 0 {
-		goto L17
+		goto L16
 	}
-	t3i = t2nx
+	l1_i = t2nx
+	l1_iok = true
 	t2nx += t2sp
 	t2ln--
-	l1_i = t3i
-	l1_iok = true
 	x0v, ok = aotrt.ListItem(l0_xs, l1_i)
 	if !ok {
-		goto s11
+		goto s10
 	}
 	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
-		goto s11
+		goto s10
 	}
 	t3i = x0i
 	t4i = 2
 	xi, ok = aotrt.MulInt(t3i, t4i)
 	if !ok {
-		goto s13
+		goto s12
 	}
 	t3i = xi
 	t4v = l0_xs
 	if !aotrt.ListSetItem(t4v, l1_i, aotrt.Int(t3i)) {
-		goto s15
+		goto s14
 	}
 	if aotrt.Breaker(ts) {
-		goto s16
+		goto s15
 	}
 	goto L9
-L17:
+L16:
 	return aotrt.Returned
 s8:
 	{
@@ -1268,17 +1260,17 @@ s8:
 		rec.Range(ts, 2, t2lo, t2hi, t2st)
 	}
 	return aotrt.Deopt
-s11:
+s10:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 11)
+		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 10)
 		rec.Value(0, l0_xs)
 		rec.Int(1, l1_i)
 		rec.RangeIter(2, t2nx, t2sp, t2ln)
 	}
 	return aotrt.Deopt
-s13:
+s12:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 13)
+		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 12)
 		rec.Value(0, l0_xs)
 		rec.Int(1, l1_i)
 		rec.RangeIter(2, t2nx, t2sp, t2ln)
@@ -1286,9 +1278,9 @@ s13:
 		rec.Int(4, t4i)
 	}
 	return aotrt.Deopt
-s15:
+s14:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 15)
+		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 14)
 		rec.Value(0, l0_xs)
 		rec.Int(1, l1_i)
 		rec.RangeIter(2, t2nx, t2sp, t2ln)
@@ -1296,9 +1288,9 @@ s15:
 		rec.Value(4, t4v)
 	}
 	return aotrt.Deopt
-s16:
+s15:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 16)
+		rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 15)
 		rec.Value(0, l0_xs)
 		rec.Int(1, l1_i)
 		rec.RangeIter(2, t2nx, t2sp, t2ln)
@@ -1310,18 +1302,16 @@ s16:
 //
 //	  0 Nop A=0 B=0 C=0
 //	  1 LoadInt A=3 B=0 C=0
-//	  2 GetItem A=3 B=0 C=3
-//	  3 Move A=1 B=3 C=0
-//	  4 Move A=3 B=0 C=0
-//	  5 GetIter A=3 B=3 C=0
-//	  6 ForIter A=4 B=3 C=13
-//	  7 Move A=2 B=4 C=0
-//	  8 Gt A=4 B=2 C=1
-//	  9 JumpIfTrue A=4 B=11 C=0
-//	 10 JumpBackward A=6 B=0 C=0
-//	 11 Move A=1 B=2 C=0
-//	 12 JumpBackward A=6 B=0 C=0
-//	 13 Return A=1 B=0 C=0
+//	  2 GetItem A=1 B=0 C=3
+//	  3 Move A=3 B=0 C=0
+//	  4 GetIter A=3 B=3 C=0
+//	  5 ForIter A=2 B=3 C=11
+//	  6 Gt A=4 B=2 C=1
+//	  7 JumpIfTrue A=4 B=9 C=0
+//	  8 JumpBackward A=5 B=0 C=0
+//	  9 Move A=1 B=2 C=0
+//	 10 JumpBackward A=5 B=0 C=0
+//	 11 Return A=1 B=0 C=0
 
 func aotEntry_forms_Slargest(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
 	a0 := args[0]
@@ -1345,7 +1335,6 @@ func aotFast_forms_Slargest(ts *aotrt.Thread, room int, l0_xs aotrt.Value) (int6
 		t3sq    aotrt.Value
 		t3v     aotrt.Value
 		t4b     bool
-		t4i     int64
 		ok      bool
 		x0i     int64
 		x0v     aotrt.Value
@@ -1358,7 +1347,6 @@ func aotFast_forms_Slargest(ts *aotrt.Thread, room int, l0_xs aotrt.Value) (int6
 	_ = t3sq
 	_ = t3v
 	_ = t4b
-	_ = t4i
 	_ = ok
 	_ = x0i
 	_ = x0v
@@ -1371,39 +1359,37 @@ func aotFast_forms_Slargest(ts *aotrt.Thread, room int, l0_xs aotrt.Value) (int6
 	if !ok {
 		goto s2
 	}
-	t3i = x0i
-	l1_best = t3i
+	l1_best = x0i
 	t3v = l0_xs
 	t3sq, t3ix = t3v, 0
-L6:
+L5:
 	x0v, ok = aotrt.ListNext(t3sq, t3ix)
 	if !ok {
 		t3ix = -1
-		goto L13
+		goto L11
 	}
 	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
-		goto s6
+		goto s5
 	}
 	t3ix++
-	t4i = x0i
-	l2_x = t4i
+	l2_x = x0i
 	l2_xok = true
 	t4b = l2_x > l1_best
 	if t4b {
-		goto L11
+		goto L9
 	}
+	if aotrt.Breaker(ts) {
+		goto s8
+	}
+	goto L5
+L9:
+	l1_best = l2_x
 	if aotrt.Breaker(ts) {
 		goto s10
 	}
-	goto L6
+	goto L5
 L11:
-	l1_best = l2_x
-	if aotrt.Breaker(ts) {
-		goto s12
-	}
-	goto L6
-L13:
 	return l1_best, aotrt.Returned
 s2:
 	{
@@ -1412,9 +1398,9 @@ s2:
 		rec.Int(3, t3i)
 	}
 	return 0, aotrt.Deopt
-s6:
+s5:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 6)
+		rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 5)
 		rec.Value(0, l0_xs)
 		rec.Int(1, l1_best)
 		if l2_xok {
@@ -1423,18 +1409,18 @@ s6:
 		rec.ListIter(3, t3sq, t3ix)
 	}
 	return 0, aotrt.Deopt
-s10:
+s8:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 10)
+		rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 8)
 		rec.Value(0, l0_xs)
 		rec.Int(1, l1_best)
 		rec.Int(2, l2_x)
 		rec.ListIter(3, t3sq, t3ix)
 	}
 	return 0, aotrt.Deopt
-s12:
+s10:
 	{
-		rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 12)
+		rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 10)
 		rec.Value(0, l0_xs)
 		rec.Int(1, l1_best)
 		rec.Int(2, l2_x)
@@ -2136,11 +2122,10 @@ s7:
 
 // The loop at line 18 of forms.triangle (forms.py), from the instruction 8 on:
 //
-//	 8 ForIter A=4 B=3 C=12
-//	 9 Move A=2 B=4 C=0
-//	10 InplaceAdd A=1 B=1 C=2
-//	11 JumpBackward A=8 B=0 C=0
-//	12 Return A=1 B=0 C=0 (not compiled)
+//	 8 ForIter A=2 B=3 C=11
+//	 9 InplaceAdd A=1 B=1 C=2
+//	10 JumpBackward A=8 B=0 C=0
+//	11 Return A=1 B=0 C=0 (not compiled)
 func aotLoop_forms_Striangle_8(ts *aotrt.Thread, f *aotrt.Frame) int {
 	var (
 		l1_total_i int64
@@ -2150,7 +2135,6 @@ func aotLoop_forms_Striangle_8(ts *aotrt.Thread, f *aotrt.Frame) int {
 		t3ln       int64
 		t3nx       int64
 		t3sp       int64
-		t4i        int64
 		ok         bool
 		xi         int64
 	)
@@ -2161,7 +2145,6 @@ func aotLoop_forms_Striangle_8(ts *aotrt.Thread, f *aotrt.Frame) int {
 	_ = t3ln
 	_ = t3nx
 	_ = t3sp
-	_ = t4i
 	_ = ok
 	_ = xi
 	l1_total_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
@@ -2175,67 +2158,65 @@ func aotLoop_forms_Striangle_8(ts *aotrt.Thread, f *aotrt.Frame) int {
 	}
 L8:
 	if t3ln <= 0 {
-		goto L12
+		goto L11
 	}
-	t4i = t3nx
+	l2_i_i = t3nx
+	l2_iok = true
 	t3nx += t3sp
 	t3ln--
-	l2_i_i = t4i
-	l2_iok = true
 	xi, ok = aotrt.AddInt(l1_total_i, l2_i_i)
 	if !ok {
-		goto s10
+		goto s9
 	}
 	l1_total_i = xi
 	if aotrt.Breaker(ts) {
-		goto p11
+		goto p10
 	}
-r11:
+r10:
 	goto L8
-L12:
+L11:
 	aotrt.SetInt(f, 1, l1_total_i)
 	if l2_iok {
 		aotrt.SetInt(f, 2, l2_i_i)
 	}
 	aotrt.SetRangeIterFields(t3it, t3nx, t3ln)
-	return 12
-p11:
+	return 11
+p10:
 	aotrt.SetInt(f, 1, l1_total_i)
 	aotrt.SetInt(f, 2, l2_i_i)
 	aotrt.SetRangeIterFields(t3it, t3nx, t3ln)
-	switch aotrt.DoPending(ts, f, 11, 3) {
+	switch aotrt.DoPending(ts, f, 10, 3) {
 	case aotrt.PendingRaised:
-		return aotrt.Raised(f, 11)
+		return aotrt.Raised(f, 10)
 	case aotrt.PendingLocals:
-		goto w11
+		goto w10
 	case aotrt.PendingBreaker:
-		goto w11
+		goto w10
 	}
 	if !aotrt.RangeIterIs(t3it, t3nx, t3ln) {
-		goto w11
+		goto w10
 	}
-	goto r11
-w11:
+	goto r10
+w10:
 	return 8
-s10:
+s9:
 	aotrt.SetInt(f, 1, l1_total_i)
 	aotrt.SetInt(f, 2, l2_i_i)
 	aotrt.SetRangeIterFields(t3it, t3nx, t3ln)
-	return 10
+	return 9
 }
 
 // The loop at line 44 of forms.vowels (forms.py), from the instruction 5 on:
 //
-//	 5 ForIter A=4 B=3 C=14
-//	 6 Move A=2 B=4 C=0
-//	 7 LoadConst A=4 B=1 C=0
-//	 8 In A=4 B=2 C=4
-//	 9 JumpIfTrue A=4 B=11 C=0
-//	10 JumpBackward A=5 B=0 C=0
-//	11 LoadInt A=4 B=1 C=0
-//	12 InplaceAdd A=1 B=1 C=4
-//	13 JumpBackward A=5 B=0 C=0
-//	14 Return A=1 B=0 C=0 (not compiled)
+//	 5 ForIter A=2 B=3 C=13
+//	 6 LoadConst A=4 B=1 C=0
+//	 7 In A=4 B=2 C=4
+//	 8 JumpIfTrue A=4 B=10 C=0
+//	 9 JumpBackward A=5 B=0 C=0
+//	10 LoadInt A=4 B=1 C=0
+//	11 InplaceAdd A=1 B=1 C=4
+//	12 JumpBackward A=5 B=0 C=0
+//	13 Return A=1 B=0 C=0 (not compiled)
 func aotLoop_forms_Svowels_5(ts *aotrt.Thread, f *aotrt.Frame) int {
 	var (
 		l1_n_i int64
@@ -2279,96 +2260,94 @@ L5:
 	v, ok = aotrt.StrNext(ts, t3sq, t3ix)
 	if !ok {
 		t3ix = -1
-		goto L14
+		goto L13
 	}
 	t3ix++
-	t4v = v
-	l2_c_v = t4v
+	l2_c_v = v
 	l2_cok = true
 	t4v = k1
 	t4b = aotrt.StrHasByte(ts, t4v, l2_c_v, 0x0, 0x20822200000000)
 	if t4b {
-		goto L11
+		goto L10
 	}
 	if aotrt.Breaker(ts) {
-		goto p10
+		goto p9
 	}
-r10:
+r9:
 	goto L5
-L11:
+L10:
 	t4i = 1
 	xi, ok = aotrt.AddInt(l1_n_i, t4i)
 	if !ok {
-		goto s12
+		goto s11
 	}
 	l1_n_i = xi
 	if aotrt.Breaker(ts) {
-		goto p13
+		goto p12
 	}
-r13:
+r12:
 	goto L5
-L14:
+L13:
 	aotrt.SetInt(f, 1, l1_n_i)
 	if l2_cok {
 		aotrt.SetValue(f, 2, l2_c_v)
 	}
 	aotrt.SetStrIterIndex(t3it, t3ix)
-	return 14
-p10:
+	return 13
+p9:
 	aotrt.SetInt(f, 1, l1_n_i)
 	aotrt.SetValue(f, 2, l2_c_v)
 	aotrt.SetStrIterIndex(t3it, t3ix)
-	switch aotrt.DoPending(ts, f, 10, 3) {
+	switch aotrt.DoPending(ts, f, 9, 3) {
 	case aotrt.PendingRaised:
-		return aotrt.Raised(f, 10)
+		return aotrt.Raised(f, 9)
 	case aotrt.PendingLocals:
-		goto w10
+		goto w9
 	case aotrt.PendingBreaker:
-		goto w10
+		goto w9
 	}
 	if !aotrt.StrIterIs(t3it, t3ix) {
-		goto w10
+		goto w9
 	}
-	goto r10
-w10:
+	goto r9
+w9:
 	return 5
-p13:
+p12:
 	aotrt.SetInt(f, 1, l1_n_i)
 	aotrt.SetValue(f, 2, l2_c_v)
 	aotrt.SetStrIterIndex(t3it, t3ix)
-	switch aotrt.DoPending(ts, f, 13, 3) {
+	switch aotrt.DoPending(ts, f, 12, 3) {
 	case aotrt.PendingRaised:
-		return aotrt.Raised(f, 13)
+		return aotrt.Raised(f, 12)
 	case aotrt.PendingLocals:
-		goto w13
+		goto w12
 	case aotrt.PendingBreaker:
-		goto w13
+		goto w12
 	}
 	if !aotrt.StrIterIs(t3it, t3ix) {
-		goto w13
+		goto w12
 	}
-	goto r13
-w13:
+	goto r12
+w12:
 	return 5
-s12:
+s11:
 	aotrt.SetInt(f, 1, l1_n_i)
 	aotrt.SetValue(f, 2, l2_c_v)
 	aotrt.SetStrIterIndex(t3it, t3ix)
 	aotrt.SetInt(f, 4, t4i)
-	return 12
+	return 11
 }
 
 // The loop at line 52 of forms.double (forms.py), from the instruction 9 on:
 //
-//	 9 ForIter A=3 B=2 C=17
-//	10 Move A=1 B=3 C=0
-//	11 GetItem A=3 B=0 C=1
-//	12 LoadInt A=4 B=2 C=0
-//	13 Multiply A=3 B=3 C=4
-//	14 Move A=4 B=0 C=0
-//	15 StoreItem A=4 B=1 C=3
-//	16 JumpBackward A=9 B=0 C=0
-//	17 LoadNone A=2 B=0 C=0 (not compiled)
+//	 9 ForIter A=1 B=2 C=16
+//	10 GetItem A=3 B=0 C=1
+//	11 LoadInt A=4 B=2 C=0
+//	12 Multiply A=3 B=3 C=4
+//	13 Move A=4 B=0 C=0
+//	14 StoreItem A=4 B=1 C=3
+//	15 JumpBackward A=9 B=0 C=0
+//	16 LoadNone A=2 B=0 C=0 (not compiled)
 func aotLoop_forms_Sdouble_9(ts *aotrt.Thread, f *aotrt.Frame) int {
 	var (
 		l0_xs_v aotrt.Value
@@ -2411,89 +2390,87 @@ func aotLoop_forms_Sdouble_9(ts *aotrt.Thread, f *aotrt.Frame) int {
 	}
 L9:
 	if t2ln <= 0 {
-		goto L17
+		goto L16
 	}
-	t3i = t2nx
+	l1_i_i = t2nx
+	l1_iok = true
 	t2nx += t2sp
 	t2ln--
-	l1_i_i = t3i
-	l1_iok = true
 	x0v, ok = aotrt.ListItem(l0_xs_v, l1_i_i)
 	if !ok {
-		goto s11
+		goto s10
 	}
 	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
-		goto s11
+		goto s10
 	}
 	t3i = x0i
 	t4i = 2
 	xi, ok = aotrt.MulInt(t3i, t4i)
 	if !ok {
-		goto s13
+		goto s12
 	}
 	t3i = xi
 	t4v = l0_xs_v
 	if !aotrt.ListSetItem(t4v, l1_i_i, aotrt.Int(t3i)) {
-		goto s15
+		goto s14
 	}
 	if aotrt.Breaker(ts) {
-		goto p16
+		goto p15
 	}
-r16:
+r15:
 	goto L9
-L17:
+L16:
 	if l1_iok {
 		aotrt.SetInt(f, 1, l1_i_i)
 	}
 	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
-	return 17
-p16:
+	return 16
+p15:
 	aotrt.SetInt(f, 1, l1_i_i)
 	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
-	switch aotrt.DoPending(ts, f, 16, 2) {
+	switch aotrt.DoPending(ts, f, 15, 2) {
 	case aotrt.PendingRaised:
-		return aotrt.Raised(f, 16)
+		return aotrt.Raised(f, 15)
 	case aotrt.PendingLocals:
-		goto w16
+		goto w15
 	case aotrt.PendingBreaker:
-		goto w16
+		goto w15
 	}
 	if !aotrt.RangeIterIs(t2it, t2nx, t2ln) {
-		goto w16
+		goto w15
 	}
-	goto r16
-w16:
+	goto r15
+w15:
 	return 9
-s11:
+s10:
 	aotrt.SetInt(f, 1, l1_i_i)
 	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
-	return 11
-s13:
+	return 10
+s12:
 	aotrt.SetInt(f, 1, l1_i_i)
 	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
 	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetInt(f, 4, t4i)
-	return 13
-s15:
+	return 12
+s14:
 	aotrt.SetInt(f, 1, l1_i_i)
 	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
 	aotrt.SetInt(f, 3, t3i)
 	aotrt.SetValue(f, 4, t4v)
-	return 15
+	return 14
 }
 
-// The loop at line 59 of forms.largest (forms.py), from the instruction 6 on:
+// The loop at line 59 of forms.largest (forms.py), from the instruction 5 on:
 //
-//	 6 ForIter A=4 B=3 C=13
-//	 7 Move A=2 B=4 C=0
-//	 8 Gt A=4 B=2 C=1
-//	 9 JumpIfTrue A=4 B=11 C=0
-//	10 JumpBackward A=6 B=0 C=0
-//	11 Move A=1 B=2 C=0
-//	12 JumpBackward A=6 B=0 C=0
-//	13 Return A=1 B=0 C=0 (not compiled)
-func aotLoop_forms_Slargest_6(ts *aotrt.Thread, f *aotrt.Frame) int {
+//	 5 ForIter A=2 B=3 C=11
+//	 6 Gt A=4 B=2 C=1
+//	 7 JumpIfTrue A=4 B=9 C=0
+//	 8 JumpBackward A=5 B=0 C=0
+//	 9 Move A=1 B=2 C=0
+//	10 JumpBackward A=5 B=0 C=0
+//	11 Return A=1 B=0 C=0 (not compiled)
+func aotLoop_forms_Slargest_5(ts *aotrt.Thread, f *aotrt.Frame) int {
 	var (
 		l1_best_i int64
 		l2_x_i    int64
@@ -2502,7 +2479,6 @@ func aotLoop_forms_Slargest_6(ts *aotrt.Thread, f *aotrt.Frame) int {
 		t3ix      int64
 		t3sq      aotrt.Value
 		t4b       bool
-		t4i       int64
 		ok        bool
 		x0i       int64
 		x0v       aotrt.Value
@@ -2514,7 +2490,6 @@ func aotLoop_forms_Slargest_6(ts *aotrt.Thread, f *aotrt.Frame) int {
 	_ = t3ix
 	_ = t3sq
 	_ = t4b
-	_ = t4i
 	_ = ok
 	_ = x0i
 	_ = x0v
@@ -2527,43 +2502,60 @@ func aotLoop_forms_Slargest_6(ts *aotrt.Thread, f *aotrt.Frame) int {
 	if !ok {
 		return aotrt.LoopRefused
 	}
-L6:
+L5:
 	x0v, ok = aotrt.ListNext(t3sq, t3ix)
 	if !ok {
 		t3ix = -1
-		goto L13
+		goto L11
 	}
 	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
-		goto s6
+		goto s5
 	}
 	t3ix++
-	t4i = x0i
-	l2_x_i = t4i
+	l2_x_i = x0i
 	l2_xok = true
 	t4b = l2_x_i > l1_best_i
 	if t4b {
-		goto L11
+		goto L9
 	}
+	if aotrt.Breaker(ts) {
+		goto p8
+	}
+r8:
+	goto L5
+L9:
+	l1_best_i = l2_x_i
 	if aotrt.Breaker(ts) {
 		goto p10
 	}
 r10:
-	goto L6
+	goto L5
 L11:
-	l1_best_i = l2_x_i
-	if aotrt.Breaker(ts) {
-		goto p12
-	}
-r12:
-	goto L6
-L13:
 	aotrt.SetInt(f, 1, l1_best_i)
 	if l2_xok {
 		aotrt.SetInt(f, 2, l2_x_i)
 	}
 	aotrt.SetListIterIndex(t3it, t3ix)
-	return 13
+	return 11
+p8:
+	aotrt.SetInt(f, 1, l1_best_i)
+	aotrt.SetInt(f, 2, l2_x_i)
+	aotrt.SetListIterIndex(t3it, t3ix)
+	switch aotrt.DoPending(ts, f, 8, 3) {
+	case aotrt.PendingRaised:
+		return aotrt.Raised(f, 8)
+	case aotrt.PendingLocals:
+		goto w8
+	case aotrt.PendingBreaker:
+		goto w8
+	}
+	if !aotrt.ListIterIs(t3it, t3ix) {
+		goto w8
+	}
+	goto r8
+w8:
+	return 5
 p10:
 	aotrt.SetInt(f, 1, l1_best_i)
 	aotrt.SetInt(f, 2, l2_x_i)
@@ -2581,30 +2573,12 @@ p10:
 	}
 	goto r10
 w10:
-	return 6
-p12:
-	aotrt.SetInt(f, 1, l1_best_i)
-	aotrt.SetInt(f, 2, l2_x_i)
-	aotrt.SetListIterIndex(t3it, t3ix)
-	switch aotrt.DoPending(ts, f, 12, 3) {
-	case aotrt.PendingRaised:
-		return aotrt.Raised(f, 12)
-	case aotrt.PendingLocals:
-		goto w12
-	case aotrt.PendingBreaker:
-		goto w12
-	}
-	if !aotrt.ListIterIs(t3it, t3ix) {
-		goto w12
-	}
-	goto r12
-w12:
-	return 6
-s6:
+	return 5
+s5:
 	aotrt.SetInt(f, 1, l1_best_i)
 	if l2_xok {
 		aotrt.SetInt(f, 2, l2_x_i)
 	}
 	aotrt.SetListIterIndex(t3it, t3ix)
-	return 6
+	return 5
 }

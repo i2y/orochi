@@ -127,7 +127,7 @@ func BenchmarkAOTEntry(b *testing.B) {
 		}
 	}
 	turnsLoop := func(work func(regs []Value) int) []AOTLoop {
-		return []AOTLoop{{Header: 3, Back: []int{8}, Enter: func(ts *ThreadState, frame *AOTFrame) int { return work(frame.localsplus) }}}
+		return []AOTLoop{{Header: 3, Back: []int{7}, Enter: func(ts *ThreadState, frame *AOTFrame) int { return work(frame.localsplus) }}}
 	}
 	for _, v := range []struct {
 		name, name1, call string // name1 is the function that is compiled
@@ -159,10 +159,10 @@ func BenchmarkAOTEntry(b *testing.B) {
 		{"loop/one-turn", "turns", "turns", AOTFunc{Loops: turnsLoop(func(regs []Value) int {
 			i, n := regs[1].smallInt(), regs[0].smallInt()
 			if i >= n {
-				return 9
+				return 8
 			}
 			regs[1] = MakeInt(i + 1)
-			return 8
+			return 7
 		})}},
 		{"loop/completes", "turns", "turns", AOTFunc{Loops: turnsLoop(func(regs []Value) int {
 			i, n := regs[1].smallInt(), regs[0].smallInt()
@@ -170,12 +170,12 @@ func BenchmarkAOTEntry(b *testing.B) {
 				i++
 			}
 			regs[1] = MakeInt(i)
-			return 9
+			return 8
 		})}},
 		{"inner/interpreted", "", "nested", AOTFunc{}},
-		{"inner/completes", "nested", "nested", AOTFunc{Loops: []AOTLoop{{Header: 15, Back: []int{19}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
+		{"inner/completes", "nested", "nested", AOTFunc{Loops: []AOTLoop{{Header: 14, Back: []int{16}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
 			regs := frame.localsplus
-			i, step, n, ok := AOTRangeIterFields(regs[code[15].B])
+			i, step, n, ok := AOTRangeIterFields(regs[code[14].B])
 			if !ok {
 				return AOTLoopRefused
 			}
@@ -185,9 +185,9 @@ func BenchmarkAOTEntry(b *testing.B) {
 				i += step
 				t += j
 			}
-			AOTSetRangeIterFields(regs[code[15].B], i, 0)
+			AOTSetRangeIterFields(regs[code[14].B], i, 0)
 			regs[1], regs[3] = MakeInt(t), MakeInt(j)
-			return 20
+			return 17
 		}}}}},
 	} {
 		b.Run(v.name, func(b *testing.B) {

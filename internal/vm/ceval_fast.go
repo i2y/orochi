@@ -1552,8 +1552,7 @@ eval:
 			}
 
 		case bytecode.OpForIterRange:
-			// FOR_ITER_RANGE. The store of the loop's variable is done here
-			// too, as in OpForIter.
+			// FOR_ITER_RANGE.
 			iter := regLoad(regs, in.B).O
 			if iter.ObType == &PyRangeIter_Type {
 				it := (*_PyRangeIterObject)(unsafe.Pointer(iter))
@@ -1564,13 +1563,6 @@ eval:
 				next := it.start
 				it.start = next + it.step
 				it.len--
-				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
-					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
-					item.N, variable.N = uint64(next), uint64(next)
-					item.O, variable.O = smallIntObject, smallIntObject
-					pc += 2
-					continue
-				}
 				regStore(regs, in.A, MakeInt(next))
 				pc++
 				continue
@@ -1594,13 +1586,6 @@ eval:
 				}
 				next := seq.ObItem[index]
 				it.itIndex = index + 1
-				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
-					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
-					item.N, variable.N = next.N, next.N
-					item.O, variable.O = next.O, next.O
-					pc += 2
-					continue
-				}
 				regStore(regs, in.A, next)
 				pc++
 				continue
@@ -1623,13 +1608,6 @@ eval:
 				}
 				next := seq.ObItem[index]
 				it.itIndex = index + 1
-				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
-					item, variable := registerOf(regs, in.A), registerOf(regs, store.A)
-					item.N, variable.N = next.N, next.N
-					item.O, variable.O = next.O, next.O
-					pc += 2
-					continue
-				}
 				regStore(regs, in.A, next)
 				pc++
 				continue
@@ -2087,15 +2065,6 @@ eval:
 					continue
 				}
 				regs[in.A] = next
-				// The store of the loop's variable, which follows in most
-				// loops, is done here too: with a turn of its own, it read
-				// the register while the store above was still on its way to
-				// memory, and the next instructions, which use the register
-				// for values of other types, waited for both.
-				if store := instrAt(instrs, pc+1); store.Op == bytecode.OpMove && store.B == in.A {
-					regs[store.A] = next
-					pc++
-				}
 				pc++
 				continue
 			}

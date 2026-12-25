@@ -1891,6 +1891,7 @@ resume:
 						goto handle
 					}
 					if dest != pc+1 {
+						monitoringForgetStore(frame)
 						pc = dest
 						continue
 					}

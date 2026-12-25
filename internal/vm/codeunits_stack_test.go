@@ -606,7 +606,7 @@ func TestCodeUnitsOperands(t *testing.T) {
 		}
 		walkTestCodeObjects(asCode(module), func(co *PyCodeObject) {
 			objects++
-			in := co.unitsInput()
+			in, _ := co.unitsInput().split()
 			handlerAt := in.handlerAt()
 			tr := newTranslator(in, handlerAt)
 			p := (*cuProgram)(nil)
@@ -653,7 +653,7 @@ func TestCodeUnitsProgramFound(t *testing.T) {
 			t.Fatal(marshalTestError(ts))
 		}
 		walkTestCodeObjects(asCode(module), func(co *PyCodeObject) {
-			in := co.unitsInput()
+			in, _ := co.unitsInput().split()
 			p := stackProgram(in, in.handlerAt())
 			if p == nil {
 				t.Errorf("no program for\n%s", src)

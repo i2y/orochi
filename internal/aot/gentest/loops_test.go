@@ -40,6 +40,67 @@ for i in range(40):
         seen.append(value)
 print(value, seen)
 `,
+	// The end of a loop leaves its variable as it is, also when the loop had no
+	// item at all: the value is one from before it, of another type or none.
+	"ends": `
+def inner(rows):
+    x, out = "before", []
+    for row in rows:
+        for x in row:
+            pass
+        out.append(x)
+    return out, x
+print(inner([[], [1, 2], [], (3,), []]))
+def ranges(n):
+    x, s = -1, 0
+    for i in range(n):
+        for x in range(i % 3):
+            s += x
+        s += x
+        if i % 5 == 4:
+            x = 100
+    return s, x, i
+print(ranges(20), ranges(1))
+def types(n):
+    x, out = 0.5, 0
+    for i in range(n):
+        for x in range(i - n + 2):
+            out += 1
+        out += x
+    return out, x
+print(types(1), types(10))
+def none(n):
+    s = 0
+    for i in range(n):
+        for x in range(i - 3):
+            s += x
+        try:
+            s += x
+        except NameError as e:
+            s -= 1
+    return s, i
+print(none(3), none(9))
+def items(rows, d):
+    x, s = 7, 0
+    for row in rows:
+        try:
+            x = row[1]
+            x = d[x]
+        except (IndexError, KeyError) as e:
+            s += x
+        for x in d.items():
+            s += x[1]
+        x = s
+    return s, x
+print(items([[1, 2], [3], [4, 5]], {2: 3, 6: 7}))
+last = "none"
+for i in range(30):
+    for last in range(i % 4 - 1):
+        pass
+    if i % 7 == 0:
+        print(i, last, end=" ")
+print(last)
+`,
 	// A name goes away, comes back and has no value at first.
 	"deleted": `
 late = 0

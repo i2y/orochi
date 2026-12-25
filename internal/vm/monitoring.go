@@ -1283,6 +1283,9 @@ func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, des
 // monitoringJumpFrom is monitoringJump where the instruction before dest is
 // from.
 func monitoringJumpFrom(ts *ThreadState, frame *_PyInterpreterFrame, event, src, dest, from int) int {
+	if event == PY_MONITORING_EVENT_BRANCH_RIGHT && frame.monPending&monPendingInstruction != 0 {
+		monitoringForgetStore(frame) // the end of a loop, whose variable gets no value
+	}
 	if ts.tracing != 0 || ts.unwinds {
 		return dest
 	}

@@ -156,9 +156,9 @@ var fastForms = [fastNum]aotForm{
 	fastOdd:  {ops: "Nop 1:LoadInt Eq JumpIfFalse LoadCommonConstant Return 6:LoadGlobal LoadNull LoadInt Subtract 10:Call Return"},
 	fastStep: {ops: "Nop 1:Move LoadGlobal Multiply Return"},
 	fastTotal: {ops: "Nop 1:LoadInt Move LoadGlobal LoadNull Move Call GetIter" +
-		" 8:ForIter Move 10:Move LoadGlobal LoadNull Move 14:Call 15:InplaceAdd 16:JumpBackward Return"},
+		" 8:ForIter 9:Move LoadGlobal LoadNull Move 13:Call 14:InplaceAdd 15:JumpBackward Return"},
 	fastFill: {ops: "Nop 1:LoadGlobal LoadNull Move Call GetIter" +
-		" 6:ForIter Move 8:LoadInt Add Move StoreItem 12:JumpBackward 13:FloorDivide Return"},
+		" 6:ForIter 7:LoadInt Add Move StoreItem 11:JumpBackward 12:FloorDivide Return"},
 	fastChain: {ops: "Nop 1:GetItem LoadInt Add Move StoreItem 6:LoadInt Eq JumpIfFalse 9:LoadInt FloorDivide Return" +
 		" 12:LoadGlobal LoadNull Move LoadInt Subtract Move 18:Call 19:GetItem Add Move StoreItem 23:LoadInt Add Return"},
 	fastGuarded: {ops: "Nop 1:LoadInt Eq JumpIfFalse 4:LoadInt FloorDivide Return Eq JumpIfFalse Nop" +
@@ -479,19 +479,19 @@ header:
 	k++
 	left--
 	if fastLook() || !aotrt.MayCall(ts, room) {
-		goto stop10
+		goto stop9
 	}
 	x, st = goStep(ts, i)
 	if st != aotrt.Returned {
-		goto call14
+		goto call13
 	}
 	sum, ok = aotrt.AddInt(t, x)
 	if !ok || fastLook() {
-		goto stop15
+		goto stop14
 	}
 	t = sum
 	if fastLook() || aotrt.Breaker(ts) {
-		goto stop16
+		goto stop15
 	}
 	goto header
 stop1:
@@ -508,39 +508,39 @@ stop8:
 		rec.RangeIter(in.b(8), k, 1, left)
 	}
 	return 0, aotrt.Deopt
-stop10:
+stop9:
 	{
-		rec := before(ts, fastTotal, 10)
+		rec := before(ts, fastTotal, 9)
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
 		rec.RangeIter(in.b(8), k, 1, left)
 	}
 	return 0, aotrt.Deopt
-call14:
+call13:
 	{
-		rec := atCall(ts, fastTotal, 14)
+		rec := atCall(ts, fastTotal, 13)
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
 		rec.RangeIter(in.b(8), k, 1, left)
-		rec.Int(in.b(15), t)
+		rec.Int(in.b(14), t)
+	}
+	return 0, aotrt.Deopt
+stop14:
+	{
+		rec := before(ts, fastTotal, 14)
+		rec.Int(0, n)
+		rec.Int(1, t)
+		rec.Int(2, i)
+		rec.RangeIter(in.b(8), k, 1, left)
+		rec.Int(in.b(14), t)
+		rec.Int(in.c(14), x)
 	}
 	return 0, aotrt.Deopt
 stop15:
 	{
 		rec := before(ts, fastTotal, 15)
-		rec.Int(0, n)
-		rec.Int(1, t)
-		rec.Int(2, i)
-		rec.RangeIter(in.b(8), k, 1, left)
-		rec.Int(in.b(15), t)
-		rec.Int(in.c(15), x)
-	}
-	return 0, aotrt.Deopt
-stop16:
-	{
-		rec := before(ts, fastTotal, 16)
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
@@ -580,20 +580,20 @@ header:
 	k++
 	left--
 	if fastLook() || i >= aotrt.ListLen(xs) {
-		goto stop8
+		goto stop7
 	}
 	aotrt.ListSetItem(xs, i, aotrt.Int(i+1))
 	if fastLook() || aotrt.Breaker(ts) {
-		goto stop12
+		goto stop11
 	}
 	goto header
 end:
 	if d == 0 {
-		goto stop13
+		goto stop12
 	}
 	r, ok = aotrt.FloorDivInt(n, d)
 	if !ok || fastLook() {
-		goto stop13
+		goto stop12
 	}
 	return r, aotrt.Returned
 stop1:
@@ -616,9 +616,19 @@ stop6:
 		rec.RangeIter(in.b(6), k, 1, left)
 	}
 	return 0, aotrt.Deopt
-stop8:
+stop7:
 	{
-		rec := before(ts, fastFill, 8)
+		rec := before(ts, fastFill, 7)
+		rec.Value(0, xs)
+		rec.Int(1, n)
+		rec.Int(2, d)
+		rec.Int(3, i)
+		rec.RangeIter(in.b(6), k, 1, left)
+	}
+	return 0, aotrt.Deopt
+stop11:
+	{
+		rec := before(ts, fastFill, 11)
 		rec.Value(0, xs)
 		rec.Int(1, n)
 		rec.Int(2, d)
@@ -629,16 +639,6 @@ stop8:
 stop12:
 	{
 		rec := before(ts, fastFill, 12)
-		rec.Value(0, xs)
-		rec.Int(1, n)
-		rec.Int(2, d)
-		rec.Int(3, i)
-		rec.RangeIter(in.b(6), k, 1, left)
-	}
-	return 0, aotrt.Deopt
-stop13:
-	{
-		rec := before(ts, fastFill, 13)
 		rec.Value(0, xs)
 		rec.Int(1, n)
 		rec.Int(2, d)
@@ -1401,8 +1401,8 @@ for name, call in calls:
 	fastRecorded(t, fastEven, 1, 6, 10)
 	fastRecorded(t, fastOdd, 1, 6, 10)
 	fastRecorded(t, fastStep, 1)
-	fastRecorded(t, fastTotal, 1, 8, 10, 14, 15, 16)
-	fastRecorded(t, fastFill, 1, 6, 8, 12, 13)
+	fastRecorded(t, fastTotal, 1, 8, 9, 13, 14, 15)
+	fastRecorded(t, fastFill, 1, 6, 7, 11, 12)
 	fastRecorded(t, fastChain, 1, 6, 9, 12, 18, 19, 23)
 	fastRecorded(t, fastGuarded, 1, 4, 10, 16, 17, 20, 26, 27)
 	fastRecorded(t, fastTick, 1, 4)

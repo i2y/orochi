@@ -4,7 +4,8 @@ package bytecode
 // the frame by themselves, where CPython has a STORE_FAST after them. Each
 // writes the register A and no other, and only when it has succeeded: the
 // variable keeps its value when the operation raises, and also while a signal
-// handler or a callback runs that comes before the STORE_FAST in CPython.
+// handler or a callback runs that comes before the STORE_FAST in CPython. The end
+// of a loop leaves the variable of its OpForIter alone.
 var storesResult = [256]bool{
 	OpNegative: true, OpPositive: true, OpInvert: true, OpNot: true,
 	OpAdd: true, OpSubtract: true, OpMultiply: true, OpTrueDivide: true, OpFloorDivide: true, OpRemainder: true,
@@ -15,6 +16,7 @@ var storesResult = [256]bool{
 	OpLt: true, OpLe: true, OpEq: true, OpNe: true, OpGt: true, OpGe: true,
 	OpIs: true, OpIsNot: true, OpIn: true, OpNotIn: true,
 	OpCall: true, OpCallKw: true, OpCallEx: true,
+	OpForIter: true, OpGetItem: true, OpLoadAttr: true,
 }
 
 // StoresResult reports whether in may write its result to a variable. A
@@ -74,14 +76,6 @@ func SplitStores(instrs []Instr, positions []Position, handlers []Handler, nloca
 	places := make([]Position, 0, n+stores)
 	store := n
 	for pc, in := range instrs {
-		if in.StoresVariable(nlocals) {
-			to := in.A
-			in.A = tmp
-			split = append(split, in, Instr{Op: OpMove, A: to, B: tmp})
-			places = append(places, positions[pc], positions[store])
-			store++
-			continue
-		}
 		for field, kind := range OperandKinds[in.Op] {
 			if kind != OperandJump {
 				continue
@@ -94,6 +88,14 @@ func SplitStores(instrs []Instr, positions []Position, handlers []Handler, nloca
 			case 2:
 				in.C = index[in.C]
 			}
+		}
+		if in.StoresVariable(nlocals) {
+			to := in.A
+			in.A = tmp
+			split = append(split, in, Instr{Op: OpMove, A: to, B: tmp})
+			places = append(places, positions[pc], positions[store])
+			store++
+			continue
 		}
 		split = append(split, in)
 		places = append(places, positions[pc])

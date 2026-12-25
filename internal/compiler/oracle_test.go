@@ -238,7 +238,12 @@ func orochiBranchLines(co *bytecode.Code) [][3]int {
 		in, pc := &co.Instrs[pc], int32(pc)
 		switch in.Op {
 		case bytecode.OpForIter:
-			out = append(out, [3]int{line(pc), line(pc + 1), -1})
+			// The body begins with the store of the variable.
+			body := pc + 1
+			if locals := len(co.LocalsPlusNames); in.StoresVariable(locals) {
+				body = int32(bytecode.StoreIndex(co.Instrs, locals, int(pc)))
+			}
+			out = append(out, [3]int{line(pc), line(body), -1})
 		case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse, bytecode.OpJumpIfNone, bytecode.OpJumpIfNotNone:
 			out = append(out, [3]int{line(pc), landing(pc+1, line(pc)), landing(in.B, line(pc))})
 		}

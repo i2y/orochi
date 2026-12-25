@@ -843,6 +843,17 @@ This section follows Ekuma's approach where Go and Python allow it.
   a function whose first parameter is a cell, or with no positional parameter, takes the
   general call. The driver cases of `LOAD_SUPER_ATTR`, `BUILD_TUPLE` and `BUILD_LIST` are
   calls of `go:noinline` functions: the inline code grew the driver's frame.
+- An instruction whose result goes to a local variable writes the variable itself, without a
+  temporary and a Move behind it (`storesResult` in `internal/bytecode/storevar.go` has the
+  operations, `storeResults` of the compiler's flow graph the conditions). Each of them writes
+  its register A last, once it has succeeded: a handler, a signal handler, a callback and
+  `f_locals` find the old value until then. The periodic check at the end of a call and the
+  `BRANCH_LEFT` callbacks of a loop come before the store, as they come before CPython's
+  `STORE_FAST`; the result waits in `heldResults` meanwhile, where the scan for the exports of a
+  buffer finds it. The `STORE_FAST` stays visible: it has a position of its own behind those of the
+  instructions (`Code.Positions`), a code unit in `co_code`, an offset for `f_lasti` and
+  `tb_lasti`, and an `INSTRUCTION` event, for which the frame object keeps the old value of the
+  variable (`fKept`).
 - One thread runs Python code of an interpreter at a time (a GIL with an eval breaker). The
   source of parallelism is many interpreters on goroutines, as with Ekuma's VMs and
   `concurrent.interpreters` (PEP 734): the Go embedding API opens interpreters that run in

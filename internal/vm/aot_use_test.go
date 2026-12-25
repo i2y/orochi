@@ -206,8 +206,8 @@ func TestAOTUseEntry(t *testing.T) {
 			}
 			// The call site calls the interpreter's function as one that was never
 			// compiled.
-			if n := u.call("calls(1000)", "None"); n != 0 || calls.code[11].Op != bytecode.OpCallPySimple {
-				t.Fatalf("%d entries of a function that is off; its site is a %v", n, calls.code[11].Op)
+			if n := u.call("calls(1000)", "None"); n != 0 || calls.code[10].Op != bytecode.OpCallPySimple {
+				t.Fatalf("%d entries of a function that is off; its site is a %v", n, calls.code[10].Op)
 			}
 			// From Go, with keywords and with other arguments as well.
 			if n := u.call("(list(map(f, [1, 2.5])), f(x=1), f(*[2]))", "([2, 3.5], 2, 3)"); n != 0 {
@@ -226,8 +226,8 @@ func TestAOTUseEntry(t *testing.T) {
 				}
 				wait *= 2
 			}
-			if calls.code[11].Op != bytecode.OpCallPySimple {
-				t.Errorf("the site is a %v", calls.code[11].Op)
+			if calls.code[10].Op != bytecode.OpCallPySimple {
+				t.Errorf("the site is a %v", calls.code[10].Op)
 			}
 			if tt.args[0] != AOTArgFloat {
 				return

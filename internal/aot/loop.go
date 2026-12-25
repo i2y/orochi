@@ -553,11 +553,12 @@ func readFirst(code *bytecode.Code, start, n int, next func(pc int) []int, inFra
 				if s.live[r] {
 					continue
 				}
-				live := containsReg(s.reads, int32(r))
-				if !live && !containsReg(s.writes, int32(r)) {
-					for _, t := range s.next {
-						live = live || steps[t].live[r]
-					}
+				live, written := containsReg(s.reads, int32(r)), containsReg(s.writes, int32(r))
+				in := &code.Instrs[order[i]]
+				for _, t := range s.next {
+					// The end of a loop leaves its variable as it is.
+					end := in.Op == bytecode.OpForIter && t == int(in.C)
+					live = live || (!written || end) && steps[t].live[r]
 				}
 				if live {
 					s.live[r], changed = true, true

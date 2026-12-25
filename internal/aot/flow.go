@@ -174,6 +174,9 @@ func (g *codeFlow) findLive(co *bytecode.Code, nregs int) {
 		use, def := set(1+2*i), set(2+2*i)
 		for pc := blocks[i].end - 1; pc >= blocks[i].start; pc-- {
 			reads, writes = bytecode.AppendRegEffects(reads[:0], writes[:0], co.Instrs[pc])
+			if co.Instrs[pc].Op == bytecode.OpForIter {
+				writes = nil // only on the way into the loop, below
+			}
 			for _, r := range writes {
 				if r >= 0 && int(r) < nregs {
 					def[r/64] |= 1 << (uint(r) % 64)
@@ -200,11 +203,16 @@ func (g *codeFlow) findLive(co *bytecode.Code, nregs int) {
 					}
 				}
 			}
-			target, fall := bytecode.ControlFlow(&co.Instrs[b.end-1])
-			from(target)
+			last := &co.Instrs[b.end-1]
+			target, fall := bytecode.ControlFlow(last)
 			if fall {
 				from(b.end)
 			}
+			if r := last.A; last.Op == bytecode.OpForIter && r >= 0 && int(r) < nregs {
+				// The end of the loop leaves its variable as it is.
+				cur[r/64] &^= 1 << (uint(r) % 64)
+			}
+			from(target)
 			use, def := set(1+2*i), set(2+2*i)
 			for w := range cur {
 				cur[w] = cur[w]&^def[w] | use[w]

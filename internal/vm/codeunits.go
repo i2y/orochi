@@ -563,10 +563,10 @@ func makeCodeUnits(in *codeUnitsInput) *codeUnits {
 	return u
 }
 
-// makeSplitUnits is makeCodeUnits for instructions that store their results in
-// variables. The translation knows a STORE_FAST by its OpMove, so it gets the
-// instructions as they are when each store has one.
-func makeSplitUnits(in *codeUnitsInput) *codeUnits {
+// split returns the input with an OpMove for each store that an instruction does
+// itself, by which the translation knows the STORE_FAST, and the new index of each
+// instruction (bytecode.SplitStores).
+func (in *codeUnitsInput) split() (*codeUnitsInput, []int32) {
 	split := *in
 	var index []int32
 	split.instrs, split.positions, split.handlers, index =
@@ -581,7 +581,15 @@ func makeSplitUnits(in *codeUnitsInput) *codeUnits {
 		}
 	}
 	split.held = func(pc, r int) bool { return pc < len(of) && r < in.nregs && in.held(of[pc], r) }
-	u := makeCodeUnits(&split)
+	return &split, index
+}
+
+// makeSplitUnits is makeCodeUnits for instructions that store their results in
+// variables.
+func makeSplitUnits(in *codeUnitsInput) *codeUnits {
+	split, index := in.split()
+	u := makeCodeUnits(split)
+	n := len(in.instrs)
 	main := make([]int32, n, len(split.instrs))
 	for pc := range n {
 		main[pc] = u.main[index[pc]]

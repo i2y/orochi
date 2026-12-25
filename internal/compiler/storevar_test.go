@@ -47,10 +47,22 @@ func TestStoreVariable(t *testing.T) {
 		{"x = g(*args)", "x"},
 		{"x = a.g(b)", "x"},
 		{"x = g(\n  a)", "x"},
+		{"x = a[b]", "x"},
+		{"x = a.g", "x"},
+		{"for x in args: pass", "x"},
+		{"for x in args:\n  g(x)\nelse: g(a)", "x"},
+		{"return [x for x in args]", "x"},
 		{"try: x = g(a)\nexcept: x = a + b", "x x"},
 		// The value has another line than the store.
 		{"x = \\\n  a + b", ""},
 		{"x = \\\n  g(a)", ""},
+		{"x = \\\n  a[b]", ""},
+		{"for x in \\\n  args: pass", ""},
+		// The values of the loop go to several variables, or to none.
+		{"for x, y in args: pass", ""},
+		{"for a.x in args: pass", ""},
+		{"for x in args: yield g(x)", "x"},
+		{"x = a[b:c]", ""},
 		// Another instruction reads the result too.
 		{"x = y = g(a)", ""},
 		{"g(x := a + b)", ""},
@@ -65,8 +77,8 @@ func TestStoreVariable(t *testing.T) {
 		{"x = g(a)\nreturn lambda: x", ""},
 		{"global x\nx = g(a)", ""},
 		// The variable y of the comprehension is where f has its cell y.
-		{"y = 1\nh = lambda: y\nreturn h, [y for b in args for y in [g(b)]]", ""},
-		{"return [y for b in args for y in [g(b)]]", "y"},
+		{"y = 1\nh = lambda: y\nreturn h, [y for b in args for y in [g(b)]]", "b"},
+		{"return [y for b in args for y in [g(b)]]", "b y"},
 		{"a.x = g(a)", ""},
 	} {
 		if fn, names := storedBy(t, tc.body); strings.Join(names, " ") != tc.want {
@@ -83,6 +95,8 @@ func TestSplitStores(t *testing.T) {
 for y in args:
     try:
         x += y
+        z = a[y]
+        y = b.real
         if x > b: continue
         c = x in b
     except ValueError as e:
@@ -90,8 +104,8 @@ for y in args:
     while x:
         x = g(x, k=y)
 return x`)
-	if len(names) != 5 {
-		t.Fatalf("the operations store %q, want 5 variables", names)
+	if want := "x y x z y c x x"; strings.Join(names, " ") != want {
+		t.Fatalf("the operations store %q, want %q", names, want)
 	}
 	n := len(fn.Instrs)
 	locals := len(fn.LocalsPlusNames)

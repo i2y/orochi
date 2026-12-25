@@ -516,3 +516,180 @@ for h in f, bad:
             print(e, tb.tb_lasti, tb.tb_lineno - k.co_firstlineno, tb.tb_frame.f_lasti, sorted(tb.tb_frame.f_locals.values(), key=repr)[:3])
 `)
 }
+
+// TestStoreVariableLoops checks the loops, items and attributes that write their
+// variable by themselves: the end of a loop leaves the variable alone, the
+// BRANCH_LEFT callback comes before the store, and what an iterator, a
+// __getitem__ or a __getattr__ does with the variable comes before it too.
+func TestStoreVariableLoops(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis
+M = sys.monitoring; E = M.events
+class It:
+    # writes x of the loop while the loop asks for its value
+    def __init__(self, n): self.n = n
+    def __iter__(self): return self
+    def __next__(self):
+        sys._getframe(1).f_locals['x'] = 'next %d' % self.n
+        self.n -= 1
+        if self.n < 0: raise StopIteration
+        return self.n
+class Seq:
+    def __getitem__(self, i):
+        sys._getframe(1).f_locals['x'] = 'item %s' % i
+        if i == 2: raise IndexError
+        return i * 10
+    def __getattr__(self, name):
+        sys._getframe(1).f_locals['x'] = name
+        if name == 'none': raise AttributeError(name)
+        return name * 2
+    @property
+    def prop(self): sys._getframe(1).f_locals['x'] = 'prop'; return 'p'
+    @property
+    def bad(self): sys._getframe(1).f_locals['x'] = 'bad'; raise KeyError
+def gen(n):
+    for i in range(n): yield i
+def loop(xs):
+    x = 'old'
+    for x in xs:
+        y = x
+    return x
+def again(xs):
+    x = 'old'
+    for x in xs:
+        if x == 1: continue
+        if x == 3: break
+    else: return 'else', x
+    return x
+def unbound(xs):
+    for x in xs: pass
+    try: return x
+    except UnboundLocalError as e: return str(e)
+def nested(xs):
+    out = []
+    for x in xs:
+        for x in range(2): out.append(x)
+        for x in (): pass
+        out.append(x)
+    return out
+def same(x):
+    for x in x: pass
+    return x
+def items(a, d, s):
+    x = 'old'
+    x = a[1]
+    y = x
+    x = d['k']
+    y = (y, x)
+    x = s[1]
+    y = (y, x)
+    x = s.attr
+    y = (y, x)
+    x = s.prop
+    y = (y, x)
+    try: x = s.bad
+    except KeyError: y = (y, x)
+    try: x = s[2]
+    except IndexError: y = (y, x)
+    try: x = s.none
+    except AttributeError: y = (y, x)
+    try: x = d[a]
+    except TypeError: y = (y, x)
+    try: x = a[99]
+    except IndexError: y = (y, x)
+    a = a[0]; s = s.b
+    return x, y, a, s
+kinds = [lambda: [1, 2, 3], lambda: (1, 2), lambda: range(4), lambda: range(0), lambda: [], lambda: (), lambda: gen(3), lambda: gen(0), lambda: It(2), lambda: It(0),
+         lambda: 'ab', lambda: b'ab', lambda: {'k': 1}, lambda: {1: 2}.items(), lambda: enumerate('a'), lambda: map(str, [1]), lambda: iter([5]), lambda: Seq(), lambda: [[1], [2]], lambda: range(300, 0, -100)]
+def watch(f, *args, events, returned=None):
+    # every event of f, with x before it
+    c = f.__code__; out = []; ins = {i.offset: i.opname for i in dis.get_instructions(c)}
+    at = sorted(o for o in ins if ins[o].startswith('STORE_FAST'))
+    def x(fr): return repr(fr.f_locals.get('x')) if not isinstance(fr.f_locals.get('x'), (It, Seq)) else 'object'
+    def left(code, src, dest): out.append(('left', x(sys._getframe(1)), dest in at)); return returned
+    def right(code, src, dest): out.append(('right', x(sys._getframe(1)))); return returned
+    def ins_(code, off):
+        if off in at: out.append(('store', at.index(off), x(sys._getframe(1)), sys._getframe(1).f_lasti == off)); return returned
+    def line(code, n): out.append(('line', n - c.co_firstlineno, x(sys._getframe(1)))); return returned
+    M.use_tool_id(4, 't')
+    for e, cb in (E.BRANCH_LEFT, left), (E.BRANCH_RIGHT, right), (E.INSTRUCTION, ins_), (E.LINE, line): M.register_callback(4, e, cb)
+    M.set_local_events(4, c, events)
+    try: r = f(*args)
+    except Exception as e: r = repr(e)
+    finally:
+        M.set_local_events(4, c, 0)
+        for e in E.BRANCH_LEFT, E.BRANCH_RIGHT, E.INSTRUCTION, E.LINE: M.register_callback(4, e, None)
+        M.free_tool_id(4)
+    return r if not isinstance(r, (It, Seq)) else 'object', out
+for i, k in enumerate(kinds):
+    for f in loop, again, unbound, nested:
+        for n in range(12): r = f(k())
+        print(i, f.__name__, r)
+    r = same(k()); print(i, 'same', type(r).__name__)
+    for events in E.INSTRUCTION, E.BRANCH_LEFT, E.BRANCH_LEFT | E.INSTRUCTION, E.BRANCH_RIGHT | E.INSTRUCTION, E.BRANCH_LEFT | E.BRANCH_RIGHT | E.INSTRUCTION | E.LINE:
+        for f in loop, nested:
+            for returned in None, M.DISABLE: print(i, f.__name__, events, returned is None, watch(f, k(), events=events, returned=returned))
+            M.restart_events()
+for n in range(12): r = items([1, 2], {'k': 3}, Seq())
+print(r)
+for returned in None, M.DISABLE:
+    print(watch(items, [1, 2], {'k': 3}, Seq(), events=E.INSTRUCTION | E.LINE, returned=returned)); M.restart_events()
+# A callback of the branch that raises, or that writes x: before the store.
+def branch(f, xs, cb):
+    log = []
+    M.use_tool_id(4, 't'); M.register_callback(4, E.BRANCH_LEFT, cb); M.set_local_events(4, f.__code__, E.BRANCH_LEFT)
+    try: r = f(xs)
+    except Exception as e:
+        tb = e.__traceback__.tb_next; r = type(e).__name__, tb.tb_frame.f_locals['x'], tb.tb_lineno - f.__code__.co_firstlineno, dis.opname[f.__code__.co_code[tb.tb_lasti]].startswith('STORE')
+    finally: M.set_local_events(4, f.__code__, 0); M.register_callback(4, E.BRANCH_LEFT, None); M.free_tool_id(4)
+    return r
+def after(n):
+    left = [n]
+    def cb(code, src, dest):
+        left[0] -= 1
+        if left[0] < 0: 1 / 0
+    return cb
+def write(code, src, dest): sys._getframe(1).f_locals['x'] = 'written'
+for k in kinds[:3] + kinds[6:7]:
+    print([branch(loop, k(), after(n)) for n in range(4)], branch(loop, k(), write))
+# A trace function that jumps from the line of the loop, and out of it.
+def jumps(xs):
+    x = 'old'
+    for x in xs:
+        y = x
+        z = y
+    return x
+for source, target in (3, 5), (2, 5), (4, 2), (3, 2):
+    def tr(frame, event, arg, left=[1]):
+        if frame.f_code is not jumps.__code__: return None
+        if event == 'line' and frame.f_lineno - jumps.__code__.co_firstlineno == source and left[0]:
+            left[0] = 0; frame.f_lineno = jumps.__code__.co_firstlineno + target
+        return tr
+    for xs in [1, 2, 3], (4, 5), range(3):
+        tr.__defaults__[0][0] = 1
+        sys.settrace(tr)
+        try: r = jumps(xs)
+        except Exception as e: r = repr(e)
+        finally: sys.settrace(None)
+        print(source, target, r)
+# The trace events of every instruction, with a jump at a store.
+def opcodes(source, xs):
+    c = jumps.__code__; at = sorted(i.offset for i in dis.get_instructions(c) if i.opname.startswith('STORE_FAST')); out = []; left = [1]
+    def tr(frame, event, arg):
+        if frame.f_code is not c: return None
+        frame.f_trace_opcodes = True
+        if event == 'opcode' and frame.f_lasti in at:
+            out.append((at.index(frame.f_lasti), repr(frame.f_locals.get('x'))))
+            if source == at.index(frame.f_lasti) and left[0]:
+                left[0] = 0
+                try: frame.f_lineno = c.co_firstlineno + 5
+                except ValueError as e: out.append(str(e))
+        return tr
+    sys.settrace(tr)
+    try: r = jumps(xs)
+    except Exception as e: r = repr(e)
+    finally: sys.settrace(None)
+    return r, out
+for source in range(5): print(opcodes(source, [1, 2]), opcodes(source, range(2)))
+`)
+}
