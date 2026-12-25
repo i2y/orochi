@@ -382,6 +382,7 @@ func (f *objectSet) prune() {
 // add puts obj in the set.
 func (f *objectSet) add(obj Value) {
 	f.Lock()
+	defer f.Unlock() // with_lock.go
 	if f.set == nil {
 		f.set = make(map[weak.Pointer[Object]]struct{})
 	}
@@ -389,7 +390,6 @@ func (f *objectSet) add(obj Value) {
 		f.prune()
 	}
 	f.set[weak.Make(obj.O)] = struct{}{}
-	f.Unlock()
 }
 
 // has reports whether obj is in the set.
@@ -661,11 +661,11 @@ func (fs *finalizerState) passTables() {
 		fs.compactRegistry()
 	}
 	for _, f := range []*objectSet{&finalizedObjects, &releasedObjects} {
-		f.Lock()
-		if f.pass.afterCycle(len(f.set), 1024, cycles) {
-			f.prune()
-		}
-		f.Unlock()
+		with_lock(f, func() {
+			if f.pass.afterCycle(len(f.set), 1024, cycles) {
+				f.prune()
+			}
+		})
 	}
 }
 
