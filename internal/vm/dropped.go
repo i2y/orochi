@@ -470,7 +470,12 @@ func (fs *finalizerState) runNeeded(ts *ThreadState, need func(o *Object) bool, 
 	}
 	if ts.finalizers > 0 || ts.rawFile > 0 || ts.unwinds || signalHandlersPending(ts) {
 		ran = fs.runQueueNative(ts)
-		if state = look(); state == dropGone && need != nil && fs.runQueueWhere(ts, func(q *finQueued) bool {
+		if state = look(); state != dropGone || need == nil || ts.noNative == fs.added.Load() {
+			// The last walk found nothing that may run here. Each of many finalizers
+			// that write to a file comes here, and the queue holds the others.
+			return ran, state
+		}
+		if fs.runQueueWhere(ts, func(q *finQueued) bool {
 			return q.native() && q.o != nil && need(q.o)
 		}, nil) != 0 {
 			state = look()

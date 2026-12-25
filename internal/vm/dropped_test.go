@@ -1412,6 +1412,31 @@ del files; gc.collect()
 	}
 }
 
+// TestDroppedBurstWrites drops many objects whose __del__ writes a line to one file:
+// a write must not go through the whole queue of the others, neither from __del__ nor
+// from what the message about its exception writes.
+func TestDroppedBurstWrites(t *testing.T) {
+	for _, body := range []string{`f.write("x\n")`, `raise ValueError`} {
+		g := newGILTest(t)
+		if err := g.run(g.ts, `
+import gc, os, sys
+f = sys.stderr = open(os.devnull, "w", 1)
+class A:
+    def __del__(self): `+body+`
+objects = [A() for _ in range(2000)]
+`); err != "" {
+			t.Fatal(err)
+		}
+		before := g.ts.interp.fin.walks
+		if err := g.run(g.ts, "del objects; gc.collect()"); err != "" {
+			t.Fatal(err)
+		}
+		if n := g.ts.interp.fin.walks - before; n > 200 {
+			t.Errorf("%s: %d walks through the queue for 2000 objects", body, n)
+		}
+	}
+}
+
 // TestDroppedBurstNotNested: the finalizers of many dropped files run one after the
 // other, and not each in the one before it.
 func TestDroppedBurstNotNested(t *testing.T) {
