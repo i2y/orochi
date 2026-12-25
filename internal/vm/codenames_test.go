@@ -3,6 +3,7 @@ package vm
 import (
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"weak"
@@ -292,7 +293,7 @@ func TestNamesTuples(t *testing.T) {
 // one array, and where each needs its own the memory limit ends the load.
 func TestMarshalNamesOfManyCodeObjects(t *testing.T) {
 	ts := newInitializedThreadState(t)
-	const nnames, ncodes = 1000, 1000
+	const nnames, ncodes = 1000, 700
 	long := func(n int) string { return string([]byte{byte(n), byte(n >> 8), byte(n >> 16), byte(n >> 24)}) }
 	ref := func(i int) string { return "r" + long(i) }
 	co := marshalTestFunction(t, ts, "def f(self): return self.first\n")
@@ -334,8 +335,22 @@ func TestMarshalNamesOfManyCodeObjects(t *testing.T) {
 	}
 	v, codes = NULL, nil
 	runtime.GC()
-	limitMemory(t, 4<<20)
+	limitMemory(t, 1<<30)
+	mem_collect()
+	prev := debug.SetGCPercent(-1) // a collection forgets what was asked for
+	asked := memSince.Load()
+	v, msg = marshalTestLoad(ts, own)
+	asked = memSince.Load() - asked
+	debug.SetGCPercent(prev)
+	if v.IsNULL() {
+		t.Fatal(msg)
+	}
+	if asked < 5*marshalNamesAsk {
+		t.Errorf("the load asked for %d KB, its arrays of names have 5.3 MB", asked>>10)
+	}
+	v = NULL
+	limitMemory(t, 2<<20)
 	if v, msg = marshalTestLoad(ts, own); !v.IsNULL() || !strings.Contains(msg, "MemoryError") {
-		t.Errorf("%d KB of data are read into 8 MB of names over the memory limit: %q", len(own)>>10, msg)
+		t.Errorf("%d KB of data are read into 5.3 MB of names over the memory limit: %q", len(own)>>10, msg)
 	}
 }
