@@ -149,7 +149,10 @@ func TestGCPaceRuled(t *testing.T) {
 	gcPace.Lock()
 	base, current := gcPace.base, gcPace.current
 	gcPace.Unlock()
-	if least := gc_percent(size, 700<<20, runtime.GOMAXPROCS(0)); base <= least || current >= base {
+	// The rest of the heap is what the other tests have left, so its size is not known.
+	live := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
+	metrics.Read(live)
+	if least := gc_percent(int(live[0].Value.Uint64()), 700<<20, runtime.GOMAXPROCS(0)); base <= least || current >= base {
 		t.Fatalf("%d with a large array, of %d without it, want less than that, and that more than %d", current, base, least)
 	}
 	runtime.KeepAlive(array)
