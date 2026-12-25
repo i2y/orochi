@@ -25,10 +25,12 @@ var sslTestHookEINTR atomic.Pointer[func(call string, fd int) bool]
 
 // sslTestHookPump, when a test sets it, is called with "write" when the
 // engine e writes to its outgoing memory BIO (on the goroutine of the
-// engine, before the write), and with "read" when a pass of the pump of e
-// that sent the engine's output is about to look whether the engine waits
-// for input from the socket (with the GIL held). A test that holds them
-// up orders the engine's writes and the pump's passes as the machine may.
+// engine, which does not hold the GIL, before the write), and
+// with "read" when a pass of the pump of e has sent the engine's output, or
+// left it to its writer, and is about to look whether there is more and
+// whether the engine waits for input from the socket (with the GIL held). A
+// test that holds them up orders the engine's writes and the pump's passes
+// as the machine may.
 var sslTestHookPump atomic.Pointer[func(where string, e *sslEngine)]
 
 // sslTestHookPumpWrite calls sslTestHookPump with "write".
@@ -352,6 +354,9 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			}
 			return sslOpResult{err: errSSLPumpRaised}, true
 		}
+		if h := sslTestHookPump.Load(); h != nil {
+			(*h)("read", e)
+		}
 		// Output that this read left to a writer on another thread does
 		// not hold the read up.
 		outputPending := !deferred && sslBIOLen(e.transport.outbio) != 0
@@ -362,9 +367,6 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 				return op.result, true
 			}
 		default:
-		}
-		if h := sslTestHookPump.Load(); h != nil {
-			(*h)("read", e)
 		}
 
 		// inputUnchanged means the engine is blocked for input and no bytes
@@ -390,14 +392,19 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		if needRead && sslBIOLen(e.transport.inbio) != 0 {
 			needRead = false
 		}
-		// The engine writes what it sends and then waits for the answer:
-		// a client writes its ClientHello and waits for the ServerHello.
-		// When it did both after flushOutput looked, its output is still
-		// here, and a read now would wait for the answer to bytes that
-		// were not sent: the pair of a threaded handshake waited in recv
-		// for good, or until its timeout. An engine that waits for input
-		// writes nothing more, so the next pass sends it all and reads.
-		if needRead && !writeBlocked && !deferred && sslBIOLen(e.transport.outbio) != 0 {
+		// Output that is here though the socket did not block was written
+		// after flushOutput looked, and the next pass sends it, or leaves
+		// it to its writer. This pass must not wait before that. The engine
+		// writes what it sends and then waits for the answer: a client
+		// writes its ClientHello and waits for the ServerHello, and a read
+		// now would wait for the answer to bytes that were not sent, so
+		// that the pair of a threaded handshake waited in recv for good, or
+		// until its timeout. And the output can be the record of a write
+		// whose thread has left the pump already, as the cancellation of its
+		// Run does (writersActive no longer counts it): a read that waited
+		// here for room in the socket would leave the peer's records where
+		// they are, for good when the peer sends more before it reads.
+		if !writeBlocked && !deferred && sslBIOLen(e.transport.outbio) != 0 {
 			continue
 		}
 		feeding, pumpBusy := false, false
@@ -453,7 +460,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		}
 
 		if timeout == 0 && (writeBlocked || (needRead && readBlocked)) {
-			return sslOpResult{wantWrite: writeBlocked || outputPending}, false
+			return sslOpResult{wantWrite: writeBlocked}, false
 		}
 		if hasTimeout {
 			remaining = _PyDeadline_Get(deadline)
@@ -463,7 +470,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			}
 		}
 
-		if writeBlocked || outputPending && (writer || e.writersActive.Load() == 0) {
+		if writeBlocked {
 			res := sslSelect(ts, sock, 1, remaining)
 			if res == 1 {
 				sslRaisePumpTimeout(ts, op.kind, writer, true)

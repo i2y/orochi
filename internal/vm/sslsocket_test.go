@@ -146,6 +146,113 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 	}
 }
 
+// sslTestHandshakeComplete reports whether the handshake of e is over.
+func sslTestHandshakeComplete(e *sslEngine) bool {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	return e.state.HandshakeComplete
+}
+
+// A read goes on while another thread writes, also when the record of the
+// write comes into the outgoing BIO after the pass of the read has looked for
+// output to send: the record is the writer's to send, and the read does not
+// wait for room in the socket for it. The peer may read nothing before this
+// side has read, and then there is never room: both waited for good, or until
+// their timeout. Here the socket is full from the start, and the peer sends
+// its record once the writer is about to put its own into the BIO, which the
+// hook holds back until the read has looked.
+func TestSSLSocketReadDuringWriteToFullSocketSameAsCPython(t *testing.T) {
+	const limit = 10 * time.Second
+	type pair struct{ writing, looked chan struct{} }
+	var mu sync.Mutex
+	var current *pair // that of client, the newest one
+	var client *sslEngine
+	pairOf := func(e *sslEngine) *pair {
+		mu.Lock()
+		defer mu.Unlock()
+		if !e.serverSide && e != client {
+			client = e
+			current = &pair{writing: make(chan struct{}), looked: make(chan struct{})}
+		}
+		return current
+	}
+	closed := func(c chan struct{}) bool {
+		select {
+		case <-c:
+			return true
+		default:
+			return false
+		}
+	}
+	wait := func(c chan struct{}) {
+		select {
+		case <-c:
+		case <-time.After(limit):
+		}
+	}
+	var raced atomic.Int32
+	hook := func(where string, e *sslEngine) {
+		p := pairOf(e)
+		if !sslTestHandshakeComplete(e) {
+			return
+		}
+		switch {
+		case where == "write" && e.serverSide:
+			wait(p.writing)
+		case where == "write":
+			if !closed(p.writing) {
+				close(p.writing)
+				wait(p.looked)
+			}
+		case !e.serverSide && closed(p.writing) && !closed(p.looked) && !e.inputUnchanged():
+			// A pass that does not read the socket, as the engine has
+			// something to read already.
+			close(p.looked)
+			for deadline := time.Now().Add(limit); sslBIOLen(e.transport.outbio) == 0 && time.Now().Before(deadline); {
+				time.Sleep(100 * time.Microsecond)
+			}
+			if sslBIOLen(e.transport.outbio) != 0 {
+				raced.Add(1)
+			}
+		}
+	}
+	sslTestHookPump.Store(&hook)
+	defer sslTestHookPump.Store(nil)
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+import time
+for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
+    cs, ss = socket_pair(version)
+    print(version.name, 'handshake', threaded_handshake(cs, ss))
+    # Bytes that the peer never takes for records fill the socket.
+    cs.setblocking(False)
+    try:
+        while True: os.write(cs.fileno(), bytes(4096))
+    except BlockingIOError: pass
+    cs.settimeout(30)
+    results = {}
+    def call(name, f):
+        try: results[name] = f()
+        except Exception as e: results[name] = type(e).__name__, str(e)
+    reader = threading.Thread(target=call, args=('read', lambda: cs.recv(5)), daemon=True)
+    writer = threading.Thread(target=call, args=('write', lambda: cs.sendall(b'z' * 10)), daemon=True)
+    reader.start()
+    writer.start()
+    ss.sendall(b'hello')
+    reader.join(5)
+    print(version.name, 'reader alive', reader.is_alive(), 'writer alive', writer.is_alive(), results)
+    ss.setblocking(False)
+    while reader.is_alive() or writer.is_alive():
+        try: os.read(ss.fileno(), 65536)
+        except BlockingIOError: time.sleep(0.001)
+    print(version.name, sorted(results.items()))
+    cs.close()
+    ss.close()
+`)
+	if n := raced.Load(); n != 2 {
+		t.Errorf("%d of 2 reads had the writer's record in the BIO after they looked for output", n)
+	}
+}
+
 // A read or write that times out leaves the connection as it was: its
 // version, cipher and peer certificate stay, and a write that timed out
 // completes when it is retried.
