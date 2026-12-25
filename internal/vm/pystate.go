@@ -62,6 +62,9 @@ type Interpreter struct {
 	// heap types of this interpreter (CPython's managed static type state).
 	staticSubclasses map[*TypeObject][]weak.Pointer[TypeObject]
 
+	// basesChanges are the assignments of __bases__ under way (type_set_bases).
+	basesChanges []*basesChange
+
 	// nextVersionTag is the version tag of the next heap type that gets one.
 	nextVersionTag uint32
 

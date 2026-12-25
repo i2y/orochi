@@ -550,12 +550,12 @@ func has_custom_mro(ts *ThreadState, tp *TypeObject) bool {
 //
 // Unset HAVE_VERSION_TAG and VALID_VERSION_TAG if the type has a custom MRO
 // that includes a type which is not officially super type, or if the type
-// implements its own mro() method.
+// implements its own mro() method (custom).
 //
 // Called from mro_internal, which will subsequently be called on each
 // subclass when their mro is recursively updated.
-func type_mro_modified(ts *ThreadState, t *TypeObject, bases *TupleObject) {
-	if !Py_IS_TYPE(typeValue(t), &PyType_Type) && has_custom_mro(ts, t) {
+func type_mro_modified(ts *ThreadState, t *TypeObject, bases *TupleObject, custom bool) {
+	if custom {
 		goto clear
 	}
 	for _, b := range bases.ObItem {
@@ -582,7 +582,7 @@ func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
 	if t.TpVersionTag != 0 {
 		return true
 	}
-	if !version_tag_possible(t) {
+	if !version_tag_possible(ts, t) {
 		return false
 	}
 	for _, b := range t.TpBases.ObItem {
@@ -603,7 +603,7 @@ next:
 	for len(todo) != 0 {
 		t := todo[len(todo)-1]
 		if t.TpVersionTag == 0 {
-			if !version_tag_possible(t) {
+			if !version_tag_possible(ts, t) {
 				return false
 			}
 			for _, b := range t.TpBases.ObItem {
@@ -622,7 +622,7 @@ next:
 }
 
 // version_tag_possible reports whether t can have a version tag.
-func version_tag_possible(t *TypeObject) bool {
+func version_tag_possible(ts *ThreadState, t *TypeObject) bool {
 	if !_PyType_HasFeature(t, Py_TPFLAGS_READY) {
 		return false
 	}
@@ -630,7 +630,7 @@ func version_tag_possible(t *TypeObject) bool {
 		// (this includes `tp_versions_used == _Py_ATTR_CACHE_UNUSED`)
 		return false
 	}
-	if t.basesChanging != 0 {
+	if bases_changing(ts, t) {
 		return false // see type_set_bases
 	}
 	return true
@@ -657,6 +657,10 @@ func assign_version_tag_only(ts *ThreadState, t *TypeObject) bool {
 		}
 	} else {
 		// heap types
+		if !mro_from_bases(t) {
+			t.tpVersionsUsed = _Py_ATTR_CACHE_UNUSED
+			return false
+		}
 		if ts.interp.nextVersionTag == 0 {
 			// We have run out of version numbers
 			return false
@@ -665,6 +669,42 @@ func assign_version_tag_only(ts *ThreadState, t *TypeObject) bool {
 		ts.interp.nextVersionTag++
 	}
 	t.tpVersionsUsed++
+	return true
+}
+
+// mro_from_bases reports whether each class of the MRO of t, other than t, is in the
+// MRO of one of its bases, which have versions. A change of such a class finds t
+// through the subclasses (type_modified_unlocked).
+//
+// orochi: an MRO can hold other classes in more ways than type_mro_modified sees:
+// through an mro() that takes itself out of the metaclass before has_custom_mro looks
+// for it, and by an assignment of __bases__ that fails, or in the middle of which a new
+// base gets other bases. C gives t a version all the same.
+func mro_from_bases(t *TypeObject) bool {
+	bases, mro := t.TpBases.ObItem, t.TpMro.ObItem
+	first := asType(bases[0]).TpMro.ObItem
+	var known map[*Object]bool // the classes of the bases' MROs, when there is much to compare
+	for i, c := range mro {
+		// The MRO of a class with one base is the class and the MRO of the base.
+		if c.O == &t.Object || i > 0 && i <= len(first) && first[i-1].O == c.O {
+			continue
+		}
+		if known == nil && len(bases)*len(mro) > 256 {
+			known = map[*Object]bool{}
+			for _, b := range bases {
+				for _, c := range asType(b).TpMro.ObItem {
+					known[c.O] = true
+				}
+			}
+		}
+		if known != nil {
+			if !known[c.O] {
+				return false
+			}
+		} else if !slices.ContainsFunc(bases, func(b Value) bool { return is_subtype_with_mro(asType(b).TpMro, asType(b), asType(c)) }) {
+			return false
+		}
+	}
 	return true
 }
 
@@ -987,19 +1027,22 @@ func update_best_base(baseI *TypeObject, base, winner **TypeObject) bool {
 func type_validate_new_bases(ts *ThreadState, t *TypeObject, newBases *TupleObject, bestBase **TypeObject) int {
 	for _, ob := range newBases.ObItem {
 		base := asType(ob)
-		if is_subtype_with_mro(lookup_tp_mro(base), base, t) ||
-			// In case of reentering here again through a custom mro() the
-			// above check is not enough since it relies on base's MRO which
-			// would gonna be updated inside mro_internal only upon
-			// returning from the mro().
-			//
-			// However, base.TpBase has already been assigned (see below),
-			// which in turn may cause an inheritance cycle through the
-			// TpBase chain. And this is definitely not what you want to
-			// ever happen.
-			(lookup_tp_mro(base) != nil && type_is_subtype_base_chain(base, t)) {
+		if is_subtype_with_mro(lookup_tp_mro(base), base, t) {
 			return NEW_BASES_CYCLE
 		}
+	}
+	// In case of reentering here again through a custom mro() the above check
+	// is not enough since it relies on base's MRO which would gonna be updated
+	// inside mro_internal only upon returning from the mro().
+	//
+	// However, base.TpBases has already been assigned (see below), which in
+	// turn may cause an inheritance cycle. And this is definitely not what you
+	// want to ever happen.
+	//
+	// orochi: C follows the TpBase chain only, and a cycle can go through the
+	// other bases too.
+	if bases_reach(ts, newBases, t) {
+		return NEW_BASES_CYCLE
 	}
 
 	// Compute the new base class. The bases are known to be ready and
@@ -1016,6 +1059,50 @@ func type_validate_new_bases(ts *ThreadState, t *TypeObject, newBases *TupleObje
 		return NEW_BASES_LAYOUT_DIFFERS
 	}
 	return NEW_BASES_OK
+}
+
+// basesChange is an assignment to the __bases__ of t that is under way.
+type basesChange struct {
+	t   *TypeObject
+	old *TupleObject // the bases that t had, and gets back when it fails
+}
+
+// bases_changing reports whether an assignment to the __bases__ of t is under way.
+func bases_changing(ts *ThreadState, t *TypeObject) bool {
+	return slices.ContainsFunc(ts.interp.basesChanges, func(c *basesChange) bool { return c.t == t })
+}
+
+// bases_reach reports whether t is one of bases, or one of their bases, and so on.
+//
+// A class whose __bases__ are being assigned has the old ones too: it gets them back
+// when the assignment fails, and is among their subclasses until it ends. So neither
+// the bases of classes nor their subclasses ever lead back to where they began, which
+// the functions that follow them rely on.
+func bases_reach(ts *ThreadState, bases *TupleObject, t *TypeObject) bool {
+	seen := map[*TypeObject]bool{}
+	for todo := []*TupleObject{bases}; len(todo) != 0; {
+		bases := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		for _, b := range bases.ObItem {
+			c := asType(b)
+			if c == t {
+				return true
+			}
+			if seen[c] {
+				continue
+			}
+			seen[c] = true
+			if c.TpBases != nil {
+				todo = append(todo, c.TpBases)
+			}
+			for _, change := range ts.interp.basesChanges {
+				if change.t == c {
+					todo = append(todo, change.old)
+				}
+			}
+		}
+	}
+	return false
 }
 
 // raise_new_bases_error raises the error for a failed
@@ -1059,10 +1146,14 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 	// nor would the undo below. So t, and with it its subclasses, takes none
 	// before the bases are settled. C gives it one, and finds attributes of the
 	// new bases in t after an assignment that failed.
+	//
+	// When a panic of the host's code goes through here, the change stays in the list:
+	// t is left in the middle of it, and takes no version any more.
 	var temp []mroUndo
-	t.basesChanging++
+	change := &basesChange{t, oldBases}
+	ts.interp.basesChanges = append(ts.interp.basesChanges, change)
 	r := mro_hierarchy_for_complete_type(ts, t, &temp)
-	t.basesChanging--
+	ts.interp.basesChanges = slices.DeleteFunc(ts.interp.basesChanges, func(c *basesChange) bool { return c == change })
 	if r < 0 {
 		// undo: roll back the MROs this call set, newest first.
 		for i := len(temp) - 1; i >= 0; i-- {
@@ -1079,6 +1170,7 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 			t.TpBases = oldBases
 			t.TpBase = oldBase
 		}
+		type_bases_settled(ts, t, oldBases, newBases)
 		return -1
 	}
 
@@ -1098,8 +1190,35 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 		// This also clears the VALID_VERSION flag of 'type' and all its
 		// subclasses.
 		update_all_slots(ts, t)
+	} else {
+		type_bases_settled(ts, t, oldBases, newBases)
 	}
 	return res
+}
+
+// type_bases_settled ends an assignment of __bases__ after which t does not have the
+// bases newBases, or has them from another one: the bases that t has now get it as a
+// subclass, those of oldBases and newBases that it does not have lose it, and its slots
+// are made anew.
+//
+// orochi: another assignment, made by an mro() or by another thread, can have given t
+// its bases, or given them back when it failed, while this one was under way. C leaves
+// the subclasses and the slots as they are. t would not see what changes in its bases,
+// and could become a base of one that still has it as a subclass.
+func type_bases_settled(ts *ThreadState, t *TypeObject, oldBases, newBases *TupleObject) {
+	bases := lookup_tp_bases(t)
+	for _, b := range slices.Concat(oldBases.ObItem, newBases.ObItem) {
+		if !slices.ContainsFunc(bases.ObItem, func(o Value) bool { return Is(o, b) }) {
+			remove_subclass(ts, asType(b), t)
+		}
+	}
+	if t.TpFlags&Py_TPFLAGS_READY == 0 {
+		return // PyType_Ready does the rest
+	}
+	add_all_subclasses(ts, t, bases)
+	exc := PyErr_GetRaisedException(ts)
+	update_all_slots(ts, t)
+	PyErr_SetRaisedException(ts, exc)
 }
 
 // add_all_subclasses records type as a subclass of each of bases.
@@ -2034,11 +2153,18 @@ func mro_internal(ts *ThreadState, t *TypeObject, pOldMro **TupleObject) int {
 	if reent {
 		return 0
 	}
+	// orochi: C asks for this in type_mro_modified, when t has its new MRO. It can run
+	// the __eq__ of a key of the metaclass, and that would find attributes in the new
+	// MRO while t still has the version of the old one.
+	custom := !Py_IS_TYPE(typeValue(t), &PyType_Type) && has_custom_mro(ts, t)
+	if t.TpMro != oldMro {
+		return 0
+	}
 	t.TpMro = newMro
-	type_mro_modified(ts, t, newMro)
+	type_mro_modified(ts, t, newMro, custom)
 	// corner case: the super class might have been hidden from the custom
 	// MRO
-	type_mro_modified(ts, t, t.TpBases)
+	type_mro_modified(ts, t, t.TpBases, custom)
 	if t.TpFlags&_Py_TPFLAGS_STATIC_BUILTIN == 0 {
 		type_modified_unlocked(ts, t)
 	}
