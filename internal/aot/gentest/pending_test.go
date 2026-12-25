@@ -415,7 +415,8 @@ run('retry', 'retry', 'abs(', boom, lambda: pending.retry(10))
 // TestPendingResult checks the pending work at the end of the call of a builtin
 // whose result is for a local: the handler finds the old value of the local, also
 // in an except clause after it has raised, and the result replaces what the handler
-// writes there.
+// writes there. The back edge of kept is on the line of the call too, and outside of
+// the except clause: the handler leaves that check alone.
 func TestPendingResult(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("no SIGWINCH on Windows")
@@ -437,6 +438,7 @@ func TestPendingResult(t *testing.T) {
 	}
 	probeDeadline = time.Now().Add(2 * time.Minute)
 	out, _ := framedCompare(t, pendingPrelude+`
+import dis
 seen = set()
 def look(frame):
     seen.add(frame.f_locals['k'])
@@ -444,6 +446,9 @@ def write(frame):
     look(frame)
     frame.f_locals['k'] = 1000
 def boom(frame):
+    if dis.opname[frame.f_code.co_code[frame.f_lasti]] != 'CALL':
+        state['done'] = False
+        return
     look(frame)
     raise ValueError('pending')
 def unwind():
@@ -451,7 +456,7 @@ def unwind():
         pending.stored(10**5)
     except ValueError as e:
         tb = e.__traceback__
-        while tb.tb_next.tb_next is not None:
+        while tb.tb_frame.f_code.co_name != 'stored':
             tb = tb.tb_next
         return tb.tb_frame.f_code.co_name, tb.tb_lineno, tb.tb_frame.f_locals['k']
 
@@ -462,7 +467,7 @@ run('raise', 'kept', 'abs(', boom, lambda: pending.kept(10**5))
 run('unwind', 'stored', 'abs(', boom, unwind)
 print(seen)
 `)
-	aotCheckOutput(t, out, "look 4999450030\n", "write 4999450030\n", "other 4999451030\n", "raise -1\n", "{-1}\n")
+	aotCheckOutput(t, out, "look 4999450030\n", "write 4999450030\n", "other 4999451030\n", "raise -1\n", "unwind ('stored', 117, -1)\n", "{-1}\n")
 }
 
 // TestPendingCollections checks the work that a collection of Go's leaves
