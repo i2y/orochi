@@ -376,7 +376,7 @@ FastAPI answers 14 to 48% more requests on orochi than on CPython with the faste
 | FastAPI, `def` | 12,400 | 10,900 | 37,300 | 29,900 |
 | FastAPI, `POST` of a model | 26,400 | 17,800 | 96,900 | 67,100 |
 | ASGI without a framework | 118,000 | 66,400 | 117,000 | 99,200 |
-| Memory after the load | 219 MB | 65 MB | 658 MB | 309 MB |
+| Memory after the load | 172 MB | 65 MB | 472 MB | 309 MB |
 
 uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 120,000 requests per second, the client is the limit.
 
@@ -390,7 +390,7 @@ For WSGI, a view of Django 3.2.4 that returns JSON:
 |---|---:|---:|---:|
 | 1 interpreter or worker | 15,700 | 14,300 | 3,200 |
 | 4 interpreters or workers | 55,200 | 34,900 | 7,600 |
-| Memory after the load, 1 and 4 | 194 and 544 MB | 57 and 276 MB | 78 and 163 MB |
+| Memory after the load, 1 and 4 | 145 and 364 MB | 57 and 276 MB | 78 and 163 MB |
 
 gunicorn 27.0.1 ran with its default worker, which closes the connection after each answer. With threads, which keep the connections, it answered about as many.
 

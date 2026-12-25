@@ -138,10 +138,12 @@ Lower is faster: below 1, orochi is faster than CPython.
   times the work of one with two, 3.66 times with four and 7.44 times with
   eight. Separate processes do 1.97, 3.83 and 7.55 times, so sharing a
   process costs eight interpreters about 1%.
-- **Start-up and memory**: `orochi -I -S -c pass` takes 11.2 ms, against
-  8.3 ms, and an empty process about 34 MB of memory, against 14 MB. The
-  command chooses how often Go's garbage collector runs; set `GOGC` to choose
-  yourself.
+- **Start-up and memory**: `orochi -I -S -c pass` takes 10.9 ms, against
+  8.1 ms, and an empty process about 30 MB of memory, against 13 MB.
+  At their largest, 20 programs of pyperformance need 0.54 of the memory that
+  they needed in v0.16.0, and 2.9 times CPython's
+  ([table](docs/benchmarks.md#start-up-and-memory)). The command chooses how
+  often Go's garbage collector runs; set `GOGC` to choose yourself.
 - **Slowest operations**: calls of class methods, creating tuples, fields of
   named tuples, products of large ints and class attributes read through an
   instance (1.9x to 2.0x), sorting ten items, `itertools.chain`, `str.split`
@@ -150,9 +152,9 @@ Lower is faster: below 1, orochi is faster than CPython.
   and substring tests (1.6x to 1.7x). Allocation in Go costs more than
   CPython's free lists.
 
-Measured on 2026-12-26: Apple M4 Max, macOS 27.0.1, orochi v0.16.0 built by
-go1.27.0 with the command's PGO profile, against CPython 3.15.3 built from its
-source with PGO and LTO. See [docs/benchmarks.md](docs/benchmarks.md) for
+Measured on 2026-12-26: Apple M4 Max, macOS 27.0.1, orochi v0.16.0 (start-up
+and memory: v0.17.0) built by go1.27.0 with the command's PGO profile, against
+CPython 3.15.3 built from its source with PGO and LTO. See [docs/benchmarks.md](docs/benchmarks.md) for
 the method, the environment and every result.
 
 ## Design

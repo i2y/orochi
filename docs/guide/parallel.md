@@ -54,7 +54,7 @@ Sharing one process costs eight interpreters about 1% against eight separate pro
 
 ## Tips
 
-- **Reuse interpreters.** Making one and closing it takes about 1.3 ms. For many short jobs, keep a pool of interpreters and give each job to a free one. Open a new interpreter when a job must not see what the previous ones left behind.
+- **Reuse interpreters.** Making one and closing it takes about 1.2 ms. For many short jobs, keep a pool of interpreters and give each job to a free one. Open a new interpreter when a job must not see what the previous ones left behind.
 - **One goroutine per interpreter at a time.** Calls on one interpreter take turns on its lock. Parallelism comes from having several interpreters.
 - **Threads inside one interpreter** work as in CPython. `threading` works, and the threads take turns on that interpreter's lock. They help with waiting (network, disk), not with computing.
 - **Release the lock while Go waits.** A host function that blocks should call [`t.Detach`](go-python.md#go-code-that-blocks), so that the interpreter's other threads can run.

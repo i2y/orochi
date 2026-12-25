@@ -33,9 +33,17 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   as their first argument. The public package is a layer over them.
 - **Interpreters share a process.** Interpreters may be open at once, each with its own GIL, and
   their code runs in parallel. Some state is the process's (see "Process-wide state").
-- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 11.2 ms, and
-  CPython's 8.3 ms (medians of 60 interleaved runs, 2026-12-26). In a Go program that has one interpreter, a further one takes about
-  1.3 ms to make and close, and 1.1 MiB while it waits. DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Interpreters are not cheap.** `orochi -I -S -c pass` takes 10.9 ms, and
+  CPython's 8.1 ms (medians of 60 interleaved runs, 2026-12-26). In a Go program that has one
+  interpreter, a further one takes about 1.2 ms to make and close, and 0.7 MB while it
+  waits. DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+- **Interpreters share the code of the library.** Once a module of `stdlib.FS` has been read
+  twice in a process, by two interpreters as a rule, the later ones make its code from what is
+  there instead of reading its bytecode: one that imports `asyncio`, `unittest`, `logging`, `decimal`,
+  `http.client`, `urllib.request`, `email.message`, `statistics`, `json`, `re`, `datetime`,
+  `collections`, `dataclasses` and `typing` takes about 23 ms, and 7.4 MB. The process keeps
+  what they share, about 6 MB for these modules. There is a limit for all modules together;
+  past it, each interpreter reads the bytecode itself.
 - **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
   `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
   process. DESIGN.md's budget for stack depth is not implemented, and memory has no budget for
@@ -138,9 +146,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.16.0`, a pseudo-version for a commit
+  program's build information: a release such as `v0.17.0`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.15.3 (orochi v0.16.0) [Go go1.27.5]`.
+  `3.15.3 (orochi v0.17.0) [Go go1.27.5]`.
 
 ### Thread
 

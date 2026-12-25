@@ -19,7 +19,7 @@ Python 3.15.3
 
 ```console
 $ orochi -VV
-Python 3.15.3 (orochi v0.16.0) [Go go1.27.5]
+Python 3.15.3 (orochi v0.17.0) [Go go1.27.5]
 ```
 
 !!! tip "One file, no dependencies"
@@ -44,7 +44,7 @@ You can check which Python you are talking to:
 ```pycon
 >>> import sys
 >>> sys.version
-'3.15.3 (orochi v0.16.0) [Go go1.27.5]'
+'3.15.3 (orochi v0.17.0) [Go go1.27.5]'
 >>> sys.implementation.name
 'orochi'
 ```
@@ -67,7 +67,7 @@ Most Python code runs unchanged. The main differences:
 
 - **No C extensions.** Packages that ship compiled C code, such as NumPy, pandas or lxml, cannot be imported. Pure-Python packages work. See [Packages and tools](../guide/packages.md).
 - **The standard library is built in.** The standard library is inside the binary, so there is no `Lib/` directory on disk. Compiled bytecode is cached in your user cache directory.
-- **Memory use.** An empty process takes about 34 MB, against CPython's 14 MB. While a program runs, the command chooses how often Go's garbage collector runs, by the size of the program's data and by how fast it allocates. Set the `GOGC` environment variable to choose yourself: a lower value uses less memory and takes a little more time.
+- **Memory use.** An empty process takes about 30 MB, against CPython's 13 MB. While a program runs, the command chooses how often Go's garbage collector runs, by the size of the program's data and by how fast it allocates. Set the `GOGC` environment variable to choose yourself: a lower value uses less memory and takes a little more time.
 
 [Compatibility](../reference/compatibility.md) has the details.
 

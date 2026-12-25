@@ -10,7 +10,7 @@ faster, and below 1 orochi is faster than CPython. Means are geometric.
 | | |
 |---|---|
 | Machine | Apple M4 Max (10 performance and 4 efficiency cores), 36 GB of memory, macOS 27.0.1 |
-| orochi | v0.16.0, built as a release is (docs/go-api.md, "Making a release"): `go generate ./stdlib` for the standard library's compiled bytecode, then `go build ./cmd/orochi` (Go 1.27.0, with the PGO profile `cmd/orochi/default.pgo`, no build flags) |
+| orochi | v0.16.0, and v0.17.0 for [start-up and memory](#start-up-and-memory), built as a release is (docs/go-api.md, "Making a release"): `go generate ./stdlib` for the standard library's compiled bytecode, then `go build ./cmd/orochi` (Go 1.27.0, with the PGO profile `cmd/orochi/default.pgo`, no build flags) |
 | CPython | 3.15.3, built from its source with the options of Homebrew's formula for 3.14: Clang 21, PGO and LTO (`--enable-optimizations --with-lto`), without the experimental JIT |
 | Environment variables | Both interpreters run with an empty environment, except that `bench/` gives orochi `PYTHONPATH` (the standard library's sources) and pyperformance gives both `PATH` and `HOME`. So the `orochi` command sets the pace of its collector itself ([Start-up and memory](#start-up-and-memory)). `scripts/interpscale` is a Go program of its own and runs with Go's default `GOGC=100` |
 
@@ -108,10 +108,44 @@ Every benchmark by group:
 
 ## Start-up and memory
 
-`orochi -I -S -c pass` takes 11.2 ms, against 8.3 ms for CPython (medians
-of 60 interleaved runs, 2026-12-26). An empty orochi process (`-c pass`)
-peaks at about 34 MB of resident memory, against 14 MB for CPython (medians of
-10 runs, the same day).
+`orochi -I -S -c pass` takes 10.9 ms, against 8.1 ms for CPython (medians
+of 60 interleaved runs, 2026-12-26). An empty orochi process (`-I -S -c pass`)
+peaks at about 30 MB of resident memory, against 13 MB for CPython (medians of
+15 runs, the same day).
+
+This is the largest memory of 20 programs of pyperformance, each a process of its
+own that measures five values (the peak footprint that macOS reports; medians of
+three runs for orochi, one run for CPython). The time is v0.17.0's, divided by
+v0.16.0's.
+
+| program | CPython | orochi v0.16.0 | orochi v0.17.0 | time against v0.16.0 |
+|---|---:|---:|---:|---:|
+| `deltablue` | 21 | 110 | 52 | 1.00 |
+| `richards` | 19 | 50 | 42 | 1.00 |
+| `go` | 23 | 111 | 52 | 1.00 |
+| `hexiom` | 19 | 109 | 54 | 0.99 |
+| `raytrace` | 19 | 111 | 59 | 0.99 |
+| `chaos` | 19 | 117 | 60 | 1.01 |
+| `pickle` | 19 | 114 | 64 | 1.00 |
+| `json_loads` | 18 | 115 | 77 | 0.99 |
+| `nbody` | 18 | 71 | 46 | 1.01 |
+| `deepcopy` | 18 | 109 | 64 | 0.98 |
+| `sqlglot_v2` | 21 | 141 | 74 | 0.98 |
+| `docutils` | 83 | 296 | 137 | 1.01 |
+| `django_template` | 34 | 232 | 100 | 0.99 |
+| `mako` | 26 | 216 | 123 | 0.99 |
+| `dulwich_log` | 33 | 152 | 109 | 0.98 |
+| `sqlalchemy_declarative` | 44 | 146 | 121 | 0.97 |
+| `async_tree` | 75 | 508 | 227 | 0.97 |
+| `xml_etree` | 27 | 399 | 128 | 0.99 |
+| `typing_runtime_protocols` | 19 | 114 | 62 | 0.99 |
+| `sympy` | 125 | 463 | 180 | 0.99 |
+| geometric mean, against v0.16.0 | | 1.00 | 0.54 | 0.99 |
+
+A program that allocates all the time and has much live data can take longer than
+with v0.16.0, as the collector runs more often. Two programs that we made for this
+took 14% and 29% longer, with about half of the memory. `GOGC=500` gives the pace
+of v0.16.0.
 
 Go's garbage collector runs when a program has allocated a certain part of its
 live data anew. When the environment does not set `GOGC`, the `orochi` command

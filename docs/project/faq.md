@@ -8,7 +8,7 @@ It depends on the program:
 - **Pure-Python programs of all kinds:** depends on what they do. In the pyperformance benchmarks, small programs take 0.82 of CPython 3.15's time and asyncio programs 0.86, while applications and libraries take 1.10. The mean over all that run the same code on both is 0.95.
 - **Code whose work is in CPython's C modules** (`json`, `pickle`, `re`, `decimal`): about as fast, 0.98. These modules are Go translations of C, and they are being optimized.
 - **Programs compiled with [`orochi-compile`](../guide/compile.md):** faster. The 27 small programs of its benchmark take 0.18 of CPython's time.
-- **Start-up:** slower, 11.2 ms against 8.3 ms.
+- **Start-up:** slower, 10.9 ms against 8.1 ms.
 
 [Performance](../benchmarks.md) has every number and how they were measured.
 
@@ -22,7 +22,7 @@ Yes. A Go program can serve the application as an `http.Handler`, beside its own
 
 ## Why does it use more memory than CPython?
 
-An empty process takes about 34 MB, against CPython's 14 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector: it lets some garbage gather before it runs, because that is faster. Set `GOGC` to a low value, such as `GOGC=50`, for a smaller heap.
+An empty process takes about 30 MB, against CPython's 13 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector: it lets some garbage gather before it runs, because that is faster. Set `GOGC` to a low value, such as `GOGC=50`, for a smaller heap.
 
 ## Does orochi have a GIL?
 
