@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"math/rand/v2"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -42,6 +43,13 @@ func (f *startFS) Open(name string) (fs.File, error) {
 	}
 	if _, ok := f.over[name]; ok {
 		return f.over.Open(name)
+	}
+	if dir, file := path.Split(name); path.Base(dir) == "__pycache__" {
+		// A release has bytecode, which is read without a look at the source.
+		module, _, _ := strings.Cut(file, ".")
+		if _, ok := f.over[path.Join(path.Dir(path.Clean(dir)), module+".py")]; ok {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		}
 	}
 	return f.base.Open(name)
 }

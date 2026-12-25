@@ -1708,6 +1708,8 @@ does for all.
    named as orochi's cache tag names it, such as `json/__pycache__/__init__.orochi-315.pyc`.
    The embedded source is immutable and travels with its pyc, so the unchecked form lets the
    importer avoid reading the source at all; `--check-hash-based-pycs=always` still validates it.
+   A file system of yours that lays another version of a module over `stdlib.FS` has to hide that
+   module's pyc file too.
    External cache entries are checked. The pyc files are 13.1 MB and change whenever the
    compiler's output does, so git ignores `stdlib/bytecode/lib-pyc.zip` and only a release
    commit holds it (see "Making a release"); other commits have a README in its
