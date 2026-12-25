@@ -1,6 +1,9 @@
 package bytecode
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func liveAt(in [][]uint64, pc int, r int32) bool {
 	return in[pc][uint(r)/64]&(1<<(uint(r)%64)) != 0
@@ -354,5 +357,30 @@ func TestForIterExhaustedLiveness(t *testing.T) {
 				t.Errorf("%s: the register 2 is not live at %d", op, pc)
 			}
 		}
+	}
+}
+
+// TestLivenessOfManyHandlers checks code whose instructions each have a handler of their
+// own, as marshal data can hold it: the analysis takes a time in proportion to the
+// code, not to the instructions times the handlers, which here would be minutes.
+func TestLivenessOfManyHandlers(t *testing.T) {
+	const n = 500_000
+	co := &Code{NRegs: 2, Instrs: make([]Instr, n, n+2), Handlers: make([]Handler, n)}
+	for i := range n {
+		co.Instrs[i] = Instr{Op: OpNop}
+		co.Handlers[i] = Handler{Start: int32(i), End: int32(i + 1), Target: n + 1, Reg: 1}
+	}
+	co.Instrs = append(co.Instrs, Instr{Op: OpReturn, A: 0}, Instr{Op: OpReraise, A: 1, B: -1})
+	done := make(chan [][]uint64, 1)
+	go func() { done <- LiveInRegisters(co, 0) }()
+	select {
+	case in := <-done:
+		for _, pc := range []int{0, 1, n / 2, n - 1} {
+			if !liveAt(in, pc, 0) || liveAt(in, pc, 1) {
+				t.Errorf("before %d: r0 live %v, r1 live %v, want true and false", pc, liveAt(in, pc, 0), liveAt(in, pc, 1))
+			}
+		}
+	case <-time.After(time.Minute):
+		t.Fatal("no end after a minute")
 	}
 }

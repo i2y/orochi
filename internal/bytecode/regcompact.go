@@ -279,11 +279,11 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 		if fall {
 			add(pc + 1)
 		}
-		for i, h := range co.Handlers {
-			if int(h.Start) <= pc && pc < int(h.End) {
-				hs[pc] = append(hs[pc], i)
-				hsucc[pc] = append(hsucc[pc], int(h.Target))
-			}
+	}
+	for i, h := range co.Handlers {
+		for pc := max(int(h.Start), 0); pc < min(int(h.End), n); pc++ {
+			hs[pc] = append(hs[pc], i)
+			hsucc[pc] = append(hsucc[pc], int(h.Target))
 		}
 	}
 

@@ -490,17 +490,6 @@ func finalizerRelease(obj Value, f destructor) {
 	}
 }
 
-// codeHandlerAt returns the handler that covers pc, or nil.
-func codeHandlerAt(code *PyCodeObject, pc int) *bytecode.Handler {
-	for i := range code.coExceptiontable {
-		h := &code.coExceptiontable[i]
-		if int(h.Start) <= pc && pc < int(h.End) {
-			return h
-		}
-	}
-	return nil
-}
-
 // yieldHandlerObservable reports whether closing a generator that is
 // suspended at the Yield at pc runs code that a program sees: a handler
 // that is not one of the two that do nothing when a generator is closed in
@@ -513,7 +502,7 @@ func codeHandlerAt(code *PyCodeObject, pc int) *bytecode.Handler {
 // the CLEANUP_THROW.
 func yieldHandlerObservable(code *PyCodeObject, pc int) bool {
 	for steps := 0; steps <= len(code.coExceptiontable); steps++ {
-		h := codeHandlerAt(code, pc)
+		h := get_exception_handler(code, pc)
 		if h == nil || int(h.Target) >= len(code.code) {
 			return false
 		}
