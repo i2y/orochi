@@ -75,7 +75,7 @@ func callInit(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, p
 	if ftop >= frameChunkLen {
 		return nativeCallRefused
 	}
-	if ts.entryBreaker() && !ts.countEntry() {
+	if ts.entryBreaker() && !ts.mayEnter(callcode) {
 		return nativeCallRefused
 	}
 	frame.instrPtr = pc
@@ -95,6 +95,7 @@ func callInit(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr, p
 	globals, builtins := fn.funcGlobals, fn.funcBuiltins
 	next.instrPtr = 0
 	next.special = frameRare
+	next.monNext, next.monPending = 0, 0
 	next.fExecutable.O = &callcode.Object
 	next.previous = frame
 	next.fFuncobj.O = &fn.Object

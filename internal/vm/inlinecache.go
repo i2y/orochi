@@ -2063,10 +2063,11 @@ func pushPythonInlineFrame(ts *ThreadState, frame *_PyInterpreterFrame, fn *PyFu
 	if framestressBuild {
 		framestressBeforeCall(ts)
 	}
-	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() && !ts.countEntry() {
+	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() && !ts.mayEnter(callcode) {
 		return false
 	}
 	simpleFrame := pushCallFrame(ts, fn, frame)
+	simpleFrame.monNext, simpleFrame.monPending = 0, 0
 	simpleFrame.localsplus[0] = arg0
 	if positional == 2 {
 		simpleFrame.localsplus[1] = arg1

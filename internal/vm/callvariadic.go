@@ -142,6 +142,7 @@ func finishBinding(frame *_PyInterpreterFrame, fn *PyFunctionObject, code *PyCod
 // the current one.
 func enterPushed(ts *ThreadState, frame, next *_PyInterpreterFrame, pc int) {
 	frame.instrPtr = pc
+	next.monNext, next.monPending = 0, 0
 	ts.currentFrame = next
 	ts.pyRecursionRemaining--
 }
@@ -173,7 +174,7 @@ func callVariadic(ts *ThreadState, frame *_PyInterpreterFrame, base int32, pc in
 	}
 	framestressBeforeCall(ts)
 	counted := ts.entryBreaker()
-	if counted && !ts.countEntry() {
+	if counted && !ts.mayEnter(asFunction(callable).funcCode) {
 		return nativeCallRefused
 	}
 	next := pushPositional(ts, asFunction(callable), regs[args0:args0+total], nil, frame)
@@ -288,7 +289,7 @@ func pushKwVariadic(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache,
 	}
 	framestressBeforeCall(ts)
 	counted := ts.entryBreaker()
-	if counted && !ts.countEntry() {
+	if counted && !ts.mayEnter(asFunction(callable).funcCode) {
 		return nil
 	}
 	fn := asFunction(callable)

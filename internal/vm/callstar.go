@@ -39,7 +39,7 @@ func callStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, callable, cal
 		return nil
 	}
 	counted := ts.entryBreaker()
-	if counted && !ts.countEntry() {
+	if counted && !ts.mayEnter(fn.funcCode) {
 		return nil
 	}
 	var next *_PyInterpreterFrame
@@ -94,7 +94,7 @@ func callStarStar(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytec
 		return nil
 	}
 	counted := ts.entryBreaker()
-	if counted && !ts.countEntry() {
+	if counted && !ts.mayEnter(fn.funcCode) {
 		return nil
 	}
 	var next *_PyInterpreterFrame

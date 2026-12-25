@@ -2467,12 +2467,21 @@ eval:
 				}
 				if ftop := uint(fchunk.top); ftop < frameChunkLen {
 					if pending := ts.evalBreakerBits.Load(); pending != 0 {
-						// The step of a budget (countEntry), which is counted
-						// here, where only a Run that has one comes.
-						if pending != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
-							return frame, pc + 1, regs
+						// mayEnter: a callee without an event at its start, or
+						// the step of a budget, which is counted here, where
+						// only a Run that has one comes.
+						if pending == _PY_MONITORING_ACTIVE_BIT {
+							md := callcode.coMonitoring
+							if md == nil || md.quietEntry != ts.interp.monitoring.version {
+								return frame, pc + 1, regs
+							}
+							fchunk.frames[ftop].monNext, fchunk.frames[ftop].monPending = 0, 0
+						} else {
+							if pending != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
+								return frame, pc + 1, regs
+							}
+							ts.steps++
 						}
-						ts.steps++
 					}
 					if framestressBuild {
 						// A stress sweep needs the liveness of the call.
@@ -2593,10 +2602,18 @@ eval:
 						return frame, pc + 1, regs
 					}
 					if pending := ts.evalBreakerBits.Load(); pending != 0 {
-						if pending != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
-							return frame, pc + 1, regs
+						if pending == _PY_MONITORING_ACTIVE_BIT {
+							md := callcode.coMonitoring
+							if md == nil || md.quietEntry != ts.interp.monitoring.version {
+								return frame, pc + 1, regs
+							}
+							fchunk.frames[ftop].monNext, fchunk.frames[ftop].monPending = 0, 0
+						} else {
+							if pending != _PY_STEPS_BIT || ts.steps >= ts.stepsLimit {
+								return frame, pc + 1, regs
+							}
+							ts.steps++
 						}
-						ts.steps++
 					}
 					newFrame := &fchunk.frames[ftop]
 					fchunk.top = int(ftop) + 1

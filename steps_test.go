@@ -127,6 +127,63 @@ func TestMaxStepsCount(t *testing.T) {
 	}
 }
 
+// TestMaxStepsWithTool checks that a tool of sys.monitoring without an event at
+// the start of a function changes no step: frames that start without the work of
+// RESUME, for the budget or for the tool, are counted as the others.
+func TestMaxStepsWithTool(t *testing.T) {
+	const calls = `
+class C:
+    def __init__(self, n):
+        self.n = n
+    def method(self, *args, **kwargs):
+        return args
+    @property
+    def prop(self):
+        return self.n
+def f(a, b=1, *, c=2):
+    return a
+def run(n):
+    for i in range(n):
+        c = C(i)
+        c.method(i)
+        c.method(i, k=1)
+        c.prop
+        f(i)
+        f(i, c=3)
+        f(*(i,), **{'b': 2})
+        list(map(f, (1, 2)))
+`
+	const tool = `
+import sys
+M = sys.monitoring
+M.use_tool_id(2, 'test')
+M.set_events(2, M.events.RAISE)
+`
+	const turns = 200
+	want := int64(1 + 1 + turns*(1+9))
+	for _, test := range []struct{ name, setup, src string }{
+		{"no tool", calls, "run(200)"},
+		{"warm with a tool", calls + tool + "run(100)\n", "run(200)"},
+		{"warm without a tool", calls + "run(100)\n" + tool, "run(200)"},
+		{"tool taken away", calls + tool + "run(100)\nM.set_events(2, 0)\n", "run(200)"},
+	} {
+		it := startTestInterpreter(t, nil)
+		err, steps := runWithBudget(t, it, test.setup, test.src, 1<<40)
+		if err != nil {
+			t.Fatalf("%s: %v", test.name, err)
+		}
+		if steps != want {
+			t.Errorf("%s: %d steps, want %d", test.name, steps, want)
+		}
+		err, steps = runWithBudget(t, it, "", test.src, 1000)
+		checkInterrupted(t, err, ErrMaxSteps)
+		if steps != 1001 {
+			t.Errorf("%s: a budget of 1000 stopped it after %d steps, want 1001", test.name, steps)
+		}
+		closeTestInterpreter(t, it)
+	}
+}
+
 // TestMaxStepsDeterministic checks that a budget stops the same program at
 // the same step in every run: in one interpreter, and in interpreters of
 // their own.

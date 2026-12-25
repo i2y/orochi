@@ -230,7 +230,7 @@ func callExact(ts *ThreadState, f *PyFunctionObject, args []Value) (res Value, o
 	if ts.cRecursionRemaining&31 == 0 && _Py_CheckRecursiveCall(ts, "") != 0 {
 		return NULL, true
 	}
-	if ts.entryBreaker() && !ts.countEntry() { // a step of the budget of the Run
+	if ts.entryBreaker() && !ts.mayEnter(code) {
 		ts.cRecursionRemaining++
 		return NULL, false
 	}
@@ -248,6 +248,7 @@ func callExact(ts *ThreadState, f *PyFunctionObject, args []Value) (res Value, o
 	globals, builtins, previous := f.funcGlobals, f.funcBuiltins, ts.currentFrame
 	frame.instrPtr = 0
 	frame.special |= frameEntry
+	frame.monNext, frame.monPending = 0, 0
 	// N is 0 in the Value of every object.
 	frame.fExecutable.O = &code.Object
 	frame.previous = previous

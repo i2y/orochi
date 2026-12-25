@@ -204,7 +204,12 @@ type pyCodeMonitoring struct {
 	// PY_RESUME there (CPython's RESUME has become RESUME_CHECK).
 	resumed []bool
 	version uint32
-	inPlace bool
+	// quietEntry is the version of the interpreter's monitoring for which a frame
+	// that starts the code has no event and nothing to find out: the code is
+	// instrumented for it, no tool has PY_START, and the first line has no event.
+	// monitoringFrameEntry finds it, and each new instrumentation forgets it.
+	quietEntry uint32
+	inPlace    bool
 	// registered is set while the code object is in monitoringState.instrumented.
 	registered bool
 }
@@ -423,6 +428,7 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 	entered := co.coQuickened
 	codeReady(nil, co)
 	md := co.monitoring()
+	md.quietEntry = 0
 	if !entered {
 		md.unentered = true
 	}
@@ -1339,6 +1345,8 @@ func monitoringFrameEntry(ts *ThreadState, frame *_PyInterpreterFrame, pc int) (
 		frame.monNext = md.arriveWatched(co, next, monitoringLine(co, at))
 		if event == PY_MONITORING_EVENT_PY_RESUME {
 			md.setResumed(at)
+		} else if frame.monNext == 0 {
+			md.quietEntry = ts.interp.monitoring.version
 		}
 		return pc, false
 	}

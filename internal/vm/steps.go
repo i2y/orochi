@@ -229,10 +229,24 @@ func (ts *ThreadState) countEntry() bool {
 	return true
 }
 
-// uncountEntry gives the step of countEntry back, if counted, when the frame was
-// not entered after all.
+// mayEnter reports whether a frame of code may start without the work of RESUME
+// although the breaker word is set: only the step budget of the Run is pending and
+// has room for the step, which it takes (countEntry), or only a tool of
+// sys.monitoring has events, of which the start of code has none
+// (pyCodeMonitoring.quietEntry). The caller clears the new frame's monNext and
+// monPending.
+func (ts *ThreadState) mayEnter(code *PyCodeObject) bool {
+	if ts.evalBreakerBits.Load() == _PY_MONITORING_ACTIVE_BIT {
+		md := code.coMonitoring
+		return md != nil && md.quietEntry == ts.interp.monitoring.version
+	}
+	return ts.countEntry()
+}
+
+// uncountEntry gives the step of mayEnter back, if counted, when the frame was
+// not entered after all. A thread with a tool's events alone has taken none.
 func (ts *ThreadState) uncountEntry(counted bool) {
-	if counted {
+	if counted && ts.evalBreakerBits.Load()&_PY_STEPS_BIT != 0 {
 		ts.steps--
 	}
 }

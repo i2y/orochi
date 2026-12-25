@@ -217,10 +217,11 @@ func pushGeneralCall(ts *ThreadState, frame *_PyInterpreterFrame, c *inlineCache
 		frame.instrPtr = pc
 	}
 	framestressBeforeCall(ts)
-	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() && !ts.countEntry() {
+	if ts.pyRecursionRemaining <= 0 || ts.entryBreaker() && !ts.mayEnter(callcode) {
 		return nil
 	}
 	newFrame := pushCallFrame(ts, fn, frame)
+	newFrame.monNext, newFrame.monPending = 0, 0
 	localsplus := newFrame.localsplus
 	firstUnbound := callcode.coArgcount + callcode.coKwonlyargcount
 	endUnbound := callcode.coNlocalsplus - callcode.coNfreevars
