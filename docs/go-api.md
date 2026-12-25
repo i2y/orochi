@@ -1285,8 +1285,10 @@ The options (`ExecOptions`):
   for its turn is not made, and one that runs counts for the limits until it returns. The first
   panic of such calls leaves `Execute`, a further one is dropped, and that of a call that the code
   no longer waits for ends the program. A program that recovers the panic of a tool can go on with
-  the session: the code that called the tool has ended there (see "Faults"). With `ChildProcess`,
-  the program of the child must know asynchronous tools too: an older one is refused.
+  the session: the code that called the tool has ended there (see "Faults"). With `ChildProcess`
+  the code is ended as by a cancellation first, so its `finally` blocks run, and then the panic
+  leaves `Execute`. The program of the child must know asynchronous tools too: an older one is
+  refused.
   `MaxConcurrent` limits the calls of a tool at once. `Mutating` and `Keys` keep conflicting calls
   apart: `Keys` names, from the call's JSON arguments, the state that the call touches, and a call
   of a mutating tool runs alone among the calls that share a key with it, while the calls of tools
@@ -1319,7 +1321,8 @@ The `Result` of an Execute:
   status, and the text of a code that is not an int in `Stderr`); `memory` (`MemoryError`); `time`
   (the `Timeout` or the deadline of `ctx`); `cancelled` (`ctx` was cancelled); `steps`;
   `tool_calls`; `result_size`; `crash` (with `ChildProcess`: the child process ended during the
-  Execute; in process: the interpreter ended by a fault, whose error is in `Crash`, see "Faults").
+  Execute, by itself or after a fault in your program, whose error is in `Crash` then; in process:
+  the interpreter ended by a fault, whose error is in `Crash`, see "Faults").
 - `SessionLost`: the child process of the session, or in process its interpreter, ended during the
   Execute, and with it the names that the earlier code defined and, with `ChildProcess`, the output
   of this Execute. `Stop` is `time` or `cancelled` when the host killed the child after the grace,
@@ -1554,6 +1557,8 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   own, `MemoryError` in the event loop itself, or a fault (see "Faults") ends the interpreter.
   Its requests fail as for an exception, and a new interpreter takes its place, after a delay that
   grows from 100 ms to 10 s when it ends again soon.
+  `Config.Logf` gets a fault with its stack. A panic of a `ResponseWriter` or of a request body of
+  the program's own is no fault: it goes on out of `ServeHTTP`, where `net/http` recovers it.
 - **Websockets** (`asgi` only) come over HTTP/1.1. `WebSocketMaxSize` limits a message (16 MiB by
   default; a larger one ends the websocket with code 1009), and `WebSocketPing` is the time after
   which a silent client gets a ping (20 seconds by default). There is no compression.

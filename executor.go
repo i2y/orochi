@@ -110,12 +110,11 @@ type Tool struct {
 	// The code is then interrupted at the call, also when Call returns an error.
 	// Call runs without the GIL, so the code's other threads run meanwhile,
 	// and calls from several of the code's threads may run at once. A panic of
-	// Call goes on out of Execute. When the program recovers it, the session goes
-	// on, without the code that called the tool. With the ChildProcess backend the
-	// panic ends the program that has the Executor: the tool runs there, on a
-	// goroutine of its own. Call must not call Close, Execute or Modules of its
-	// own Executor, nor wait for a goroutine that does: they wait for the Execute
-	// that runs, which waits for the tool.
+	// Call goes on out of Execute, with the ChildProcess backend after the code has
+	// been ended as by a cancellation. When the program recovers it, the session
+	// goes on, without the code that called the tool. Call must not call Close,
+	// Execute or Modules of its own Executor, nor wait for a goroutine that does:
+	// they wait for the Execute that runs, which waits for the tool.
 	Call func(ctx context.Context, args string) (string, error)
 	// Async makes the function a coroutine function, which the code awaits:
 	//
