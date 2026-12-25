@@ -23,15 +23,21 @@ var boundaries = map[string]bool{
 // and why.
 var startsWithout = map[string]string{
 	// What runs there has its boundary in a form that the test does not see.
-	"internal/vm.FDWatcher.Arm":            "FDWatcher.run has one: it is not the only method run",
-	"internal/vm.do_start_joinable_thread": "pythread_wrapper only calls the function of the thread, thread_run, which has one",
-	"internal/vm.greenletStrand.start":     "greenlet_goroutine recovers in a deferred function",
-	"internal/vm.hostCall.begin":           "hostRun.main recovers in a deferred function: the work is the host's code",
-	"internal/vm.sslOpSlot.getOrStart":     "runWorker calls the operations in one, and then tells their waiters",
-	"internal/zstd.mtCCtx.tryAddJob":       "compressionJob does the work in that of GuardWorkers, and then tells its waiters",
-	"internal/vm.sighub_watch_sigprof":     "it waits for the kernel, and sighub_caught_one has one",
-	"internal/vm.startFrameSweepSentinel":  "frameSweepCycle has some, after a look at a map",
-	"internal/vm.frameSweepCycle":          "as startFrameSweepSentinel",
+	"internal/vm.FDWatcher.Arm":                 "FDWatcher.run has one: it is not the only method run",
+	"internal/vm.do_start_joinable_thread":      "pythread_wrapper only calls the function of the thread, thread_run, which has one",
+	"internal/vm.greenletStrand.start":          "greenlet_goroutine recovers in a deferred function",
+	"internal/vm.hostCall.begin":                "hostRun.main recovers in a deferred function: the work is the host's code",
+	"internal/vm.sslOpSlot.getOrStart":          "runWorker calls the operations in one, and then tells their waiters",
+	"internal/zstd.mtCCtx.tryAddJob":            "compressionJob does the work in that of GuardWorkers, and then tells its waiters",
+	"internal/vm.sighub_watch_sigprof":          "it waits for the kernel, and sighub_caught_one has one",
+	"internal/vm.startFrameSweepSentinel":       "frameSweepCycle has some, after a look at a map",
+	"internal/vm.frameSweepCycle":               "as startFrameSweepSentinel",
+	"..childConfig.start":                       "childSession.guard has one in each loop, and hands a panic of the host's to the caller",
+	"internal/web.Start":                        "Pool.slot runs an interpreter in web.guard, which has one",
+	"internal/web.Pool.run":                     "it closes an interpreter in web.guard",
+	"internal/web/asgi.wsSession.upgrade":       "worker.guard has one, and the handler of the request gets a panic of the host's",
+	"internal/web/asgi.httpSession.receiveStep": "as wsSession.upgrade",
+	"internal/web/asgi.App.serveHTTP":           "as wsSession.upgrade",
 
 	// Nothing there can panic.
 	"internal/vm.interp_opens":        "interp_ends deletes from a map",
@@ -56,14 +62,6 @@ var startsWithout = map[string]string{
 	"..childServer.modules":    "in the child process",
 	"..childServer.shutdown":   "in the child process",
 	"..serveChild":             "in the child process",
-
-	// Still to do: a panic there ends the program.
-	"..childConfig.start":                       "the parent's side of a child process: it reads and handles what the child writes",
-	"internal/web.Start":                        "Pool.slot starts an interpreter again when one has ended",
-	"internal/web.Pool.run":                     "it closes an interpreter",
-	"internal/web/asgi.wsSession.upgrade":       "it reads the messages of a client",
-	"internal/web/asgi.httpSession.receiveStep": "it reads the body of a request",
-	"internal/web/asgi.App.serveHTTP":           "as httpSession.receiveStep",
 }
 
 // otherPrograms are the directories whose code runs in no program that embeds orochi, or
