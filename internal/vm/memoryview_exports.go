@@ -345,10 +345,16 @@ func memoryview_dev_mode(ts *ThreadState) bool {
 // tracking is two writes, once per managed buffer before its first view
 // is shared: the export count of the exporter and the scan generation the
 // buffer was made at. mmap's mode and development mode track every view
-// in the exact collection instead.
+// in the exact collection instead. A view of an object whose class has a method
+// __release_buffer__ gets a finalizer, as that of an object with a __del__: the method
+// is called when the last view is dropped.
 func memoryview_track(ts *ThreadState, mv *PyMemoryViewObject, mbuf *_PyManagedBufferObject) {
 	e := memoryview_exporter_for(mbuf.master.Obj)
 	if e == nil {
+		if memoryview_release_is_method(mbuf.master.Obj) {
+			mv.exportState = memoryview_finalized
+			registerFinalizer(ts, Value{O: &mv.Object}, finOther, true)
+		}
 		return
 	}
 	counters := e.counters(mbuf.master.Obj.O)
@@ -378,6 +384,21 @@ func memoryview_track(ts *ThreadState, mv *PyMemoryViewObject, mbuf *_PyManagedB
 	mv.exportState = st
 	l.insert(st)
 	st.cleanup = runtime.AddCleanup(mv, memoryview_view_cleanup, st)
+}
+
+// memoryview_finalized is the exportState of the views that have a finalizer.
+var memoryview_finalized = &memoryview_export_state{}
+
+// memoryview_finalize is the finalizer of such a view.
+func memoryview_finalize(ts *ThreadState, self Value) { _memory_release(ts, _PyMemoryView_CAST(self)) }
+
+// memoryview_release_is_method reports whether the release of a buffer of obj, which may
+// be NULL, calls a method __release_buffer__ in Python code.
+func memoryview_release_is_method(obj Value) bool {
+	if !obj.IsNULL() && Py_IS_TYPE(obj, &_PyBufferWrapper_Type) {
+		obj = PyBufferWrapper_CAST(obj).obj
+	}
+	return !obj.IsNULL() && isFunc(Py_TYPE(obj).BfReleasebuffer, slot_bf_releasebuffer)
 }
 
 // memoryview_track_unpackiter starts tracking the buffer of it, a struct
@@ -450,9 +471,8 @@ func (st *memoryview_export_state) track(ts *ThreadState, exporter Value) {
 		// The object whose method __buffer__ made the buffer. Without a
 		// method __release_buffer__ the release only gives back the export
 		// of the memoryview that __buffer__ returned.
-		bw := PyBufferWrapper_CAST(exporter)
-		if funcPtr(Py_TYPE(bw.obj).BfReleasebuffer) != funcPtr(slot_bf_releasebuffer) {
-			exporter = bw.mv
+		if !memoryview_release_is_method(exporter) {
+			exporter = PyBufferWrapper_CAST(exporter).mv
 			st.buffer.Obj = exporter
 		}
 	}

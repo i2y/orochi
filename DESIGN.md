@@ -1485,6 +1485,11 @@ its `__buffer__` returned. `__buffer__` may have stored that view anywhere, so w
 search does not find it, a full collection decides whether it is still used. Each release
 of a buffer of such a class costs a collection.
 
+A memoryview of an object with a method `__release_buffer__` in Python code has a finalizer, as an
+object with a `__del__` has: the method is called when the last view of the buffer is dropped without
+`release()`. When the object itself holds the view, that is at the end of the run. Other memoryviews
+have none.
+
 ## Imports
 
 - `import` runs CPython's own importlib. `importlib._bootstrap`, `importlib._bootstrap_external`

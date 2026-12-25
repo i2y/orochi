@@ -158,7 +158,8 @@ type PyMemoryViewObject struct {
 	obArraySmall [6]int
 	// orochi: exportState is the view's tracked export of the exact
 	// collection (mmap, and every exporter in development mode); nil in
-	// the scan mode, whose tracking is the managed buffer's stamp.
+	// the scan mode, whose tracking is the managed buffer's stamp, and
+	// memoryview_finalized in a view that has a finalizer.
 	exportState *memoryview_export_state
 	// orochi: holders are the objects that keep a buffer of this view (see
 	// memoryview_exports.go).
@@ -974,7 +975,13 @@ func _memory_release(ts *ThreadState, self *PyMemoryViewObject) {
 	// through the same state. memoryview_release_mbuf runs either way,
 	// for the tracked view that the state released or for the scan mode
 	// and the untracked exporters, where it is the whole release.
-	if st := self.exportState; st != nil {
+	switch st := self.exportState; st {
+	case nil:
+	case memoryview_finalized:
+		self.exportState = nil
+		runtime.SetFinalizer(&self.Object, nil)
+		releasedObjects.add(Value{O: &self.Object})
+	default:
 		memoryview_export_withdraw(st)
 	}
 	memoryview_release_mbuf(ts, self.mbuf)

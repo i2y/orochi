@@ -110,7 +110,7 @@ const (
 	// earlier (a TextIOWrapper holds a BufferedWriter that holds a
 	// FileIO), and its close() flushes into it.
 	finIO
-	// finOther is a socket, a generator or another object.
+	// finOther is a socket, a generator, a memoryview or another object.
 	finOther
 )
 
@@ -1148,12 +1148,13 @@ func (q *finQueued) dropPython() bool {
 }
 
 // pythonFinalizer reports whether the finalizer of o is a __del__ method or
-// that of a generator, a task or a future. Those of file objects, sockets and
+// that of a generator, a task, a future or a memoryview. Those of file objects, sockets and
 // other handles are not Python code, though they call some for some objects.
 func pythonFinalizer(o *Object) bool {
 	f := o.ObType.TpFinalize
 	return isFunc(f, slot_tp_finalize) || isFunc(f, _PyGen_Finalize) ||
-		isFunc(f, TaskObj_finalize) || isFunc(f, FutureObj_finalize)
+		isFunc(f, TaskObj_finalize) || isFunc(f, FutureObj_finalize) ||
+		o.ObType == &PyMemoryView_Type
 }
 
 // runQueueNative is runQueue for the objects whose finalizers run no Python
@@ -1337,15 +1338,18 @@ func (q *finQueued) run(ts *ThreadState) (waited bool) {
 // finalizeObject calls tp_finalize of obj unless it has been called
 // already (PyObject_CallFinalizer: tp_finalize is called once).
 func finalizeObject(ts *ThreadState, obj Value) {
-	tp := Py_TYPE(obj)
-	if tp.TpFinalize == nil || isFinalizedObject(obj) {
+	finalize := Py_TYPE(obj).TpFinalize
+	if Py_IS_TYPE(obj, &PyMemoryView_Type) {
+		finalize = memoryview_finalize // not in the type, where it would be a __del__
+	}
+	if finalize == nil || isFinalizedObject(obj) {
 		return
 	}
 	finalizerRestoreWeakrefs(ts, obj)
 	// The flag is set before tp_finalize runs, as CPython 3.15 does, so
 	// that gc.is_finalized(obj) is true inside __del__.
 	markFinalized(obj)
-	tp.TpFinalize(ts, obj)
+	finalize(ts, obj)
 }
 
 // finalizerRestoreWeakrefs points the weak references to obj, which Go
