@@ -24,7 +24,9 @@ func afterCancelledRun(t *testing.T, src string, n int, check string) {
 			fs.dropInterrupted(ts)
 		}},
 		{"idle after an interrupt", false, func(ts *ThreadState, fs *finalizerState) {
-			fs.runQueueNative(ts) // finds nothing, and remembers that
+			for fs.runQueueNative(ts) != 0 {
+			}
+			// The last call has found nothing, and remembers that.
 			fs.dropInterrupted(ts)
 			if fs.runQueueNative(ts) == 0 {
 				t.Error("the collector of an idle run does not see what is left")
@@ -89,4 +91,28 @@ class D:
 b = B(4); w = W(); s = S(4)
 def made(): return [f() for _ in range(3) for f in (lambda: memoryview(b), D, lambda: memoryview(w), lambda: memoryview(s))]
 `, 12, "b.append(1); s.append(1)")
+}
+
+// TestCancelledDescriptors: a cancelled Run leaves out the __del__ method of a dropped
+// file object or socket, and does not let the method close() of a class run, and the
+// descriptors are closed.
+func TestCancelledDescriptors(t *testing.T) {
+	afterCancelledRun(t, `
+import io, os, socket
+class F(io.FileIO):
+    def __del__(self): calls.append("F"); super().__del__()
+class S(socket.socket):
+    def __del__(self): calls.append("S"); super().__del__()
+class C(io.FileIO):
+    def close(self): super().close()
+r, w = os.pipe(); os.set_blocking(r, False)
+r2, w2 = os.pipe(); os.set_blocking(r2, False)
+a, b = socket.socketpair(); a, b = a.detach(), b.detach(); os.set_blocking(b, False)
+def made():
+    global w, w2, a
+    objs = [F(w, "w"), S(fileno=a), C(w2, "w")]; w = w2 = a = None
+    return objs
+`, 3, `
+assert os.read(r, 1) == os.read(b, 1) == os.read(r2, 1) == b"" # the other ends are closed
+os.close(r); os.close(b); os.close(r2)`)
 }

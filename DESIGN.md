@@ -1527,7 +1527,8 @@ A memoryview of an object with a method `__release_buffer__` in Python code has 
 object with a `__del__` has: the method is called when the last view of the buffer is dropped without
 `release()`. When the object itself holds the view, that is at the end of the run. Other memoryviews
 have none. A cancelled `Run` leaves out the call of the method, as it leaves out the `__del__` methods,
-but the object still gets its buffer back (`finalizeBare`).
+but the object still gets its buffer back (`finalizeBare`). In the same way the descriptor of a dropped
+file object or socket whose class has a `__del__` is closed without a call of that method.
 
 ## Imports
 

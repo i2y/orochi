@@ -1174,13 +1174,22 @@ func (q *finQueued) dropPython() bool {
 }
 
 // hasBareFinalizer reports whether the finalizer of o, which is Python code
-// (pythonFinalizer), also gives something back that nothing else does.
-func hasBareFinalizer(o *Object) bool { return o.ObType == &PyMemoryView_Type }
+// (pythonFinalizer), also gives something back that nothing else does: the buffer
+// of a memoryview, or the open descriptor of a file object or a socket whose class
+// has a __del__ method.
+func hasBareFinalizer(o *Object) bool {
+	return o.ObType == &PyMemoryView_Type || run_has_descriptor(Value{O: o})
+}
 
 // finalizeBare does the part of the finalizer of o that is not Python code, for a
 // cancelled Run, which leaves out the rest: the object under a memoryview gets its
-// buffer back without a call of its method __release_buffer__.
+// buffer back without a call of its method __release_buffer__, and a descriptor is
+// closed, as the __del__ method of the base class would do.
 func finalizeBare(ts *ThreadState, o Value) {
+	if !Py_IS_TYPE(o, &PyMemoryView_Type) {
+		run_close_descriptor(ts, o)
+		return
+	}
 	outer := ts.bareRelease
 	ts.bareRelease = true
 	defer func() { ts.bareRelease = outer }()
@@ -1392,6 +1401,10 @@ func finalizeObject(ts *ThreadState, obj Value) {
 	// that gc.is_finalized(obj) is true inside __del__.
 	markFinalized(obj)
 	finalize(ts, obj)
+	if !isFunc(finalize, slot_tp_finalize) && PyThreadState_CancelPending(ts) && run_has_descriptor(obj) {
+		// The interrupt has ended the method close() of a class in Python code.
+		run_close_descriptor(ts, obj)
+	}
 }
 
 // finalizerRestoreWeakrefs points the weak references to obj, which Go
