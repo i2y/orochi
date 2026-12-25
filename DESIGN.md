@@ -874,9 +874,10 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   An embedded run has no such wait. While it has a socket, a pipe, a file with data or a lock of a
   database open, the goroutine collects too, and closes on a thread state of its own what needs no
   Python code for that. All embedded runs of a process together have a hundredth of the time for these
-  collections. Another one follows when something was closed: Go finds what an object holds only
-  after the finalizer of that object, and what a collection of the host found need not be what the
-  program waits for.
+  collections, and one counts for every run that has been waiting since before it began, so that a
+  few are enough however many wait. Another one follows when something was closed: Go finds what an
+  object holds only after the finalizer of that object, and what a collection of the host found need
+  not be what the program waits for.
   A program can also look at what it dropped: the session of an object mapper keeps a state for each
   object by a weak reference whose callback removes it, and walks over all states at each commit. So
   there is a collection when the objects that such callbacks watch and that are new since the last

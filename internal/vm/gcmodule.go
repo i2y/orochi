@@ -578,10 +578,22 @@ var shutdownGoCollections atomic.Int64
 // longer, say one of another package that blocks, leaves the ones after it
 // to a later collection. (orochi's.)
 func collectGoGarbage() {
+	n := goCollections.begun.Add(1)
 	// runtime.GC returns once the collection has swept the heap, when the
 	// cleanups and finalizers of the unreachable objects are queued.
 	runtime.GC()
-	waitGoFinalizers(time.Second)
+	if waitGoFinalizers(time.Second) {
+		for e := goCollections.ended.Load(); e < n && !goCollections.ended.CompareAndSwap(e, n); {
+			e = goCollections.ended.Load()
+		}
+	}
+}
+
+// goCollections counts the calls of collectGoGarbage. ended is the number of the
+// newest one after which Go had run all that the collection queued: what was
+// unreachable before it began has been found by then.
+var goCollections struct {
+	begun, ended atomic.Uint64
 }
 
 // waitGoFinalizers waits until Go has run the cleanups and finalizers that a

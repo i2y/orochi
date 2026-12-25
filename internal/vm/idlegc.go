@@ -44,7 +44,9 @@
 // program. Another collection follows when something was closed: Go finds what that
 // held after its finalizer only, and what a collection of another cause found need
 // not be what the program waits for. While the budget allows none the dead registers
-// are dropped all the same, so that one of another cause finds what this one would.
+// are dropped all the same, so that one of another cause finds what this one would,
+// and counts for it when it finds nothing: one is enough for all the runs of the
+// process that wait.
 
 package vm
 
@@ -97,11 +99,17 @@ type idleCollector struct {
 	// next is the time from which tick may collect again, and backoff the
 	// time that it waits after a collection that found nothing. closed is
 	// finalizerState.added when tick last closed what another collection had
-	// queued, and swept is drops when it last dropped the dead registers.
+	// queued.
 	next    time.Time
 	backoff time.Duration
 	closed  uint64
-	swept   uint64
+
+	// swept is the state when tick last dropped the dead registers: drops,
+	// finalizerState.added, the collections begun (goCollections) and the newest
+	// object of the registry of finalizers. While drops and added stay the same, a
+	// collection that began after it finds what the program has dropped, whoever
+	// runs it.
+	swept struct{ drops, added, begun, seen uint64 }
 
 	// Of a run without signals: watch is set while there is an object that
 	// the program may drop, and opened when there is a new one. seen is the
@@ -217,6 +225,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	drops := c.drops - c.sampled
 	c.sampled = c.drops
 	native := c.wake == nil || c.wake.handler_waits() // closeNative closes what is found
+	ended := goCollections.ended.Load()               // before added, which has what they found
 	added := interp.fin.added.Load()
 	var queued bool
 	if !native {
@@ -242,8 +251,14 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	}
 	if wait == 0 && !queued && c.wake == nil {
 		// The mutex stands for the GIL, as for the sweep below.
+		served := c.swept.drops == c.drops && c.swept.added == added && ended > c.swept.begun
+		if served { // by the collection of another run, which found nothing here
+			c.seen = c.swept.seen
+			c.backoff = idle_pause(c.backoff, 0)
+			c.next = time.Now().Add(c.backoff)
+		}
 		c.watch.Store(idleDropped(c.tstate, c.seen))
-		if !c.watch.Load() {
+		if served || !c.watch.Load() {
 			if c.armed = false; !interp.fin.idleEnds(added) {
 				c.arm()
 			}
@@ -255,9 +270,8 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 			wait = time.Second
 		}
 		idleBudget.mu.Unlock()
-		if wait > 0 && c.swept != c.drops {
-			python_sweep_all_frames(c.tstate)
-			c.swept = c.drops
+		if wait > 0 && (c.swept.drops != c.drops || c.swept.added != added) {
+			c.sweep(added)
 		}
 	}
 	if wait > 0 {
@@ -269,8 +283,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	if looks {
 		// No thread runs Python code while the mutex is held, so that the
 		// frames can be swept as with the GIL.
-		python_sweep_all_frames(c.tstate)
-		c.swept = c.drops
+		c.sweep(added)
 	}
 	MUTEX_UNLOCK(&gil.mutex)
 
@@ -325,6 +338,15 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 			MUTEX_UNLOCK(&gil.mutex)
 		}
 	}
+}
+
+// sweep drops the dead registers of the frames, for a collection that begins after
+// it, and notes the state for swept. The caller holds the mutex of the GIL, which no
+// thread has.
+func (c *idleCollector) sweep(added uint64) {
+	python_sweep_all_frames(c.tstate)
+	c.swept.drops, c.swept.added = c.drops, added
+	c.swept.begun, c.swept.seen = goCollections.begun.Load(), c.tstate.interp.fin.nextSeq
 }
 
 // idle_pause returns the time to the next collection after one that found

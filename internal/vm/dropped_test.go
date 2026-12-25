@@ -846,6 +846,77 @@ func TestDroppedIdleQueued(t *testing.T) {
 	check("after another one that has to wait for a thread")
 }
 
+// TestDroppedIdleShared checks that a run without signals, all of whose threads wait,
+// looks no more after a collection of another cause that found nothing of its own, and
+// that none from before the program ran again, or before something was closed, counts
+// for that.
+func TestDroppedIdleShared(t *testing.T) {
+	defer setIdleBudget(collectBudget{left: -1000 * time.Hour, at: time.Now()})()
+	g := newGILTest(t)
+	if err := g.run(g.ts, "import socket\na, b = socket.socketpair()"); err != "" {
+		t.Fatal(err)
+	}
+	stop := meanwhile(collectGoGarbage)
+	for _, hold := range []string{"pass", "for _ in range(3): a, a.held = Holder(), a"} {
+		if err := g.run(g.ts, droppedWait(hold)); err != "" {
+			t.Errorf("%s: %s", hold, err)
+		}
+	}
+	stop()
+
+	// A collector whose timer does nothing: the test calls tick.
+	interp := g.ts.interp
+	gil, fs := interp.ceval.gil, &interp.fin
+	c := &idleCollector{tstate: g.ts, timer: time.AfterFunc(time.Hour, func() {})}
+	idle_stop(g.ts)
+	MUTEX_LOCK(&gil.mutex)
+	gil.idle = c
+	MUTEX_UNLOCK(&gil.mutex)
+	tick := func() (armed, swept bool) {
+		MUTEX_LOCK(&gil.mutex)
+		c.armed, c.next = true, time.Time{}
+		MUTEX_UNLOCK(&gil.mutex)
+		c.tick(gil)
+		MUTEX_LOCK(&gil.mutex)
+		defer MUTEX_UNLOCK(&gil.mutex)
+		return c.armed, c.swept.drops == c.drops && c.swept.added == fs.added.Load()
+	}
+	goesOn := func(when string) {
+		t.Helper()
+		if !comesTrue(func() bool { armed, swept := tick(); return !armed || swept }) {
+			t.Fatalf("%s: the registers are not dropped", when)
+		}
+		if armed, _ := tick(); !armed {
+			t.Errorf("%s: the collector stops without a collection", when)
+		}
+	}
+	stops := func(when string) {
+		t.Helper()
+		if !comesTrue(func() bool { // the first ones can find something
+			collectGoGarbage()
+			armed, _ := tick()
+			return !armed
+		}) {
+			t.Fatalf("%s: the collector goes on after a collection", when)
+		}
+	}
+	collectGoGarbage()
+	save := PyEval_SaveThread(g.ts)
+	goesOn("after a collection from before the wait")
+	stops("in the wait")
+	PyEval_RestoreThread(save)
+	save = PyEval_SaveThread(g.ts)
+	goesOn("in the next wait")
+	stops("in the next wait")
+	fs.enqueue(interp, finQueued{action: func(ts *ThreadState) {}, runs: actionNative})
+	goesOn("after something was closed")
+	stops("after something was closed")
+	PyEval_RestoreThread(save)
+	if n := c.collections.Load(); n != 0 {
+		t.Errorf("%d collections of its own", n)
+	}
+}
+
 // TestDroppedIdleBudget checks that a collection of another cause finds what a run
 // without signals waits for while the budget allows it none of its own.
 func TestDroppedIdleBudget(t *testing.T) {
