@@ -1187,6 +1187,9 @@ func type_set_bases(ts *ThreadState, tp, newBasesV Value, closure any) int {
 		// new_bases
 		remove_all_subclasses(ts, t, oldBases)
 		res = add_all_subclasses(ts, t, newBases)
+		// An mro() of the metaclass, or a key of the namespace, can assign while t is
+		// being made.
+		t.listedEarly = t.TpFlags&Py_TPFLAGS_READY == 0
 		// This also clears the VALID_VERSION flag of 'type' and all its
 		// subclasses.
 		update_all_slots(ts, t)
@@ -1928,6 +1931,9 @@ func check_duplicates(ts *ThreadState, tuple *TupleObject) int {
 	// is short.
 	n := len(tuple.ObItem)
 	for i := 0; i < n; i++ {
+		if _Py_CheckVisit(ts) {
+			return -1
+		}
 		o := tuple.ObItem[i]
 		for j := i + 1; j < n; j++ {
 			if Is(tuple.ObItem[j], o) {
@@ -2006,6 +2012,10 @@ again:
 		if remain[i] >= len(curTuple.ObItem) {
 			emptyCnt++
 			continue
+		}
+		// orochi: the merge of n classes without a relation takes n*n*n steps.
+		if _Py_CheckVisit(ts) {
+			return -1
 		}
 		// Choose next candidate for MRO.
 		//
@@ -3418,9 +3428,9 @@ func type_prepare(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 //
 // orochi: C does not count the recursion, and overflows its stack for an
 // object whose __bases__ holds the object itself. dir() raises RecursionError
-// here.
+// here. A class is visited as often as there are ways to it.
 func merge_class_dict(ts *ThreadState, dict, aclass Value) int {
-	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+	if _Py_EnterRecursiveVisit(ts, " while calling a Python object") != 0 {
 		return -1
 	}
 	res := merge_class_dict_counted(ts, dict, aclass)

@@ -187,6 +187,10 @@ type TypeObject struct {
 	// assumedPlain is set when a cache rests on a value of this type, in a class,
 	// staying without __get__ and __set__ (assumePlainValue).
 	assumedPlain bool
+	// listedEarly is set while a class is among the subclasses of its bases before
+	// PyType_Ready adds it there: code that PyType_Ready runs has assigned its
+	// __bases__ (type_set_bases).
+	listedEarly bool
 
 	// aotWatch is set for a heap type that compiled code depends on.
 	aotWatch *aotEnv
