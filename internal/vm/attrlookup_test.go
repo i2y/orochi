@@ -78,3 +78,65 @@ for line in lines:
 print(len(news['descriptor']['attr'].log) > 9)
 `)
 }
+
+// TestSpecialMethodsLookupChangesClass: the lookup of a special method runs the __eq__
+// of a key in the dict of a base, which modifies the class, or writes the variable
+// that holds the object. The class does not keep the method that the lookup finds,
+// which is the old one, and the instruction goes on with its object.
+func TestSpecialMethodsLookupChangesClass(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def item(x): return x[0]
+def length(x): return len(x)
+def jump(x): return True if x else False
+def neg(x): return not x
+def twice(x): return not not x
+def init(x): return type(x)().made
+def key(name, act):
+    class Key:
+        on = False
+        def __hash__(self): return hash(name)
+        def __eq__(self, other):
+            if Key.on and other == name:
+                Key.on = False
+                act(sys._getframe(1))
+            return False
+    return Key
+def make(name, value, act):
+    Key = key(name, act)
+    A = type('A', (), {Key(): 1})
+    B = type('B', (), {name: value, 'made': 'nothing'})
+    return Key, B, type('T', (A, B), {})
+def old_init(self): self.made = 'old'
+def new_init(self): self.made = 'new'
+rows = [('__getitem__', item, lambda self, i: 'old', lambda self, i: 'new'),
+        ('__len__', length, lambda self: 1, lambda self: 2),
+        ('__len__', jump, lambda self: 1, lambda self: 0),
+        ('__bool__', jump, lambda self: True, lambda self: False),
+        ('__bool__', neg, lambda self: True, lambda self: False),
+        ('__bool__', twice, lambda self: True, lambda self: False),
+        ('__init__', init, old_init, new_init)]
+for name, use, old, new in rows:
+    def act(frame):
+        setattr(T, name, new)
+        getattr(T, 'nothing', None)   # has T take a version again
+    Key, B, T = make(name, old, act)
+    x = T()
+    print(name, use.__name__, {use(x) for i in range(5)}, end=' ')
+    B.other = 1
+    Key.on = True
+    use(x)
+    print(Key.on, [use(x) for i in range(5)])
+
+class Empty:
+    def __len__(self): return 0
+for use in jump, neg, twice:
+    def act(frame): frame.f_locals['x'] = Empty()
+    Key, B, T = make('__bool__', lambda self: True, act)
+    x = T()
+    for i in range(5): use(x)
+    B.other = 1
+    Key.on = True
+    print(use.__name__, use(x), Key.on, use(x))
+`)
+}

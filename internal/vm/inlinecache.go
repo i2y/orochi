@@ -1682,8 +1682,9 @@ func fillGetItemCache(ts *ThreadState, c *inlineCache, container Value, ownerCod
 	}
 	tp := Py_TYPE(container)
 	if _PyType_IsReady(tp) && assign_version_tag(ts, tp) {
-		descr := _PyType_Lookup(ts, tp, _Py_ID.__getitem__)
-		if !descr.IsNULL() && Py_IS_TYPE(descr, &PyFunction_Type) {
+		descr, version := _PyType_LookupAndVersion(ts, tp, _Py_ID.__getitem__)
+		// The __eq__ of a key in the dict of a base can modify tp during the lookup.
+		if version != 0 && version == tp.TpVersionTag && !descr.IsNULL() && Py_IS_TYPE(descr, &PyFunction_Type) {
 			if fn := asFunction(descr); simplePythonCallCandidate(fn, 2) {
 				startAttrCacheFill(c)
 				// The guard proves the life of the type and of its
@@ -1691,7 +1692,7 @@ func fillGetItemCache(ts *ThreadState, c *inlineCache, container Value, ownerCod
 				// assignment replaces. The frame sweep drops the entry.
 				c.publishStrong(unsafe.Pointer(tp), unsafe.Pointer(fn.funcCode), descr)
 				c.shapeOrBuiltins = nil
-				c.version = uint64(tp.TpVersionTag)
+				c.version = uint64(version)
 				c.auxVersion = 0
 				c.index = 0
 				c.kind = cacheGetItemPy

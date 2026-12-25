@@ -2294,6 +2294,7 @@ resume:
 						t.TpFlags&Py_TPFLAGS_IS_ABSTRACT == 0 {
 						callCache := &code.coCaches[pc]
 						meth := NULL
+						version := uint32(0)
 						mayFill := false
 						cacheHit := callCache.kind == cacheCallInit &&
 							callCache.owner.is(unsafe.Pointer(callable.O)) &&
@@ -2309,20 +2310,23 @@ resume:
 							mayFill = callCache.kind == cacheEmpty || attrCacheMayFill(callCache)
 							// Without the __get__ of a descriptor, which the
 							// generic call below runs, as it makes the object
-							// of an __init__ that is no function.
-							meth = _PyType_Lookup(ts, t, _Py_ID.__init__)
+							// of an __init__ that is no function. Not kept
+							// when the __eq__ of a key in the dict of a base
+							// has modified t during the lookup.
+							meth, version = _PyType_LookupAndVersion(ts, t, _Py_ID.__init__)
+							mayFill = mayFill && version != 0 && version == t.TpVersionTag
 						}
 						if !meth.IsNULL() && Py_IS_TYPE(meth, &PyFunction_Type) {
 							fn := asFunction(meth)
 							if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
-								if !cacheHit && mayFill && t.TpVersionTag != 0 {
+								if !cacheHit && mayFill {
 									// Borrowed: the class is the callable,
 									// and while its version holds, its MRO
 									// holds the __init__ that was found
 									// there.
 									callCache.publishBorrowed(unsafe.Pointer(callable.O), nil, meth)
 									callCache.shapeOrBuiltins = nil
-									callCache.version = uint64(t.TpVersionTag)
+									callCache.version = uint64(version)
 									callCache.auxVersion = 0
 									callCache.index = 0
 									callCache.kind = cacheCallInit
