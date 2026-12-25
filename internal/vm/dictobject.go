@@ -291,16 +291,23 @@ func heapTypeModified(t *TypeObject) {
 	if t.TpVersionTag == 0 {
 		return
 	}
-	if t.aotWatch != nil {
-		t.aotWatch.changed()
+	if len(t.tpSubclasses) == 0 {
+		t.invalidate()
+		return
 	}
-	for _, r := range t.tpSubclasses {
-		if s := r.Value(); s != nil {
-			heapTypeModified(s)
+	for todo := []*TypeObject{t}; len(todo) != 0; {
+		t := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if t.TpVersionTag == 0 {
+			continue
 		}
+		for _, r := range t.tpSubclasses {
+			if s := r.Value(); s != nil {
+				todo = append(todo, s)
+			}
+		}
+		t.invalidate()
 	}
-	t.TpVersionTag = 0 // 0 is not a valid version tag
-	t.init = nil
 }
 
 // FrozenDictObject is PyFrozenDictObject: the frozendict object, a dict

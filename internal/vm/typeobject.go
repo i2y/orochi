@@ -378,16 +378,31 @@ func init() { nextGlobalVersionTag.Store(1) }
 // clear it on all subclasses). The tp_version_tag value is meaningless when
 // equal to zero. We don't assign new version tags eagerly, but only as
 // needed.
+//
+// orochi: a loop, and so are the other walks over the subclasses below. With a
+// metaclass that has a short mro(), a chain of classes can be longer than what
+// fits on the stack of Go.
 func type_modified_unlocked(ts *ThreadState, t *TypeObject) {
 	if t.TpVersionTag == 0 {
 		return
 	}
+	// Cannot modify static builtin types.
+	todo := subclassesOf(ts, t)
+	t.invalidate()
+	for len(todo) != 0 {
+		t := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if t.TpVersionTag != 0 {
+			todo = append(todo, subclassesOf(ts, t)...)
+			t.invalidate()
+		}
+	}
+}
+
+// invalidate takes the version tag of t away, without its subclasses.
+func (t *TypeObject) invalidate() {
 	if t.aotWatch != nil {
 		t.aotWatch.changed()
-	}
-	// Cannot modify static builtin types.
-	for _, s := range subclassesOf(ts, t) {
-		type_modified_unlocked(ts, s)
 	}
 	t.TpVersionTag = 0 // 0 is not a valid version tag
 	t.init = nil
@@ -496,22 +511,14 @@ func _PyType_SetFlags(self *TypeObject, mask, flags uint64) {
 }
 
 func set_flags_recursive(ts *ThreadState, self *TypeObject, mask, flags uint64) {
-	if PyType_HasFeature(self, Py_TPFLAGS_IMMUTABLETYPE) ||
-		(self.TpFlags&mask) == flags {
-		return
-	}
-
-	type_set_flags_with_mask(self, mask, flags)
-
-	children := _PyType_GetSubclasses(ts, self)
-	if children.IsNULL() {
-		return
-	}
-
-	l := cast[ListObject](children.O)
-	for i := 0; i < PyList_GET_SIZE(l); i++ {
-		child := PyList_GET_ITEM(l, i)
-		set_flags_recursive(ts, asType(child), mask, flags)
+	for todo := []*TypeObject{self}; len(todo) != 0; {
+		t := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if PyType_HasFeature(t, Py_TPFLAGS_IMMUTABLETYPE) || (t.TpFlags&mask) == flags {
+			continue
+		}
+		type_set_flags_with_mask(t, mask, flags)
+		todo = append(todo, subclassesOf(ts, t)...)
 	}
 }
 
@@ -574,6 +581,47 @@ func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
 	if t.TpVersionTag != 0 {
 		return true
 	}
+	if !version_tag_possible(t) {
+		return false
+	}
+	for _, b := range t.TpBases.ObItem {
+		if asType(b).TpVersionTag == 0 {
+			return assign_version_tags(ts, t)
+		}
+	}
+	return assign_version_tag_only(ts, t)
+}
+
+// assign_version_tags is assign_version_tag for t and the bases without a tag.
+//
+// orochi: C calls itself for the bases. todo has t, a base of it, a base of
+// that and so on.
+func assign_version_tags(ts *ThreadState, t *TypeObject) bool {
+	todo := []*TypeObject{t}
+next:
+	for len(todo) != 0 {
+		t := todo[len(todo)-1]
+		if t.TpVersionTag == 0 {
+			if !version_tag_possible(t) {
+				return false
+			}
+			for _, b := range t.TpBases.ObItem {
+				if asType(b).TpVersionTag == 0 {
+					todo = append(todo, asType(b))
+					continue next
+				}
+			}
+			if !assign_version_tag_only(ts, t) {
+				return false
+			}
+		}
+		todo = todo[:len(todo)-1]
+	}
+	return true
+}
+
+// version_tag_possible reports whether t can have a version tag.
+func version_tag_possible(t *TypeObject) bool {
 	if !_PyType_HasFeature(t, Py_TPFLAGS_READY) {
 		return false
 	}
@@ -584,11 +632,11 @@ func assign_version_tag(ts *ThreadState, t *TypeObject) bool {
 	if t.basesChanging != 0 {
 		return false // see type_set_bases
 	}
-	for _, b := range t.TpBases.ObItem {
-		if !assign_version_tag(ts, asType(b)) {
-			return false
-		}
-	}
+	return true
+}
+
+// assign_version_tag_only is assign_version_tag for t, whose bases have tags.
+func assign_version_tag_only(ts *ThreadState, t *TypeObject) bool {
 	if t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE != 0 {
 		// static types
 		// orochi: and the other immutable types. The interpreters share
@@ -841,7 +889,7 @@ type mroUndo struct {
 func mro_hierarchy_for_complete_type(ts *ThreadState, t *TypeObject, temp *[]mroUndo) int {
 	// orochi: a subclass is visited once for each way to it, and a few tens
 	// of classes can have more ways than a computer walks.
-	if _Py_CheckVisit(ts) {
+	if _Py_CheckVisit(ts) || native_stack_check(ts, " in a chain of classes") < 0 {
 		return -1
 	}
 	var oldMro *TupleObject
@@ -2039,18 +2087,18 @@ func shape_differs(t1, t2 *TypeObject) bool {
 }
 
 // solid_base returns the most derived base of type whose instances are
-// laid out differently from its base's.
+// laid out differently from its base's. orochi: C calls itself for the base
+// and compares type with the result, which has the layout of the base.
 func solid_base(t *TypeObject) *TypeObject {
-	var base *TypeObject
-	if t.TpBase != nil {
-		base = solid_base(t.TpBase)
-	} else {
-		base = &PyBaseObject_Type
+	for ; t.TpBase != nil; t = t.TpBase {
+		if shape_differs(t, t.TpBase) {
+			return t
+		}
 	}
-	if shape_differs(t, base) {
+	if shape_differs(t, &PyBaseObject_Type) {
 		return t
 	}
-	return base
+	return &PyBaseObject_Type
 }
 
 // get_builtin_base_with_dict returns the built-in base of type that has a

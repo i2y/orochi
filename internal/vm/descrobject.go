@@ -1774,10 +1774,11 @@ func property_init(ts *ThreadState, self Value, args *TupleObject, kwargs *DictO
 // orochi: CPython goes on with the old getter where LOAD_ATTR is specialized.
 func property_getter_changed(ts *ThreadState, prop Value) {
 	seen := map[*TypeObject]bool{}
-	var visit func(t *TypeObject)
-	visit = func(t *TypeObject) {
+	for todo := []*TypeObject{&PyBaseObject_Type}; len(todo) != 0; {
+		t := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
 		if seen[t] {
-			return
+			continue
 		}
 		seen[t] = true
 		if d := lookup_tp_dict(ts, t); d != nil && t.TpFlags&Py_TPFLAGS_IMMUTABLETYPE == 0 {
@@ -1790,11 +1791,8 @@ func property_getter_changed(ts *ThreadState, prop Value) {
 				}
 			}
 		}
-		for _, s := range subclassesOf(ts, t) {
-			visit(s)
-		}
+		todo = append(todo, subclassesOf(ts, t)...)
 	}
-	visit(&PyBaseObject_Type)
 }
 
 // property_init_impl initializes the property self.

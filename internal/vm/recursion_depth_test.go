@@ -63,6 +63,65 @@ L
 `)
 }
 
+// longClassChain makes a chain of N classes with a metaclass that has a
+// short mro().
+const longClassChain = `
+class Meta(type):
+    def mro(cls): return [cls, object] if cls.__name__ == 'First' else [cls, First, object]
+First = Meta('First', (), {})
+last = First
+for i in range(N): last = Meta('C', (last,), {})
+`
+
+// TestLongClassChain changes the first class of a long chain of classes.
+func TestLongClassChain(t *testing.T) {
+	stdout, stderr := runOrochiInChild(t, 1<<20, "N = 12000"+longClassChain+`
+print(hasattr(last, 'x'), hasattr(last(), '__len__'))
+First.x = 1
+First.__len__ = lambda self: 3
+prop = First.__iter__ = property(lambda self: lambda: iter('ab'))
+print(last.x, len(last()), [*last()], last.__base__.__base__.x)
+print(issubclass(last, First), isinstance(last(), First))
+prop.__init__(lambda self: lambda: iter('cd'))
+print([*last()])
+del First.__len__
+print(hasattr(last(), '__len__'))
+import abc, collections.abc
+collections.abc.Sequence.register(First) # sets a flag of all subclasses
+match last():
+    case [*_]: print('sequence')
+`)
+	const want = `False False
+1 3 ['a', 'b'] 1
+True True
+['c', 'd']
+False
+sequence
+`
+	if stdout != want || stderr != "" {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
+	}
+}
+
+// TestLongClassChainBases sets the bases of the first class of a long chain,
+// with a stack that is nearly as large as Python code may make it.
+func TestLongClassChainBases(t *testing.T) {
+	if goroutine_stack_used() == 0 {
+		t.Skip("the size of the stack is not known here")
+	}
+	t.Setenv("OROCHI_CHILD_USED", strconv.Itoa(maxNativeStack-512<<10))
+	checkChildProgram(t, "N = 6000"+longClassChain+`
+class Q: y = 5
+class R(Q): pass
+class First2(R): pass
+class Second(First2): pass
+try: First.__bases__ = R,
+except RecursionError as e: print(str(e).partition(") ")[2], First.__bases__, hasattr(last, 'y'))
+First2.__bases__ = Q,
+print(Second.mro() == [Second, First2, Q, object], Second.y)
+`, "in a chain of classes (<class 'object'>,) False\nTrue 5\n")
+}
+
 // TestNestedRegexCode compiles nested code of a regular expression, which only
 // a program that calls _sre.compile can give.
 func TestNestedRegexCode(t *testing.T) {

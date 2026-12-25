@@ -6,7 +6,10 @@
 
 package vm
 
-import "unsafe"
+import (
+	"slices"
+	"unsafe"
+)
 
 // wrapperfunc is the function of a slot wrapper: it calls the slot
 // function wrapped with self and the arguments.
@@ -1988,15 +1991,22 @@ func (u *slotUpdate) again(t *TypeObject) bool {
 
 // update_subclasses calls update_slots_callback for type and its
 // subclasses, except those that define name.
+//
+// orochi: C's update_subclasses and recurse_down_subclasses call each other.
+// The loop visits the classes in the same order (see type_modified_unlocked).
 func update_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp []int, u *slotUpdate) int {
 	if update_slots_callback(ts, t, pp) < 0 {
 		return -1
 	}
-	return recurse_down_subclasses(ts, t, attrName, pp, u)
-}
-
-func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp []int, u *slotUpdate) int {
-	for _, subclass := range subclassesOf(ts, t) {
+	var todo []*TypeObject
+	push := func(t *TypeObject) {
+		n := len(todo)
+		todo = append(todo, subclassesOf(ts, t)...)
+		slices.Reverse(todo[n:])
+	}
+	for push(t); len(todo) != 0; {
+		subclass := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
 		if !u.again(subclass) {
 			continue
 		}
@@ -2010,9 +2020,10 @@ func recurse_down_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject
 				continue
 			}
 		}
-		if update_subclasses(ts, subclass, attrName, pp, u) < 0 {
+		if update_slots_callback(ts, subclass, pp) < 0 {
 			return -1
 		}
+		push(subclass)
 	}
 	return 0
 }
