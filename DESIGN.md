@@ -242,6 +242,14 @@ This section follows Ekuma's approach where Go and Python allow it.
   resizes reuse while at least half of it stays in use; below half, which is CPython's
   major downsize, the bytearray gets a fresh buffer, so the old memory goes as with C's
   `realloc`.
+- The structs of the frequent objects fill one of Go's size classes, and `TestObjectSizes`
+  holds their sizes. A field that holds an object or nothing is a pointer to its struct, or a
+  `valueRef` (`valueref.go`), of one word: a `Value` in a field has a second word that only an
+  int or a float needs. A `valueRef` to one of these points to a small box, so it suits fields
+  that a program can set to a number but rarely does, such as `__doc__` of a function, the
+  result of a future or the text of an XML element. Fields that few objects of a type have are
+  in a struct of their own, made when the first of them is set (`functionRare`): a function has
+  112 bytes, a future 144, an element 64.
 - Errors inside the runtime follow CPython's convention, which keeps translations line by
   line: a function returns the zero Value (or -1) and the exception is stored in the
   thread state that every runtime function takes as its first argument.
