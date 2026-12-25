@@ -1415,6 +1415,20 @@ func check_periodics_after_native(ts *ThreadState) int {
 * until so desired.
  */
 func _Py_HandlePending(tstate *ThreadState) int {
+	frame := tstate.currentFrame
+	tstate.checkedFrames = append(tstate.checkedFrames, frame)
+	res := handle_pending(tstate)
+	// It is the last one, but for greenlets that switched in the meantime.
+	for i := len(tstate.checkedFrames) - 1; i >= 0; i-- {
+		if tstate.checkedFrames[i] == frame {
+			tstate.checkedFrames = slices.Delete(tstate.checkedFrames, i, i+1)
+			break
+		}
+	}
+	return res
+}
+
+func handle_pending(tstate *ThreadState) int {
 	breaker := uint32(tstate.evalBreakerBits.Load())
 
 	// orochi: no Python code runs (greenletobject.go).

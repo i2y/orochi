@@ -244,15 +244,15 @@ func python_sweep_thread_frames(ts *ThreadState) {
 	ts.genFree = [genSizes]genFreeList{}
 	python_sweep_stack(&greenletRegs{
 		currentFrame: ts.currentFrame, datastack: ts.datastack, spareChunk: ts.spareChunk, frameChunks: ts.frameChunks,
-	})
+	}, ts.checkedFrames)
 	for r := range ts.waitingGreenlets {
-		python_sweep_stack(r)
+		python_sweep_stack(r, ts.checkedFrames)
 	}
 }
 
 // python_sweep_stack is python_sweep_thread_frames for the frames of a thread
-// state, or of a greenlet that waits.
-func python_sweep_stack(r *greenletRegs) {
+// state, or of a greenlet that waits. checked are the checkedFrames of the thread.
+func python_sweep_stack(r *greenletRegs, checked []*_PyInterpreterFrame) {
 	dead := framestressDeadValue()
 	for chunk := r.frameChunks; chunk != nil; chunk = chunk.next {
 		for i, end := chunk.top, chunk.usedAbove(); i < end; i++ {
@@ -282,6 +282,35 @@ func python_sweep_stack(r *greenletRegs) {
 	}
 	for frame := r.currentFrame; frame != nil; frame = frame.previous {
 		python_clear_dead_frame_registers(frame)
+		if !slices.Contains(checked, frame) {
+			python_clear_output_register(frame)
+		}
+	}
+}
+
+// python_clear_output_register drops what the register for the result of the call
+// that frame is in still holds. python_clear_dead_frame_registers leaves it, as a
+// register that the instruction writes, but until the call returns it can hold an
+// object that an earlier call left in the memory of the frame (frameRegisterHeld),
+// such as a file that a function dropped and for whose end the call waits.
+//
+// A call stores its result last, and what then runs before the next instruction is
+// the periodic check at its end: the caller leaves out a frame that is in one. A
+// frame whose instructions have events is left out here, as their callbacks run
+// after the call too, and one of compiled code.
+func python_clear_output_register(frame *_PyInterpreterFrame) {
+	if frame.fExecutable.IsNULL() || !PyCode_Check(frame.fExecutable) {
+		return
+	}
+	code, pc := _PyFrame_GetCode(frame), frame.instrPtr
+	if pc < 0 || pc >= len(code.code) || code.coMonitoring != nil || code.coAOTState != nil {
+		return
+	}
+	switch code.code[pc].Op.Base() {
+	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx:
+		if r := code.liveness().stale[pc]; r >= 0 {
+			frame.localsplus[r] = framestressDeadValue()
+		}
 	}
 }
 

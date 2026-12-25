@@ -711,6 +711,10 @@ type ThreadState struct {
 	waitsForOthers bool
 	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
+	// checkedFrames are the frames whose periodic check runs (_Py_HandlePending),
+	// for python_sweep_stack. There is more than one when the handler of a signal,
+	// which runs in the check, comes to a check of its own.
+	checkedFrames []*_PyInterpreterFrame
 
 	// sandboxPins are the descriptors that the AF_UNIX addresses of the
 	// socket calls that run name, in a sandbox (sandbox_unix.go's

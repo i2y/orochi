@@ -563,6 +563,27 @@ sys.settrace(None)
 `, "fb 1\nrefused: f_lineno can only be set in a trace function\nfa 3\n")
 }
 
+// TestChecksOutOfOrder: a greenlet can wait in the handler of a signal, in the check
+// of the eval breaker at the end of a call, while the check of another one that began
+// before ends. A collection then keeps the result of its call.
+func TestChecksOutOfOrder(t *testing.T) {
+	checkOutput(t, `
+import _thread, gc, signal
+from greenlet import getcurrent, greenlet
+def handler(sig, frame):
+    (other if getcurrent() is main else main).switch()
+def run():
+    return list(map(_thread.interrupt_main, [signal.SIGINT]))[0], "ended"
+main = getcurrent()
+signal.signal(signal.SIGINT, handler)
+for i in range(3):
+    other = greenlet(run)
+    first = run() # its handler switches to other, whose handler switches back
+    gc.collect()
+    print(first, other.switch(), other.dead)
+`, strings.Repeat("(None, 'ended') (None, 'ended') True\n", 3))
+}
+
 // TestWeakrefCallbackOfWaitingPackage: a callback that waits for the return of
 // its package runs also when that is in a greenlet that has switched away, soon
 // after or when the greenlet ends.

@@ -526,7 +526,9 @@ This section follows Ekuma's approach where Go and Python allow it.
   and a return clears nothing. Before each collection (`gc.collect()`, and once per Go GC cycle
   through the eval breaker) a sweep drops what popped frames, slots above the stack top and
   temporaries dead at a frame's instruction still hold, as CPython's reference counts would
-  have; a generator clears its dead temporaries when it suspends. Method calls pass the receiver directly where the method was loaded as a bound method, and
+  have. It empties the register for the result of a call that has not returned too, which can
+  hold what an earlier call left there. A generator clears its dead temporaries when it suspends.
+  Method calls pass the receiver directly where the method was loaded as a bound method, and
   construction of a heap type can enter a Python `__init__` frame directly. Calls outside
   those exact guards take the full protocol. The `TypeError` for an `__init__` that returns
   something other than `None` is raised in the caller, at the call, once `__init__`'s frame is

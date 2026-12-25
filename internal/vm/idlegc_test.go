@@ -268,3 +268,59 @@ show('uninterrupted sleep', uninterrupted, time.sleep, 1.5)
 show('uninterrupted lock', uninterrupted, lock.acquire, True, 1.5)
 `+end)
 }
+
+// TestIdleRunCallOutput checks that a program that waits for the end of a file that a
+// function dropped finds it, whatever register the result of the waiting call goes to:
+// until the call returns, the register can still hold the file, which the function
+// left in the memory of the frame.
+func TestIdleRunCallOutput(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", `
+import functools, os, select, threading, time
+def last(*args): return args[-1]
+def read(r, n=1, *, x=2): return os.read(r, n)
+class Reader:
+    def __init__(self, r): self.got = os.read(r, 1)
+class Item:
+    def __getitem__(self, r): return os.read(r, 1)
+    def __add__(self, r): return os.read(r, 1)
+    def __call__(self, r): return os.read(r, 1)
+item = Item()
+def gen(r): yield os.read(r, 1)
+def dropped(fds):
+    r, w = os.pipe()
+    a = b = c = d = e = f = g = h = i = j = k = l = m = n = o = p = open(w, 'wb', buffering=0)
+    fds.append(r)
+forms = '''os.read(fds.pop(), 1)
+read(fds.pop())
+read(fds.pop(), x=3)
+read(*fds, **{'x': 4})
+next(gen(fds.pop()))
+max(map(lambda r: os.read(r, 1), fds))
+min(fds, key=lambda r: os.read(r, 1)) and b""
+open(fds.pop(), 'rb').read()
+functools.partial(read, x=5)(fds.pop())
+Reader(fds.pop()).got
+item[fds.pop()]
+item + fds.pop()
+item(fds.pop())
+select.select(fds, [], [])[2] or b""
+eval('os.read(fds.pop(), 1)', globals(), {'fds': fds})'''.splitlines()
+threads, got = [], []
+for form in forms:
+    for k in range(8):
+        ns = dict(globals())
+        exec(f"""def wait(fds): return last({'0, ' * k}{form})
+def run():
+    fds = []
+    dropped(fds)
+    got.append(wait(fds))""", ns)
+        threads.append(threading.Thread(target=ns['run'], name=f'{form} {k}', daemon=True))
+for t in threads:
+    t.start()
+end = time.monotonic() + 60 # only a failure waits so long
+for t in threads:
+    t.join(max(end - time.monotonic(), 0))
+print(len(threads), [t.name for t in threads if t.is_alive()], set(got))
+`)
+}
