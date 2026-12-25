@@ -52,6 +52,8 @@
 package vm
 
 import (
+	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -68,18 +70,33 @@ type PyMUTEX_T = sync.Mutex
 type PyCOND_T struct {
 	mu      sync.Mutex
 	waiters []*condWaiter
+	// place is the place of the next waiter in the list, if not 0 (take_gil):
+	// before the waiters of the same place or a later one.
+	place uint64
 }
 
 // condWaiter is a thread waiting on a PyCOND_T.
 type condWaiter struct {
-	ch chan struct{}
+	ch    chan struct{}
+	place uint64
 }
 
 // enqueue adds a new waiter to cond and returns it.
 func (cond *PyCOND_T) enqueue() *condWaiter {
 	w := &condWaiter{ch: make(chan struct{}, 1)}
 	cond.mu.Lock()
-	cond.waiters = append(cond.waiters, w)
+	i := len(cond.waiters)
+	if cond.place != 0 {
+		w.place, cond.place = cond.place, 0
+		for i > 0 && cond.waiters[i-1].place >= w.place {
+			i--
+		}
+	}
+	if i == len(cond.waiters) {
+		cond.waiters = append(cond.waiters, w)
+	} else {
+		cond.waiters = slices.Insert(cond.waiters, i, w)
+	}
 	cond.mu.Unlock()
 	return w
 }
@@ -229,6 +246,12 @@ type _gil_runtime_state struct {
 	   the above variables. */
 	cond  PyCOND_T
 	mutex PyMUTEX_T
+	// orochi: the line of the threads that wait for the GIL in take_gil: places is
+	// the last place that one has got, waiting their number, and since the time
+	// since which none of them has got the GIL. mutex guards them.
+	places  uint64
+	waiting int
+	since   PyTime_t
 	/* This condition variable helps the GIL-releasing thread wait for
 	   a GIL-awaiting thread to be scheduled and take the GIL. */
 	switchCond  PyCOND_T
@@ -579,7 +602,27 @@ func take_gil(tstate *ThreadState) {
 
 	drop_requested := 0
 	var waited uint64 // orochi: see below
-	for gil.locked.Load() != 0 {
+	waits := gil.locked.Load() != 0
+	// orochi: a thread goes to the end of the line when its wait times out for the
+	// first time, so that one that came meanwhile, as after a short sleep, does not
+	// wait for the turn of a thread that computes. From then on it keeps its place,
+	// however often it times out. With one processor the waits of all threads have
+	// timed out when the thread that has the GIL is preempted, and the one that
+	// came last runs first: if each went to the end of the line then, the one that
+	// waits longest would stay the last.
+	var place uint64
+	placed := false
+	lets := !waits && gil_lets_line_go_first(gil)
+	if lets {
+		waits = true
+	}
+	if waits {
+		if gil.waiting++; gil.waiting == 1 {
+			PyTime_MonotonicRaw(&gil.since)
+		}
+		place = gil.nextPlace()
+	}
+	for gil.locked.Load() != 0 || lets {
 		saved_switchnum := gil.switchNumber
 
 		interval := gil.interval.Load()
@@ -594,6 +637,11 @@ func take_gil(tstate *ThreadState) {
 		if tstate.cancel != nil {
 			timeout = min(interval, cancelGILWait)
 		}
+		if lets { // it gives the other one the time to come, however short the interval
+			lets = false
+			timeout = max(timeout, DEFAULT_INTERVAL)
+		}
+		gil.cond.place = place
 		timed_out := COND_TIMED_WAIT(&gil.cond, &gil.mutex, timeout)
 		if timeout < interval && timed_out != 0 && gil.switchNumber == saved_switchnum {
 			waited += timeout
@@ -602,6 +650,10 @@ func take_gil(tstate *ThreadState) {
 			}
 		}
 		waited = 0
+		if timed_out != 0 && !placed {
+			placed = true
+			place = gil.nextPlace()
+		}
 
 		/* If we timed out and no switch occurred in the meantime, it is time
 		   to ask the GIL-holding thread to drop it. */
@@ -610,6 +662,7 @@ func take_gil(tstate *ThreadState) {
 			gil.switchNumber == saved_switchnum {
 			holder_tstate := gil.lastHolder.Load()
 			if _PyThreadState_MustExit(tstate) {
+				gil.waiting--
 				MUTEX_UNLOCK(&gil.mutex)
 				// gh-96387: If the loop requested a drop request in a previous
 				// iteration, reset the request. Otherwise, drop_gil() can
@@ -629,6 +682,11 @@ func take_gil(tstate *ThreadState) {
 			drop_requested = 1
 			gil_request_yield(tstate, holder_tstate) // orochi: see cancel.go
 		}
+	}
+
+	if waits {
+		gil.waiting--
+		PyTime_MonotonicRaw(&gil.since)
 	}
 
 	// FORCE_SWITCHING
@@ -669,6 +727,37 @@ func take_gil(tstate *ThreadState) {
 
 	MUTEX_UNLOCK(&gil.mutex)
 	interp.fin.idle.active(tstate) // orochi: dropped_idle.go
+}
+
+// nextPlace gives the place at the end of the line for the GIL. gil.mutex is held.
+func (gil *_gil_runtime_state) nextPlace() uint64 {
+	gil.places++
+	return gil.places
+}
+
+// gil_lets_line_go_first reports whether a thread that finds the GIL free lets the
+// threads that wait for it go first. The one that has been told that the GIL is free
+// has not run yet. With several processors it does within microseconds. With one, Go
+// runs it once the running thread blocks, or after 10 ms or more, and by then this
+// thread or the next run of the host has the GIL again: beside a host that makes one
+// run after the other, a thread would get it only by chance. So if the line has not
+// moved for a while, this one joins it. gil.mutex is held.
+func gil_lets_line_go_first(gil *_gil_runtime_state) bool {
+	if gil.waiting == 0 {
+		return false
+	}
+	var now PyTime_t
+	PyTime_MonotonicRaw(&now)
+	return gil.lineStands(now) && runtime.GOMAXPROCS(0) == 1
+}
+
+// lineStands reports whether none of the threads that wait for the GIL has got it for a
+// switch interval at the time now, or for the default one where the program has made
+// it shorter: a turn of the line takes some milliseconds, whatever the interval is, and
+// a thread that gives the GIL up again and again, for each read of a file, would wait
+// for one each time. gil.mutex is held.
+func (gil *_gil_runtime_state) lineStands(now PyTime_t) bool {
+	return uint64(now-gil.since)/1000 > max(gil.interval.Load(), DEFAULT_INTERVAL)
 }
 
 // _PyEval_SetSwitchInterval sets the switch interval of the GIL of the
