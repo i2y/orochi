@@ -808,7 +808,8 @@ resume:
 				}
 
 			case bytecode.OpLoadAttr, bytecode.OpLoadAttrInstance, bytecode.OpLoadAttrSlot, bytecode.OpLoadAttrNondescriptor,
-				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances: // LOAD_ATTR
+				bytecode.OpLoadAttrClass, bytecode.OpLoadAttrModule, bytecode.OpLoadAttrInstances,
+				bytecode.OpLoadAttrProperty: // LOAD_ATTR
 				obj := regs[in.B]
 				c := cacheOf(code, in)
 				var attr Value
@@ -1062,6 +1063,7 @@ resume:
 			case bytecode.OpGetItem: // BINARY_OP NB_SUBSCR
 				container, key := regs[in.B], regs[in.C]
 				if tp := Py_TYPE(container); tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
+					noteItem(ts, tp)
 					c := cacheOf(code, in)
 					if c.kind == cacheGetItemPy && attrCacheTypeValid(c, tp) {
 						// BINARY_OP_SUBSCR_GETITEM: run the frame of __getitem__ as
@@ -1217,6 +1219,7 @@ resume:
 				regs[in.A] = res
 
 			case bytecode.OpNot: // TO_BOOL, UNARY_NOT
+				noteTruth(ts, Py_TYPE(regs[in.B]))
 				err := PyObject_IsTrue(ts, regs[in.B])
 				if err < 0 {
 					goto fail
@@ -1224,6 +1227,7 @@ resume:
 				regs[in.A] = PyBool_FromLong(err == 0)
 
 			case bytecode.OpToBool: // TO_BOOL
+				noteTruth(ts, Py_TYPE(regs[in.B]))
 				err := PyObject_IsTrue(ts, regs[in.B])
 				if err < 0 {
 					goto fail
@@ -1636,40 +1640,27 @@ resume:
 				case Is(cond, Py_False), Is(cond, Py_None):
 					truth = false
 				default:
+					noteTruth(ts, Py_TYPE(cond))
 					err := PyObject_IsTrue(ts, cond)
 					if err < 0 {
 						goto fail
 					}
 					truth = err != 0
 				}
-				if truth == ifTrue {
-					if hasMonitoring(ts, code) {
-						dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_RIGHT, pc, int(in.B),
-							in.Flags&bytecode.InstrFlagJumpAfterTaken != 0)
-						if dest < 0 {
-							pc = ^dest
-							mode = loopUnwind
-							goto handle
-						}
-						pc = dest
-					} else {
-						pc = int(in.B)
-					}
-					continue
-				}
 				if hasMonitoring(ts, code) {
-					dest := monitoringBranch(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1,
-						in.Flags&bytecode.InstrFlagJumpAfterNotTaken != 0)
+					dest := monitoringJumpOnTruth(ts, frame, pc, in, truth == ifTrue)
 					if dest < 0 {
 						pc = ^dest
 						mode = loopUnwind
 						goto handle
 					}
-					if dest != pc+1 {
-						pc = dest
-						continue
-					}
+					pc = dest
+				} else if truth == ifTrue {
+					pc = int(in.B)
+				} else {
+					pc++
 				}
+				continue
 
 			case bytecode.OpJumpIfNone: // POP_JUMP_IF_NONE
 				if Is(regs[in.A], Py_None) {
@@ -2100,6 +2091,7 @@ resume:
 							pc++
 							continue
 						}
+						noteLength(ts, Py_TYPE(arg))
 						// A len call of another argument type is still a guard hit;
 						// the generic entry owns its protocol and error messages,
 						// and leaves out CALL's periodic check (callLenHit).
@@ -2921,6 +2913,7 @@ resume:
 				frame = dying.previous
 				ts.currentFrame = frame
 				wasEntry, ofGenerator := dying.isEntry(), dying.ofGenerator()
+				rule := dying.takeRule()
 				asyncGen := runningAsyncGen(dying)
 				if dying.owner == FRAME_OWNED_BY_THREAD && dying.frameObj == nil {
 					// Its registers are not cleared here. The next push
@@ -2949,6 +2942,37 @@ resume:
 				if badInit != "" {
 					PyErr_Format(ts, PyExc_TypeError, "__init__() should return None, not '%.200s'", badInit)
 					goto fail
+				}
+				if rule != 0 {
+					// The end of the instruction that has entered a special method.
+					in = instrAt(instrs, pc)
+					op := instrBaseOp(code, in, pc)
+					if retval = specialResult(ts, frame, rule, op, in, retval); retval.IsNULL() {
+						goto fail
+					}
+					switch op {
+					case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
+						taken := Is(retval, Py_True) == (op == bytecode.OpJumpIfTrue)
+						if hasMonitoring(ts, code) {
+							dest := monitoringJumpOnTruth(ts, frame, pc, in, taken)
+							if dest < 0 {
+								pc = ^dest
+								mode = loopUnwind
+								goto handle
+							}
+							pc = dest
+						} else if taken {
+							pc = int(in.B)
+						} else {
+							pc++
+						}
+						continue
+					case bytecode.OpNot:
+						retval = PyBool_FromLong(!Is(retval, Py_True))
+					}
+					regs[in.A] = retval
+					pc++
+					continue
 				}
 				if ofGenerator {
 					// A generator that SEND or FOR_ITER pushed inline completes:

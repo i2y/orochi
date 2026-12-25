@@ -322,9 +322,13 @@ there in groups, each with its reason.
   full protocol. A property and a `__getitem__` push the frame of the function directly, as
   a simple Python call does (`coSimpleCall`: no generator, cell, free variable, `*args`,
   `**kwargs` or keyword-only parameter, and exactly the one or two positional parameters), and
-  a function whose `__code__` was replaced misses. The slow loop makes that push: any push in
-  `evalFast` grew its stack frame (48 to 160 bytes) and slowed every benchmark of `bench/` by
-  1 to 4 percent, even though no benchmark executes it. A class attribute
+  a function whose `__code__` was replaced misses. The site of a property takes the form
+  `OpLoadAttrProperty`, which shares the case of `OpCallNative` and its one
+  call: `enterProperty` checks the class version and the code and pushes the frame, and `evalFast`
+  goes on in it, so the function runs without a round trip through the driver (1.46
+  times faster in cycles for one that returns at once). What a call needs besides (another
+  thread or a signal that waits, the last frame before RecursionError, a full chunk) leaves to
+  the driver with nothing done, which makes the same push. A class attribute
   whose value has a mutable type (an enum member) is cached too, which CPython does not do:
   `type_getattro` calls the value's `__get__`, and that can appear without any change of the
   class that holds the value, so the cache also guards the value's exact type and that type's
@@ -686,6 +690,21 @@ This section follows Ekuma's approach where Go and Python allow it.
   as a site that calls one. Defaults, keywords, `*args` and a compiled `__init__` stay with the
   driver, which uses the same field. `C(a, b)` that sets two attributes went from 1,386 to 1,130
   instructions (CPython 1,293).
+  `o[i]`, `len(o)` and the truth of `o` (`if o`, `not o`), where the class has a `__getitem__`, a
+  `__len__` or a `__bool__` in Python, enter it in the same way (`specials.go`), where C calls it
+  from the slot function. The class keeps the function too (`specialMethods`, noted by the driver
+  when it runs the instruction in full), so these instructions need neither a cache nor a form of
+  their own, and a site that has met such a class is as fast as before for lists, dicts and ints.
+  The frame has a rule (`frameRule`), which says what its value is for: `evalFast` ends the
+  instruction itself for a length of one word, True and False, and the driver for all others,
+  among them those that are errors (`specialResult`). To come to the one call of `evalFast`, the
+  instruction takes the operation `OpEnterSpecial` for one more trip through the dispatch, and
+  `enterSpecialOf` puts its own back before anything else can see it. A `goto` from its case to
+  the call moves the spills to the dispatch, a `goto` to the switch, which makes the switch the
+  head of a loop, adds a jump to it, and a `continue` in each case adds a store to the dispatch on
+  amd64: hence one label, `enterMethod`, for all of them. What an instruction does with its
+  operands after the method, as in the text of an error, is done with those that it started with:
+  a write through `f_locals` keeps them in the frame object first (`keepOperands`).
   `evalFast` makes calls from one place only, the case of `OpCallNative`: the calls of C
   functions (`callNativeRun`, and `callNativeFast` for the kinds that run less). Go has no
   callee-saved registers, so every value that is live across a call is stored before it and

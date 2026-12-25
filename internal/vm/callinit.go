@@ -26,14 +26,14 @@ func initOfClass(ts *ThreadState, t *TypeObject) *PyFunctionObject {
 	}
 	// Without the __get__ of a descriptor, which the generic call runs, as it
 	// makes the object of an __init__ that is no function.
-	meth := _PyType_Lookup(ts, t, _Py_ID.__init__)
-	if meth.IsNULL() || !Py_IS_TYPE(meth, &PyFunction_Type) {
+	fn := pythonMethod(ts, t, _Py_ID.__init__)
+	if fn == nil {
 		return nil
 	}
 	if t.TpVersionTag != 0 {
-		t.init = asFunction(meth)
+		t.init = fn
 	}
-	return asFunction(meth)
+	return fn
 }
 
 // initOfCallable is initOfClass for any callable. The metaclass of a class may

@@ -52,6 +52,8 @@ func siteOp(base bytecode.Op, c *inlineCache) bytecode.Op {
 			return bytecode.OpLoadAttrNondescriptor
 		case c.kind == cacheAttrClassObject:
 			return bytecode.OpLoadAttrClass
+		case c.kind == cacheAttrProperty:
+			return bytecode.OpLoadAttrProperty
 		}
 
 	case bytecode.OpLoadMethod:

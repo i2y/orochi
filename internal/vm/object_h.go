@@ -224,9 +224,11 @@ type TypeObject struct {
 	shapeRoot *instanceShape
 
 	// init is the __init__ that a call of the class enters after it has made the
-	// object (initOfClass), or nil while that is not known. A class without a
-	// version tag has none.
-	init *PyFunctionObject
+	// object (initOfClass), or nil while that is not known, and methods are the other
+	// special methods in Python that instructions enter for the objects of the class,
+	// or nil while none is known. A class without a version tag has none.
+	init    *PyFunctionObject
+	methods *specialMethods
 
 	// The fields of PyHeapTypeObject.
 	HtName     *StrObject // __name__

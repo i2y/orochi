@@ -405,7 +405,7 @@ func (t *TypeObject) invalidate() {
 		t.aotWatch.changed()
 	}
 	t.TpVersionTag = 0 // 0 is not a valid version tag
-	t.init = nil
+	t.forgetMethods()
 }
 
 // PyType_Modified invalidates the version tags of t and its subclasses.
@@ -570,7 +570,7 @@ func type_mro_modified(ts *ThreadState, t *TypeObject, bases *TupleObject) {
 	return
 clear:
 	t.TpVersionTag = 0 // 0 is not a valid version tag
-	t.init = nil
+	t.forgetMethods()
 	t.tpVersionsUsed = _Py_ATTR_CACHE_UNUSED
 }
 

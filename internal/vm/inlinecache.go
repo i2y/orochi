@@ -221,8 +221,8 @@ const (
 
 	// A property whose fget is one exact simple Python function (CPython's
 	// LOAD_ATTR_PROPERTY). value is the function and entry its code
-	// object, as in cacheCallPySimple. Only the slow loop hits this kind
-	// (pushPythonInlineFrame): when its frame cannot be pushed, the generic
+	// object. Both loops enter the function as a call does (enterProperty,
+	// pushPythonInlineFrame): when its frame cannot be pushed, the generic
 	// descriptor protocol runs instead.
 	cacheAttrProperty
 
@@ -1858,7 +1858,8 @@ func simplePythonCallCandidate(fn *PyFunctionObject, positional int) bool {
 // fillGetItemCache is the specialization of BINARY_OP NB_SUBSCR for a
 // container of a heap type whose __getitem__ is one exact simple Python
 // function of two positional parameters (CPython's BINARY_OP_SUBSCR_GETITEM).
-// The slow loop pushes the function's frame for a hit.
+// The slow loop pushes the function's frame for a hit. evalFast has it from the
+// class (specialMethods.item).
 func fillGetItemCache(ts *ThreadState, c *inlineCache, container Value, ownerCode *PyCodeObject, pc int) {
 	if !attrCacheMayFill(c) {
 		return

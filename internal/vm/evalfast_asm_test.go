@@ -78,7 +78,7 @@ const evalFastFrameEdges = 24
 
 // evalFastCallRegion is the source of the only case of evalFast that may
 // make calls: the first line of it, as ceval_fast.go spells it.
-const evalFastCallRegion = "case bytecode.OpCallNative:"
+const evalFastCallRegion = "case bytecode.OpCallNative, bytecode.OpLoadAttrProperty, bytecode.OpEnterSpecial:"
 
 // asmInsn is a disassembled instruction.
 type asmInsn struct {

@@ -57,8 +57,8 @@ type _PyInterpreterFrame struct {
 	special uint8
 
 	// genSize is 1 and the index of the size of a generator's frame
-	// (genSizeOf), and 0 for one with an array of its own for the registers and
-	// for all other frames.
+	// (genSizeOf), and 0 for one with an array of its own for the registers. In a
+	// frame with frameRule it is the rule. It is 0 in all other frames.
 	genSize uint8
 
 	// monPending is the event that the next instruction fires for the one that
@@ -145,6 +145,10 @@ const (
 	// callbacks of weak references wait (weakrefwait.go).
 	frameCallbacks
 
+	// frameRule is set on the frame of a special method that an instruction has
+	// entered, for what the instruction makes of the value (specials.go).
+	frameRule
+
 	// frameSlowYield are the bits of a generator's frame whose next yield is
 	// not for evalFast.
 	frameSlowYield = frameEntry | frameShown | frameSelf
@@ -172,7 +176,7 @@ func (frame *_PyInterpreterFrame) clearSpecial() {
 	frame.gen = nil
 	frame.initObj = NULL
 	frame.owner = FRAME_OWNED_BY_THREAD
-	frame.special = 0
+	frame.special, frame.genSize = 0, 0
 }
 
 // _PyInterpreterFrame_LASTI returns the index of the instruction that
@@ -513,7 +517,11 @@ type PyFrameObject struct {
 	// (orochi's; aot_loop.go): compiled code that runs the frame has its own
 	// copy of the variable.
 	fLocalsWritten bool
-	fExtraLocals   Value // Dict for locals set by users using f_locals, could be NULL
+	// operands are those of an instruction that can enter a special method, as they
+	// were before f_locals wrote a register of the frame while it ran, or nil
+	// (keepOperands in specials.go).
+	operands     *[2]Value
+	fExtraLocals Value // Dict for locals set by users using f_locals, could be NULL
 	// This is purely for backwards compatibility for PyEval_GetLocals.
 	// PyEval_GetLocals requires a borrowed reference so the actual reference
 	// is stored here

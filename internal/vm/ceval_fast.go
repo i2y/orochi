@@ -35,7 +35,7 @@ frames:
 eval:
 	for {
 		in := instrAt(instrs, pc)
-		if framestressBuild && framestressCheckReads(ts, code, instrs, regs, pc) {
+		if framestressBuild && in.Op != bytecode.OpEnterSpecial && framestressCheckReads(ts, code, instrs, regs, pc) {
 			return frame, pc + 1, regs
 		}
 		var slot uint // for insertKey
@@ -897,7 +897,7 @@ eval:
 					// slot is tested by itself: in a condition with &&, Go
 					// makes its result a value and tests that.)
 					if !slotIs(&tp.MpSubscript, dict_subscript) {
-						break
+						goto item
 					}
 					dk := asDict(container).maKeys
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
@@ -974,7 +974,7 @@ eval:
 				// an empty slot. A dict subclass is probed as the int key's
 				// case says.
 				if !slotIs(&tp.MpSubscript, dict_subscript) {
-					break
+					goto item
 				}
 				dk := asDict(container).maKeys
 				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
@@ -1012,6 +1012,11 @@ eval:
 						i = mask & (i*5 + perturb + 1)
 					}
 				}
+			}
+		item:
+			// BINARY_OP_SUBSCR_GETITEM
+			if m := Py_TYPE(container).methods; m != nil && m.item != nil {
+				goto enterMethod
 			}
 
 		case bytecode.OpStoreItem:
@@ -2731,24 +2736,34 @@ eval:
 					pc++
 					continue
 				}
+				if Py_TYPE(arg).methods != nil {
+					goto enterMethod
+				}
 			}
 
-		case bytecode.OpCallNative:
-			// The calls of C functions. This case holds the only call that
-			// evalFast makes: Go spills the loop state around a call, and
-			// the spills of a value that lives across several call sites
-			// move up to the block that dominates them all, which is the
-			// dispatch of every instruction. With one call site they stay
-			// in this case. The kinds with no call are written out first.
-			c := cacheOf(code, in)
-			base := in.B
-			args0, total := base+2, in.C
-			if !regLoad(regs, base+1).IsNULL() {
-				args0, total = base+1, total+1
+		case bytecode.OpCallNative, bytecode.OpLoadAttrProperty, bytecode.OpEnterSpecial:
+			// The calls of C functions, and the instructions that enter a
+			// Python function as a call does (specials.go). This case holds
+			// the only call that evalFast makes: Go spills the loop state
+			// around a call, and the spills of a value that lives across
+			// several call sites move up to the block that dominates them
+			// all, which is the dispatch of every instruction. With one call
+			// site they stay in this case. The kinds with no call are written
+			// out first. Only a call has a register after B, so nothing here
+			// reads that one before it knows the kind. OpEnterSpecial is
+			// another instruction, for this one trip: noSite is its cache.
+			c := &noSite
+			if in.Op != bytecode.OpEnterSpecial {
+				c = cacheOf(code, in)
 			}
+			base := in.B
 			switch c.kind {
 			case cacheCallNativeListAppend:
 				// CALL_LIST_APPEND, with room in the list's array.
+				args0, total := base+2, in.C
+				if !regLoad(regs, base+1).IsNULL() {
+					args0, total = base+1, total+1
+				}
 				if total == 2 && c.value.is(regLoad(regs, base)) && Py_IS_TYPE(regLoad(regs, args0), &PyList_Type) {
 					list := asList(regLoad(regs, args0))
 					if n := len(list.ObItem); list.allocated > n {
@@ -2761,6 +2776,10 @@ eval:
 				}
 			case cacheCallNativeType1:
 				// CALL_TYPE_1
+				args0, total := base+2, in.C
+				if !regLoad(regs, base+1).IsNULL() {
+					args0, total = base+1, total+1
+				}
 				if total == 1 && Is(regLoad(regs, base), typeValue(&PyType_Type)) {
 					regStore(regs, in.A, typeValue(Py_TYPE(regLoad(regs, args0))))
 					pc++
@@ -2769,6 +2788,10 @@ eval:
 			case cacheCallNativeIsinstance:
 				// CALL_ISINSTANCE, when the object's type is the class:
 				// the quick test that PyObject_IsInstance starts with.
+				args0, total := base+2, in.C
+				if !regLoad(regs, base+1).IsNULL() {
+					args0, total = base+1, total+1
+				}
 				if total == 2 && c.value.is(regLoad(regs, base)) && Is(typeValue(Py_TYPE(regLoad(regs, args0))), regLoad(regs, args0+1)) {
 					regStore(regs, in.A, Py_True)
 					pc++
@@ -2822,6 +2845,10 @@ eval:
 				// instruction: the driver unwinds from it.
 				return frame, evalFastFailed, regs
 			}
+			// Not out of the switch, where a method that could not be entered
+			// (at the recursion limit, or with a signal to handle) would be
+			// tried again without end.
+			return frame, pc + 1, regs
 
 		case bytecode.OpReturn:
 			retval := regLoad(regs, in.A)
@@ -2833,6 +2860,54 @@ eval:
 					retval = frame.initObj
 					frame.initObj = NULL
 					frame.special = 0
+				} else if frame.special == frameRule {
+					// A special method: the ordinary values of the instruction
+					// that has entered it. The other ones, and an instruction
+					// that has events since, are the driver's.
+					parent := frame.previous
+					parentPC := parent.instrPtr
+					parentInstr := instrAt(asCode(parent.fExecutable).code, parentPC)
+					truth := retval.O == &_Py_TrueStruct.Object
+					if frame.genSize == ruleTruth {
+						if !truth && retval.O != &_Py_FalseStruct.Object {
+							return frame, pc + 1, regs
+						}
+					} else {
+						if retval.O != smallIntObject || int64(retval.N) < 0 {
+							return frame, pc + 1, regs
+						}
+						truth = retval.N != 0
+					}
+					switch parentInstr.Op {
+					case bytecode.OpCallLen, bytecode.OpToBool, bytecode.OpNot:
+						if parentInstr.Op != bytecode.OpCallLen {
+							retval = Value{O: &_Py_FalseStruct.Object}
+							if truth == (parentInstr.Op == bytecode.OpToBool) {
+								retval.O = &_Py_TrueStruct.Object
+							}
+						}
+						regStore(parent.localsplus, parentInstr.A, retval)
+						parentPC++
+					case bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
+						if truth == (parentInstr.Op == bytecode.OpJumpIfTrue) {
+							parentPC = int(parentInstr.B)
+						} else {
+							parentPC++
+						}
+					default:
+						return frame, pc + 1, regs
+					}
+					frame.special, frame.genSize = 0, 0
+					ts.datastack.top -= len(regs)
+					ts.framestack.top--
+					ts.pyRecursionRemaining++
+					ts.currentFrame = parent
+					frame = parent
+					code = asCode(parent.fExecutable)
+					instrs = code.code
+					regs = parent.localsplus
+					pc = parentPC
+					goto frames
 				} else {
 					// A generator frame that SEND or FOR_ITER entered here
 					// returns to that instruction (see the OpYield case).
@@ -3511,6 +3586,9 @@ eval:
 				pc++
 				continue
 			}
+			if Py_TYPE(v).methods != nil {
+				goto enterMethod
+			}
 
 		case bytecode.OpGetLen:
 			v := regs[in.B]
@@ -3620,6 +3698,14 @@ eval:
 		}
 		return frame, pc + 1, regs
 
+	enterMethod:
+		// A special method in Python: the case of OpCallNative has the call
+		// (enterSpecialOf). One place for all the instructions that come here:
+		// each that goes on by itself is one more way into the dispatch, and Go
+		// stores more of the loop's variables there on amd64.
+		ts.enterOp, in.Op = in.Op, bytecode.OpEnterSpecial
+		continue
+
 	insertKey:
 		// insert_combined_dict for in, a STORE_SUBSCR or MAP_ADD whose probe has
 		// ended at the slot of the indices: while the table holds one more entry
@@ -3696,6 +3782,9 @@ eval:
 						goto jumpOnTrue
 					}
 					goto jumpOnFalse
+				}
+				if tp.methods != nil {
+					goto enterMethod
 				}
 				return frame, pc + 1, regs
 			}

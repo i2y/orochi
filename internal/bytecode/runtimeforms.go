@@ -46,6 +46,14 @@ const (
 	OpLoadAttrClass
 	OpLoadAttrModule
 
+	// The load of a property, which runs its function (LOAD_ATTR_PROPERTY).
+	OpLoadAttrProperty
+
+	// What evalFast makes of an instruction whose operand has a special method in
+	// Python, for one trip to the place that enters functions, which puts the
+	// operation back first. So nothing else ever meets it.
+	OpEnterSpecial
+
 	// LoadAttrInstance, and the load of a method, at a site that has met up to
 	// four types, or shapes of a type.
 	OpLoadAttrInstances
@@ -125,6 +133,8 @@ var runtimeForms = [math.MaxUint8 - int(runtimeFormsEnd)]struct {
 	math.MaxUint8 - OpLoadAttrNondescriptor: {OpLoadAttr, "LoadAttrNondescriptor"},
 	math.MaxUint8 - OpLoadAttrClass:         {OpLoadAttr, "LoadAttrClass"},
 	math.MaxUint8 - OpLoadAttrModule:        {OpLoadAttr, "LoadAttrModule"},
+	math.MaxUint8 - OpLoadAttrProperty:      {OpLoadAttr, "LoadAttrProperty"},
+	math.MaxUint8 - OpEnterSpecial:          {OpNop, "EnterSpecial"},
 	math.MaxUint8 - OpLoadAttrInstances:     {OpLoadAttr, "LoadAttrInstances"},
 	math.MaxUint8 - OpLoadMethods:           {OpLoadMethod, "LoadMethods"},
 

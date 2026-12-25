@@ -126,6 +126,14 @@ def LoadAttrClass(o):
 def LoadAttrModule(o):
     return sys.maxsize
 
+class P:
+    @property
+    def p(self):
+        return self
+
+def LoadAttrProperty(o):
+    return prop.p
+
 def LoadAttrInstances(o):
     return o.x
 
@@ -135,7 +143,7 @@ def LoadMethods(o):
 def LoadMethodLazyDict(o):
     return l.tell()
 
-s, l = S(), io.BytesIO()
+s, l, prop = S(), io.BytesIO(), P()
 
 def StoreAttrInstance(o):
     o.x = 1
@@ -175,6 +183,7 @@ def warm():
         LoadAttrNondescriptor(o)
         LoadAttrClass(o)
         LoadAttrModule(o)
+        LoadAttrProperty(o)
         LoadAttrInstances(o)
         LoadMethods(o)
         LoadMethodLazyDict(o)

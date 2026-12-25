@@ -307,12 +307,16 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 //go:noinline
 func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *bytecode.Instr, c *inlineCache) (int, *ThreadState) {
 	regs := frame.localsplus
-	args0, total := nativeCallArgs(regs, in)
+	if in.Op == bytecode.OpEnterSpecial {
+		// First, for B of a jump is not a register.
+		return enterSpecialOf(ts, frame, in, pc, regs), ts
+	}
 	callable := regLoad(regs, in.B)
 	var res Value
 	switch c.kind {
 	case cacheCallNativeBuiltinO:
 		// CALL_BUILTIN_O
+		args0, total := nativeCallArgs(regs, in)
 		if total != 1 || !Py_IS_TYPE(callable, &PyCFunction_Type) {
 			return nativeCallMiss, ts
 		}
@@ -326,6 +330,7 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		res = ml.MlMeth.(methO)(ts, cf.mSelf, regLoad(regs, args0))
 	case cacheCallNativeBuiltinFast:
 		// CALL_BUILTIN_FAST
+		args0, total := nativeCallArgs(regs, in)
 		if !Py_IS_TYPE(callable, &PyCFunction_Type) {
 			return nativeCallMiss, ts
 		}
@@ -339,6 +344,7 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		res = ml.MlMeth.(methFastcall)(ts, cf.mSelf, regs[args0:args0+total:args0+total])
 	case cacheCallNativeMethodO:
 		// CALL_METHOD_DESCRIPTOR_O: total counts the descriptor's self.
+		args0, total := nativeCallArgs(regs, in)
 		if total != 2 || !Py_IS_TYPE(callable, &PyMethodDescr_Type) {
 			return nativeCallMiss, ts
 		}
@@ -353,6 +359,7 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		res = ml.MlMeth.(methO)(ts, self, regLoad(regs, args0+1))
 	case cacheCallNativeMethodNoargs:
 		// CALL_METHOD_DESCRIPTOR_NOARGS
+		args0, total := nativeCallArgs(regs, in)
 		if total != 1 || !Py_IS_TYPE(callable, &PyMethodDescr_Type) {
 			return nativeCallMiss, ts
 		}
@@ -367,6 +374,7 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		res = ml.MlMeth.(methNoargs)(ts, self)
 	case cacheCallNativeMethodFast:
 		// CALL_METHOD_DESCRIPTOR_FAST
+		args0, total := nativeCallArgs(regs, in)
 		if total == 0 || !Py_IS_TYPE(callable, &PyMethodDescr_Type) {
 			return nativeCallMiss, ts
 		}
@@ -380,11 +388,16 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 		framestressBeforeCall(ts)
 		res = ml.MlMeth.(methFastcall)(ts, self, regs[args0+1:args0+total:args0+total])
 	case cacheCallPyGen:
+		args0, total := nativeCallArgs(regs, in)
 		if !generatorCallee(callable) {
 			return nativeCallMiss, ts
 		}
 		return callGenerator(ts, frame, in, pc, regs, args0, total), ts
 	default:
+		if in.Op == bytecode.OpLoadAttrProperty {
+			return enterProperty(ts, frame, in, c, pc, regs), ts
+		}
+		args0, total := nativeCallArgs(regs, in)
 		if c.kind == cacheCallInit {
 			// Not a case of its own, which would cost those above.
 			return callInit(ts, frame, in, pc, regs, args0, total), ts
