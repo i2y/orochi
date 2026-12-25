@@ -771,6 +771,81 @@ func TestDroppedIdleChain(t *testing.T) {
 	}
 }
 
+// TestDroppedIdleQueued checks that the collector of a run without signals runs what
+// comes to the queue of the finalizers while all threads wait, whenever that is.
+func TestDroppedIdleQueued(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, "import gc, socket\na, b = socket.socketpair(); a.close(); gc.collect()"); err != "" {
+		t.Fatal(err)
+	}
+	interp := g.ts.interp
+	fs, gil := &interp.fin, interp.ceval.gil
+	idle, closed := gil.idle, g.get("a").O
+	defer setIdleBudget(collectBudget{})()
+	defer meanwhile(func() { setIdleBudget(collectBudget{}) })()
+
+	ran := make(chan bool, 1)
+	queued := finQueued{action: func(ts *ThreadState) { ran <- ts.idleCollector }, runs: actionNative}
+	check := func(when string) {
+		t.Helper()
+		select {
+		case byCollector := <-ran:
+			if !byCollector {
+				t.Errorf("queued %s: a thread of the program ran it", when)
+			}
+		case <-time.After(time.Minute):
+			t.Fatalf("queued %s: nobody ran it", when)
+		}
+	}
+
+	stops := func() {
+		t.Helper()
+		if !comesTrue(func() bool {
+			MUTEX_LOCK(&gil.mutex)
+			defer MUTEX_UNLOCK(&gil.mutex)
+			return !idle.armed
+		}) {
+			t.Fatal("the collector does not stop")
+		}
+	}
+
+	stops()
+	idle.watch.Store(false) // as if the program had nothing open
+	fs.enqueue(interp, queued)
+	save := PyEval_SaveThread(g.ts)
+	defer PyEval_RestoreThread(save)
+	check("while a thread ran, which waits then without a look at the queue")
+
+	waits, closes := waitsIn("sync.Mutex.Lock", "(*idleCollector).tick"), waitsIn("sync.Mutex.Lock", "(*idleCollector).closeNative")
+	for looked := false; !looked; {
+		MUTEX_LOCK(&gil.mutex)
+		idle.watch.Store(true)
+		idle.opened.Store(true)
+		if !idle.armed {
+			idle.arm()
+		}
+		n := idle.collections.Load()
+		comes := comesTrue(waits)
+		if looked = idle.collections.Load() > n && !closes(); looked {
+			fs.mu.Lock() // as enqueue, whose idle_queue comes first
+			fs.queue = append(fs.queue, queued)
+			fs.nqueued.Add(1)
+			fs.added.Add(1)
+			fs.mu.Unlock()
+		}
+		MUTEX_UNLOCK(&gil.mutex)
+		if !comes {
+			t.Fatal("the collector does not come")
+		}
+	}
+	check("when the collector has looked at the queue and is about to stop")
+
+	fs.enqueue(interp, finQueued{o: closed, late: true})
+	stops()
+	fs.enqueue(interp, queued)
+	check("after another one that has to wait for a thread")
+}
+
 // TestDroppedIdleBudget checks that a collection of another cause finds what a run
 // without signals waits for while the budget allows it none of its own.
 func TestDroppedIdleBudget(t *testing.T) {

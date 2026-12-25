@@ -237,6 +237,9 @@ type finalizerState struct {
 	nqueued atomic.Int32
 	// added changes when something comes to queue or batch.
 	added atomic.Uint64
+	// idleEnded says that the collector of an idle run has stopped since something
+	// came to queue (idleEnds). mu guards it.
+	idleEnded bool
 
 	// The rest is guarded by the GIL.
 
@@ -714,14 +717,29 @@ func finalizerEnqueueRelease(wi weak.Pointer[Interpreter], rank uint8, runs acti
 func (fs *finalizerState) enqueue(interp *Interpreter, q finQueued) {
 	fs.mu.Lock()
 	first := len(fs.queue) == 0
+	idle := first || fs.idleEnded
+	fs.idleEnded = false
 	fs.queue = append(fs.queue, q)
 	fs.nqueued.Add(1)
 	fs.added.Add(1)
 	fs.mu.Unlock()
 	if first {
 		scheduleGCAll(interp)
+	}
+	if idle {
 		idle_queue(interp)
 	}
+}
+
+// idleEnds is called when the collector of an idle run stops. seen is the value that
+// added had when it looked at the queue. idleEnds reports whether nothing has come
+// since. What comes next then starts the collector again (idle_queue), also when
+// something stays queued that it cannot run.
+func (fs *finalizerState) idleEnds(seen uint64) bool {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	fs.idleEnded = fs.added.Load() == seen
+	return fs.idleEnded
 }
 
 // runPendingFinalizers calls tp_finalize of the objects that the Go

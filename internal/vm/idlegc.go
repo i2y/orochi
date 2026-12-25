@@ -184,13 +184,14 @@ func idle_queue(interp *Interpreter) {
 }
 
 // released counts a release of the GIL by tstate, which can be nil. The caller
-// holds its mutex.
+// holds its mutex. A thread can release it without having looked at the queue of the
+// finalizers, for which idle_queue did nothing while it had the GIL.
 func (c *idleCollector) released(tstate *ThreadState) {
 	if tstate != nil && tstate.idleCollector {
 		return
 	}
 	c.drops++
-	if !c.armed && (c.wake != nil || c.watch.Load()) {
+	if !c.armed && (c.wake != nil || c.watch.Load() || c.tstate.interp.fin.nqueued.Load() != 0) {
 		c.arm()
 	}
 }
@@ -243,7 +244,9 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		// The mutex stands for the GIL, as for the sweep below.
 		c.watch.Store(idleDropped(c.tstate, c.seen))
 		if !c.watch.Load() {
-			c.armed = false
+			if c.armed = false; !interp.fin.idleEnds(added) {
+				c.arm()
+			}
 			MUTEX_UNLOCK(&gil.mutex)
 			return
 		}
@@ -276,6 +279,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		collectGoGarbage()
 		_, took := start.took()
 		c.collections.Add(1)
+		added = interp.fin.added.Load()
 		if queued = interp.fin.nativeQueued(); !native {
 			queued = idle_queued(interp) || weakrefCallsWait(interp)
 		}
@@ -307,7 +311,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	}
 	if gil.idle != c {
 		queued = false
-	} else if c.drops != c.sampled || closed > 0 || native && !looks {
+	} else if c.drops != c.sampled || closed > 0 || native && !looks || !interp.fin.idleEnds(added) {
 		c.arm()
 	}
 	MUTEX_UNLOCK(&gil.mutex)
