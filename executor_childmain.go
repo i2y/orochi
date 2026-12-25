@@ -121,10 +121,9 @@ type childServer struct {
 	wmu sync.Mutex
 	out io.Writer
 
-	pmu     sync.Mutex
-	posts   []*childMsg    // what sendPosts has to write
-	posting bool           // sendPosts runs
-	passes  map[int64]bool // the event loops that have a loop_passed to come
+	pmu    sync.Mutex     // taken while wmu is held, never the other way round
+	posts  []*childMsg    // what post has queued
+	passes map[int64]bool // the event loops that have a loop_passed to come
 
 	mu       sync.Mutex
 	calls    map[int64]chan *childMsg
@@ -132,7 +131,9 @@ type childServer struct {
 	running  context.CancelFunc // of the request that runs, or nil
 }
 
-// write sends m to the host, as a line of JSON.
+// write sends m to the host, as a line of JSON. What post has queued goes first: the
+// host learns what the code did in the order in which it did it, such as the cancel of
+// a call before the next call of another thread.
 func (c *childServer) write(m *childMsg) error {
 	c.wmu.Lock()
 	defer c.wmu.Unlock()
@@ -141,6 +142,12 @@ func (c *childServer) write(m *childMsg) error {
 
 // writeLocked is write for a caller that holds wmu.
 func (c *childServer) writeLocked(m *childMsg) error {
+	c.writePosts()
+	return c.writeLine(m)
+}
+
+// writeLine writes the line of m. The caller holds wmu.
+func (c *childServer) writeLine(m *childMsg) error {
 	line, err := json.Marshal(m)
 	if err != nil {
 		return err
@@ -149,8 +156,19 @@ func (c *childServer) writeLocked(m *childMsg) error {
 	return err
 }
 
+// writePosts writes what post has queued. The caller holds wmu.
+func (c *childServer) writePosts() {
+	c.pmu.Lock()
+	posts := c.posts
+	c.posts = nil
+	c.pmu.Unlock()
+	for _, m := range posts {
+		c.writeLine(m)
+	}
+}
+
 // post is write for a caller that must not wait for the host, as it can hold the
-// GIL. The messages of post keep their order.
+// GIL: the next write sends m, or a goroutine.
 func (c *childServer) post(m *childMsg) {
 	c.pmu.Lock()
 	defer c.pmu.Unlock()
@@ -159,26 +177,12 @@ func (c *childServer) post(m *childMsg) {
 
 // postLocked is post for a caller that holds pmu.
 func (c *childServer) postLocked(m *childMsg) {
-	c.posts = append(c.posts, m)
-	if !c.posting {
-		c.posting = true
-		go c.sendPosts()
-	}
-}
-
-func (c *childServer) sendPosts() {
-	for {
-		c.pmu.Lock()
-		posts := c.posts
-		c.posts = nil
-		c.posting = len(posts) != 0
-		c.pmu.Unlock()
-		if len(posts) == 0 {
-			return
-		}
-		for _, m := range posts {
-			c.write(m)
-		}
+	if c.posts = append(c.posts, m); len(c.posts) == 1 {
+		go func() {
+			c.wmu.Lock()
+			defer c.wmu.Unlock()
+			c.writePosts()
+		}()
 	}
 }
 

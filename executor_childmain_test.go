@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"slices"
 	"sync"
 	"testing"
 )
@@ -61,5 +62,35 @@ func TestChildToolCallOrder(t *testing.T) {
 		if w.ids[i] <= w.ids[i-1] {
 			t.Fatalf("the call %d was written after the call %d", w.ids[i], w.ids[i-1])
 		}
+	}
+}
+
+// TestChildPostOrder checks that the host learns what the code did in the order in
+// which it did it: what post queues, as it does not wait for the host, goes before the
+// next call of any thread and before the result of the Execute.
+func TestChildPostOrder(t *testing.T) {
+	var out bytes.Buffer // wmu guards it
+	c := &childServer{lineCap: 1 << 20, calls: map[int64]chan *childMsg{}, out: &out}
+	var want, got []string
+	for range 1000 {
+		passed := c.dequeueTool(1, 1)
+		if _, _, err := c.beginTool("t", "{}", 0); err != nil {
+			t.Fatal(err)
+		}
+		passed()
+		c.write(&childMsg{Type: "result"})
+		want = append(want, "tool_dequeue", "tool_call", "loop_passed", "result")
+	}
+	c.wmu.Lock()
+	defer c.wmu.Unlock()
+	for line := range bytes.Lines(out.Bytes()) {
+		var m childMsg
+		if err := json.Unmarshal(line, &m); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, m.Type)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("%d messages, want %d; the first are %v, want %v", len(got), len(want), got[:min(len(got), 8)], want[:8])
 	}
 }
