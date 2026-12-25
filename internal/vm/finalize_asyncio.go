@@ -209,36 +209,45 @@ const (
 	// passFew is the number of objects up to which each collection ends in a pass
 	// over them.
 	passFew = 1000
-	// passRoom is how many times the live heap a program allocates between two
-	// passes over more objects than that.
-	passRoom = 4
+	// passYoung is how many times as many young objects as others there are at
+	// most between two passes over more objects than that.
+	passYoung = 4
+	// passBytes is how many bytes a program allocates for each object of a pass
+	// before the pass.
+	passBytes = 4096
 )
 
 // passDue reports whether the collection that has ended is to be followed by a
 // demotion and a look for the dead. Both go over all coroutines and tasks that
 // wait, and take longer than the collection when these are most of the heap. In a
 // program whose collector orochi paces (gcpace.go), which can have a collection
-// each time that its heap has grown by a half, there is such a pass when it has
-// allocated passRoom times its live heap at the last one, or when something
-// asked for the collection, as gc.collect() does. What dies waits for its message
-// until then, and what is young stays in the heap, so the heap of now would be the
-// wrong measure, and a collection that Go starts to keep the memory limit (GOMEMLIMIT)
-// would free nothing of it: with a limit there is a pass at the latest when the program
-// has allocated half of what the limit leaves.
+// each time that its heap has grown by a half, there is such a pass when the
+// objects that are new since the last one are passYoung times as many as the others,
+// when the program has allocated passBytes for each of them all, or when something
+// asked for the collection, as gc.collect() does: a pass costs little then beside
+// what made the objects. What dies waits for its message until then, and what is
+// young stays in the heap with all that it refers to, dead or not, so the size of the
+// heap says nothing about when a pass is due, and a collection that Go starts to keep
+// the memory limit (GOMEMLIMIT) would free nothing of it: with a limit there is a pass
+// at the latest when the program has allocated half of what the limit leaves.
 func (fs *finalizerState) passDue() bool {
-	if len(fs.young)+len(fs.awaitables)+len(fs.youngFutures)+len(fs.coros)+len(fs.futures)+fs.demoted.tasks <= passFew || !gcPaced() {
+	young := len(fs.young) + len(fs.awaitables) + len(fs.youngFutures)
+	old := len(fs.coros) + len(fs.futures) + fs.demoted.tasks
+	if young+old <= passFew || young >= passYoung*old || !gcPaced() {
 		return true
 	}
-	return goCollections.begun.Load() != fs.demoted.begun || allocatedBytes()-fs.demoted.allocated >= bytesToPass(fs.demoted.live, debug.SetMemoryLimit(-1))
+	return goCollections.begun.Load() != fs.demoted.begun ||
+		allocatedBytes()-fs.demoted.allocated >= bytesToPass(young+old, fs.demoted.live, debug.SetMemoryLimit(-1))
 }
 
-// bytesToPass returns how many bytes a program allocates between two passes when its
-// live heap was live at the first, under Go's memory limit.
-func bytesToPass(live uint64, limit int64) uint64 {
+// bytesToPass returns how many bytes a program allocates between two passes when the
+// second goes over n objects and the live heap was live at the first, under Go's memory
+// limit.
+func bytesToPass(n int, live uint64, limit int64) uint64 {
 	if limit < 0 || uint64(limit) <= live {
 		return 0
 	}
-	return min(passRoom*live, (uint64(limit)-live)/2)
+	return min(passBytes*uint64(n), (uint64(limit)-live)/2)
 }
 
 // reportsWait reports whether there is an object whose end can need a message: a

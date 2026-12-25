@@ -467,29 +467,33 @@ func TestAsyncioPassesAreRare(t *testing.T) {
 
 	run("many = [f() for i in range(" + strconv.Itoa(2*passFew) + ")]")
 	fs.afterCollection(g.ts)
-	check("many", 2*passFew, 3)
-	goCollections.begun.Add(1) // as collectGoGarbage
-	fs.afterCollection(g.ts)
-	check("a collection that was asked for", 0, 2*passFew+3)
+	check("many more than there were", 0, 2*passFew+3)
 
 	run("more = [f() for i in range(5)]")
 	fs.afterCollection(g.ts)
 	check("little is allocated", 5, 2*passFew+3)
-	fs.demoted.allocated = allocatedBytes() - passRoom*fs.demoted.live
+	goCollections.begun.Add(1) // as collectGoGarbage
 	fs.afterCollection(g.ts)
-	check("much is allocated", 0, 2*passFew+8)
+	check("a collection that was asked for", 0, 2*passFew+8)
+
+	run("much = [f() for i in range(5)]")
+	fs.afterCollection(g.ts)
+	check("little is allocated since the last pass", 5, 2*passFew+8)
+	fs.demoted.allocated = allocatedBytes() - passBytes*(2*passFew+13)
+	fs.afterCollection(g.ts)
+	check("much is allocated", 0, 2*passFew+13)
 
 	run("near = [f() for i in range(5)]")
 	limit := debug.SetMemoryLimit(int64(fs.demoted.live))
 	fs.afterCollection(g.ts)
 	debug.SetMemoryLimit(limit)
-	check("the heap is at the memory limit", 0, 2*passFew+13)
+	check("the heap is at the memory limit", 0, 2*passFew+18)
 
 	run("last = [f() for i in range(5)]")
 	paced(false)
 	fs.afterCollection(g.ts)
-	check("a program that sets its percentage", 0, 2*passFew+18)
-	run("for c in few + many + more + near + last: c.close()")
+	check("a program that sets its percentage", 0, 2*passFew+23)
+	run("for c in few + many + more + much + near + last: c.close()")
 
 	// Tasks that wait count too.
 	paced(true)
@@ -508,6 +512,17 @@ loop.run_until_complete(start())
 	run("more = [f() for i in range(5)]")
 	fs.afterCollection(g.ts)
 	check("many tasks", 5, 0)
+
+	// The generators that a program drops keep what they refer to until a pass,
+	// however large the heap is by then.
+	run(`
+def g():
+    try: yield
+    finally: pass
+for i in range(` + strconv.Itoa(passYoung*(passFew+100)) + `): next(g())
+`)
+	fs.afterCollection(g.ts)
+	check("many dropped generators", 0, 5)
 	run(`
 for c in more: c.close()
 fut.set_result(None)
@@ -519,20 +534,22 @@ loop.close()
 func TestBytesToPass(t *testing.T) {
 	const mb = 1 << 20
 	for _, c := range []struct {
-		live  uint64
-		limit int64
-		want  uint64
+		objects int
+		live    uint64
+		limit   int64
+		want    uint64
 	}{
-		{100 * mb, math.MaxInt64, 400 * mb},
-		{100 * mb, 2000 * mb, 400 * mb},
-		{100 * mb, 500 * mb, 200 * mb},
-		{100 * mb, 102 * mb, mb},
-		{100 * mb, 100 * mb, 0},
-		{100 * mb, 50 * mb, 0},
-		{100 * mb, 0, 0},
+		{100 * mb / passBytes, 100 * mb, math.MaxInt64, 100 * mb},
+		{100 * mb / passBytes, 5000 * mb, math.MaxInt64, 100 * mb},
+		{100 * mb / passBytes, 100 * mb, 2000 * mb, 100 * mb},
+		{100 * mb / passBytes, 100 * mb, 200 * mb, 50 * mb},
+		{100 * mb / passBytes, 100 * mb, 102 * mb, mb},
+		{100 * mb / passBytes, 100 * mb, 100 * mb, 0},
+		{100 * mb / passBytes, 100 * mb, 50 * mb, 0},
+		{100 * mb / passBytes, 100 * mb, 0, 0},
 	} {
-		if got := bytesToPass(c.live, c.limit); got != c.want {
-			t.Errorf("live %d MB, limit %d: %d bytes, want %d", c.live/mb, c.limit, got, c.want)
+		if got := bytesToPass(c.objects, c.live, c.limit); got != c.want {
+			t.Errorf("%d objects, live %d MB, limit %d: %d bytes, want %d", c.objects, c.live/mb, c.limit, got, c.want)
 		}
 	}
 }
