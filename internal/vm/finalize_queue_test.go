@@ -3,6 +3,8 @@
 package vm
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -142,4 +144,61 @@ thread.join()
 			t.Error(err)
 		}
 	})
+}
+
+// TestFinalizerQueueDaemonStuck: at the end of the interpreter a daemon thread is in a
+// finalizer, or in the callback of a weak reference, that does not end. What waits
+// behind it runs all the same: a dropped file has its data, a __del__ and a callback
+// are called.
+func TestFinalizerQueueDaemonStuck(t *testing.T) {
+	for name, stuck := range map[string]string{"finalizer": `
+class Stuck:
+    def __del__(self): stop()
+def drop(): Stuck()
+`, "callback": `
+class O: pass
+refs = []
+def drop(): refs.append(weakref.ref(O(), lambda r: stop()))
+`} {
+		t.Run(name, func(t *testing.T) {
+			g := newGILTest(t)
+			dir := t.TempDir()
+			if PyDict_SetItemString(g.ts, g.globals, "dir", PyUnicode_FromString(dir)) < 0 {
+				t.Fatal(formatExceptionForPanic(g.ts))
+			}
+			g.goCollects()
+			g.must(`
+import gc, os, threading, weakref
+main, inside, never = threading.get_ident(), threading.Event(), threading.Lock()
+never.acquire()
+def stop():
+    if threading.get_ident() != main: inside.set(); never.acquire()
+def write(name): os.close(os.open(os.path.join(dir, name), os.O_CREAT | os.O_WRONLY))
+` + stuck + `
+class D:
+    def __init__(self, name): self.name = name
+    def __del__(self): write(self.name)
+made = []
+def run():
+    made.append(D("of the thread"))
+    # The main thread may run the first ones.
+    while not inside.is_set(): drop(); gc.collect()
+threading.Thread(target=run, daemon=True).start(); inside.wait()
+class R: pass
+def leave():
+    open(os.path.join(dir, "file"), "w").write("data"); D("del"); made.clear()
+    return weakref.ref(R(), lambda r: write("callback"))
+kept = leave(); collected()
+`)
+			returns(t, func() { Py_FinalizeEx(g.ts) })
+			if data, err := os.ReadFile(filepath.Join(dir, "file")); string(data) != "data" {
+				t.Errorf("the dropped file has %q, %v", data, err)
+			}
+			for _, name := range []string{"del", "of the thread", "callback"} {
+				if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+					t.Errorf("%s was not called", name)
+				}
+			}
+		})
+	}
 }

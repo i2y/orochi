@@ -896,11 +896,18 @@ func (l *leftOpen) take(interp *Interpreter) {
 	}
 	p := endParts{rt: interp.runtime}
 	defer p.finish()
+	var left []*Object
+	p.do(func() { left = interp.fin.left(interp) })
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	registry := interp.fin.registry
 	for i := range registry {
 		if o := registry[i].wp.Value(); o != nil && run_has_descriptor(Value{O: o}) {
+			l.objects = append(l.objects, o)
+		}
+	}
+	for _, o := range left {
+		if run_has_descriptor(Value{O: o}) {
 			l.objects = append(l.objects, o)
 		}
 	}
@@ -1020,16 +1027,14 @@ func run_close_interp(p *endParts, ts *ThreadState, interp *Interpreter) {
 // object is a part of p.
 func run_release_objects(p *endParts, ts *ThreadState) {
 	fs := &ts.interp.fin
-	var queue []finQueued
+	var left []*Object
+	p.do(func() { left = fs.left(ts.interp) })
 	with_lock(&fs.mu, func() {
-		queue = append(fs.batch, fs.queue...)
 		fs.batch, fs.queue, fs.holes = nil, nil, 0
 		fs.nqueued.Store(0)
 	})
-	for _, q := range queue {
-		if q.o != nil {
-			p.do(func() { run_close_descriptor(ts, Value{O: q.o}) })
-		}
+	for _, o := range left {
+		p.do(func() { run_close_descriptor(ts, Value{O: o}) })
 	}
 	for i := range fs.registry {
 		e := &fs.registry[i]

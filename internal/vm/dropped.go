@@ -566,18 +566,7 @@ func finalizing(ts *ThreadState, is func(o *Object) bool) bool { return finalizi
 
 // finalizingIn is finalizing for all threads but except.
 func finalizingIn(ts, except *ThreadState, is func(o *Object) bool) bool {
-	interp := ts.interp
-	var objs []*Object
-	with_head_lock(interp, func() {
-		for t := interp.threads.head; t != nil; t = t.next {
-			for c := t.finalizing; c != nil && t != except; c = c.outer {
-				if c.o != nil {
-					objs = append(objs, c.o)
-				}
-			}
-		}
-	})
-	return slices.ContainsFunc(objs, is)
+	return slices.ContainsFunc(finalizedNow(ts.interp, except), is)
 }
 
 // framesHold reports whether o is the value of a variable of a function that

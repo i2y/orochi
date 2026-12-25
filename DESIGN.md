@@ -904,6 +904,8 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   daemon thread still holds is not finalized, as in CPython, where such a thread never ends, except
   that a file that the thread holds and is not using is flushed
   (`internal/vm/finalize_order.go`).
+  When such a thread is in a finalizer or in the callback of a weak reference that does not end, what
+  waits behind it in the queue runs in the main thread.
   This is what finalizes an object in a reference cycle. The collections of the finalization
   (the two of `finalize_modules`, the one of `finalize_interp_clear`, and the rounds that follow
   finalizers) run Go's collector only while it can change what the program sees: while it can

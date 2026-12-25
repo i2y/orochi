@@ -846,6 +846,63 @@ func (fs *finalizerState) endPass(ts *ThreadState) {
 	ts.finalizerPass = 0
 }
 
+// finalizeBehindDaemons is called when the finalization of the interpreter of ts has
+// taken the other threads off it. One of them can be in a finalizer or in a callback of a
+// weak reference that does not end. The pass that it was in is over, and ts runs what
+// has waited behind it.
+func finalizeBehindDaemons(ts *ThreadState) {
+	fs := &ts.interp.fin
+	if fs.daemons == nil {
+		return
+	}
+	fs.mu.Lock()
+	if fs.pass != ts.finalizerPass {
+		fs.running = false
+	}
+	fs.mu.Unlock()
+	gcstate := &ts.interp.gc
+	gcstate.weakrefMu.Lock()
+	if gcstate.weakrefPass != ts.weakrefPass {
+		gcstate.weakrefRunning = false
+	}
+	gcstate.weakrefMu.Unlock()
+	runPendingFinalizers(ts)
+	runPendingWeakrefCallbacks(ts)
+}
+
+// left returns the objects whose finalizers wait, and those that threads finalize:
+// their entries in the registry no longer refer to them.
+func (fs *finalizerState) left(interp *Interpreter) []*Object {
+	var objs []*Object
+	fs.mu.Lock()
+	for _, list := range [][]finQueued{fs.batch, fs.queue} {
+		for _, q := range list {
+			if q.o != nil {
+				objs = append(objs, q.o)
+			}
+		}
+	}
+	fs.mu.Unlock()
+	return append(objs, finalizedNow(interp, nil)...)
+}
+
+// finalizedNow returns the objects that the threads of interp finalize, but except,
+// also those that the finalization has taken off it.
+func finalizedNow(interp *Interpreter, except *ThreadState) (objs []*Object) {
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	for _, head := range []*ThreadState{interp.threads.head, interp.fin.daemons} {
+		for t := head; t != nil; t = t.next {
+			for c := t.finalizing; c != nil && t != except; c = c.outer {
+				if c.o != nil {
+					objs = append(objs, c.o)
+				}
+			}
+		}
+	}
+	return objs
+}
+
 // sortBySeq puts the oldest object first.
 func sortBySeq(list []finQueued) {
 	slices.SortStableFunc(list, func(a, b finQueued) int { return cmp.Compare(a.seq, b.seq) })
@@ -1250,13 +1307,13 @@ func (q *finQueued) run(ts *ThreadState) (waited bool) {
 	fs.active++
 	ts.finalizers++
 	defer func() {
+		if !_PyThreadState_IsAttached(ts) {
+			return // the interpreter has ended, and with it the thread, without the GIL
+		}
 		ts.finalizing = call.outer
 		ts.lateFrame = interrupted
 		ts.finalizers--
 		steps_leave_collector(ts)
-		if !_PyThreadState_IsAttached(ts) {
-			return // the interpreter has ended, and with it the thread, without the GIL
-		}
 		fs.active--
 		if fs.deferred {
 			fs.deferred = false
