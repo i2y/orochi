@@ -98,9 +98,9 @@ func (h *handleRunCache) fill(ts *ThreadState, tp *TypeObject) int {
 		return -1
 	}
 	tag := tp.TpVersionTag
-	h.types[1] = h.types[0]
-	e := &h.types[0]
-	e.tag = 0
+	// The __eq__ of a key that a lookup runs can call _run for another class, which
+	// fills the entries too.
+	e := h.types[0]
 	for _, a := range [...]struct {
 		name  *StrObject
 		index *int
@@ -113,6 +113,7 @@ func (h *handleRunCache) fill(ts *ThreadState, tp *TypeObject) int {
 		return -1 // the __eq__ of a key has modified tp during a lookup
 	}
 	e.tag = tag
+	h.types[1], h.types[0] = h.types[0], e
 	return 0
 }
 

@@ -360,3 +360,31 @@ func TestHandleRunCancelled(t *testing.T) {
 		}
 	}
 }
+
+// TestHandleRunFillTwice: the __eq__ of a key, which the lookup of a slot of a class runs,
+// calls _run for an object of another class. Each has the callback of its own slots.
+func TestHandleRunFillTwice(t *testing.T) {
+	checkSameAsCPython(t, handleRunPrelude+`
+class Key(str):
+    def __hash__(self): return hash('_args')
+    def __eq__(self, other):
+        global inner
+        if h := inner: inner = None; site(h)
+        return self is other
+inner, got = None, []
+names = '_callback', '_args', '_context'
+def make(name, slots, keys=()):
+    h = type(name, (), {'__slots__': slots, '_run': Handle._run, **dict(keys)})()
+    h._callback, h._args, h._context = got.append, (name,), contextvars.copy_context()
+    return h
+warnings.simplefilter('ignore')
+# The slots are in the order of the names: those of wide are the last ones of 29.
+wide, keyed = make('wide', (*'ABCDEFGHIJKLMNOPQRSTUVWXYZ', *names)), make('keyed', names, [(Key('other'), 0)])
+for n in range(3):
+    warm()
+    type(wide).changed = type(keyed).changed = n # no lookup in the two is cached
+    inner = wide
+    site(keyed); site(keyed); site(wide)
+    print(got); got.clear()
+`)
+}

@@ -226,6 +226,11 @@ func asyncioModuleOfType(tp *TypeObject) Value {
 			}
 		}
 	}
+	// The mro() of a metaclass has left the superclass out. An instance has the layout
+	// of it, so tp_base leads there.
+	if tp.TpBase != nil {
+		return asyncioModuleOfType(tp.TpBase)
+	}
 	return NULL
 }
 
