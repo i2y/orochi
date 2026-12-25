@@ -169,6 +169,32 @@ func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *Dict
 	return builtinsField(builtins)
 }
 
+// dictGetNear is PyDict_GetItemRef for the interned str key of a dict of globals. near
+// is the entry that had the key in the dict of the last call, which nearly always is the
+// same dict. Another entry there, or none, costs a lookup and no more.
+func dictGetNear(ts *ThreadState, mp *DictObject, key Value, near *int32, result *Value) int {
+	if i, entries := uint(*near), mp.maKeys.dkEntries; i < uint(len(entries)) {
+		if ep := &entries[i]; ep.meKey.O == key.O && !ep.meValue.IsNULL() {
+			*result = ep.meValue
+			return 1
+		}
+	}
+	hash := setHashFast(ts, key)
+	ix := _Py_dict_lookup(ts, mp, key, hash, result)
+	if ix == DKIX_ERROR {
+		*result = NULL
+		return -1
+	}
+	if ix < 0 || result.IsNULL() {
+		*result = NULL
+		return 0
+	}
+	if ix <= 1<<30 {
+		*near = int32(ix)
+	}
+	return 1
+}
+
 // PyFunction_NewWithQualName returns a function of code with globals;
 // qualname NULL takes the code's.
 func PyFunction_NewWithQualName(ts *ThreadState, code Value, globals *DictObject, qualname Value) Value {
@@ -187,11 +213,17 @@ func PyFunction_NewWithQualName(ts *ThreadState, code Value, globals *DictObject
 	}
 	// __module__: Use globals['__name__'] if it exists, or NULL.
 	var module Value
-	if PyDict_GetItemRef(ts, globals.value(), _Py_ID.__name__.value(), &module) < 0 {
+	if dictGetNear(ts, globals, _Py_ID.__name__.value(), &ts.nameEntry, &module) < 0 {
 		return NULL
 	}
-	builtins := _PyDict_LoadBuiltinsFromGlobals(ts, globals)
-	if builtins == nil {
+	var builtins *DictObject
+	var ref Value
+	if dictGetNear(ts, globals, _Py_ID.__builtins__.value(), &ts.builtinsEntry, &ref) < 0 {
+		return NULL
+	}
+	if !ref.IsNULL() && Py_IS_TYPE(ref, &PyDict_Type) {
+		builtins = asDict(ref)
+	} else if builtins = _PyDict_LoadBuiltinsFromGlobals(ts, globals); builtins == nil {
 		return NULL
 	}
 	op := &PyFunctionObject{

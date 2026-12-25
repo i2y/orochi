@@ -472,6 +472,10 @@ type ThreadState struct {
 	// dict stores per-thread state (PyThreadState_GetDict), or NULL.
 	dict Value
 
+	// nameEntry and builtinsEntry say where the globals of the last new function
+	// had __name__ and __builtins__ (dictGetNear).
+	nameEntry, builtinsEntry int32
+
 	// lazyImports is the set of lazy import placeholders this thread is
 	// resolving (CPython's lazy_imports of _PyThreadStateImpl), or NULL.
 	lazyImports Value
