@@ -1,0 +1,518 @@
+package vm
+
+import "testing"
+
+// The tests of the operations that write their result to a variable by
+// themselves (bytecode.StoresVariable). In CPython the STORE_FAST after them is
+// an instruction of its own, and what a program can see of that has to stay.
+
+// TestStoreVariableLine checks that the variable has the line of the operation: a value on another line has a LINE event of its own, and so has its store.
+func TestStoreVariableLine(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+class N:
+    def __init__(self, v): self.v = v
+    def __add__(self, o): return N(self.v + 1)
+    def __repr__(self): return 'N%s' % self.v
+def g(*a, **k): return N(1)
+def ops(a, b, args, kw):
+    x = \
+        a + b
+    y = \
+        g(x)
+    z = \
+        g(x, k=1)
+    w = \
+        g(*args, **kw)
+    v = \
+        -b.v
+    u = \
+        a is b
+    t = \
+        args[0]
+    s = \
+        a.v
+    r = \
+        5
+    q = \
+        None
+    p = \
+        [a, b]
+    (o
+     ) = g(a)
+    x += \
+        b
+    return x, y, z, w, v, u, t, s, r, q, p, o
+def loops(xs):
+    n = 0
+    for x \
+        in \
+        xs:
+        n += x
+    for x in \
+        range(3):
+        n += x
+    for (y
+         ) in tuple(xs):
+        n += y
+    return n
+def trace(f, *args):
+    out = []
+    def tr(frame, event, arg):
+        if frame.f_code is not f.__code__: return None
+        out.append((event, frame.f_lineno - f.__code__.co_firstlineno, sorted(frame.f_locals)))
+        return tr
+    sys.settrace(tr)
+    try: r = f(*args)
+    finally: sys.settrace(None)
+    print(f.__name__, r)
+    for e in out: print(e)
+trace(ops, N(1), N(2), (3, 4), {'z': 1})
+trace(loops, [1, 2])
+`)
+}
+
+// TestStoreVariablePaths checks that nothing else leads to the store, and nothing else reads the result.
+func TestStoreVariablePaths(t *testing.T) {
+	checkSameAsCPython(t, `
+def f(a, b, c, g):
+    x = a if c else b
+    y = a + 1 if c else b + 2
+    z = c and g(a)
+    w = c or g(b)
+    v = a < b < c
+    u = not (a < b)
+    t = s = g(a)
+    r = (q := g(b)) + 1
+    p = o = a + b
+    n = m = l = [a, b]
+    k = g(a) if g(c) else g(b) if g(a) else g(c)
+    j = (i := a * b, i + 1)
+    h = g(a) == g(b) == g(c)
+    return x, y, z, w, v, u, t, s, r, q, p, o, n is m is l, k, j, i, h
+for args in (1, 2, 3), (3, 2, 1), (0, 0, 0), (5, 0, 7), (0, 1, 0), (-1, -1, 5):
+    for i in range(3): print(f(*args, lambda x: x), f(*args, lambda x: x + 1))
+def swap(a, b, g):
+    a, b = g(b), g(a)
+    b, a = a + b, a - b
+    x, (y, z) = g(a), (g(b), a)
+    x, y, z = z, x, y
+    return a, b, x, y, z
+print(swap(3, 4, abs), swap(-3, 4, abs))
+def loops(xs, g):
+    out = []
+    for x in xs:
+        if g(x): continue
+        y = x if x % 2 else g(x)
+        for z in range(x):
+            y = y + z if z != 2 else y
+            if z == 3: break
+        else:
+            y = g(y)
+        out.append((x, y, z))
+    return out, x, y, z
+print(loops([1, 2, 3, 4, 5], lambda x: x == 4))
+def cells(xs, g):
+    x = g(1)
+    a = [lambda: x for x in xs]
+    b = [f() for f in a]
+    y = g(x)
+    c = [y for y in xs if y != g(1)]
+    d = {x: [x + y for y in xs] for x in xs}
+    x = g(x) + y
+    def h():
+        nonlocal y
+        y = g(y)
+        return y
+    y = h() + h()
+    return x, y, b, c, d
+print(cells([1, 2, 3], lambda x: x + 10))
+def borrowed(xs, g):
+    # y is a cell here, and a plain variable in the comprehensions
+    y = 1
+    h = lambda: y
+    a = [y for b in xs for y in [g(b)]]
+    b = [y + z for y in xs for z in [y * 2] for y in [z - g(y)]]
+    try: [y for b in xs for y in [g(b) / (b - 2)]]
+    except ZeroDivisionError: a.append(h())
+    y += 1
+    return a, b, y, h()
+print(borrowed([1, 2, 3], lambda x: x + 10))
+class C:
+    a = len('abc')
+    b = a + 1
+    for c in range(3): d = c + b
+print(C.a, C.b, C.c, C.d)
+e = len('ab'); f = e + 1
+for g in [1, 2]: h = g + f
+print(e, f, g, h)
+`)
+}
+
+// TestStoreVariableKept checks that a variable keeps its value when the operation raises, for a handler, a finally, f_locals and a variable that is not bound.
+func TestStoreVariableKept(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, operator
+class Bad(Exception): pass
+class B:
+    def bad(self, *a, **k): raise Bad
+    __add__ = __sub__ = __mul__ = __truediv__ = __floordiv__ = __mod__ = __pow__ = __lshift__ = __rshift__ = __and__ = __or__ = __xor__ = __matmul__ = bad
+    __iadd__ = __isub__ = __imul__ = __itruediv__ = __ifloordiv__ = __imod__ = __ipow__ = __ilshift__ = __irshift__ = __iand__ = __ior__ = __ixor__ = __imatmul__ = bad
+    __neg__ = __pos__ = __invert__ = __lt__ = __le__ = __eq__ = __ne__ = __gt__ = __ge__ = __getitem__ = __contains__ = __call__ = __bool__ = bad
+    __hash__ = None
+    def __getattr__(self, name): raise Bad
+class I:
+    def __init__(self, n): self.n = n
+    def __iter__(self): return self
+    def __next__(self):
+        if self.n == 0: raise Bad
+        self.n -= 1
+        return self.n
+class P:
+    def __init__(self): raise Bad
+def gen(n):
+    for i in range(n): yield i
+    raise Bad
+def cfail(): return int('x')
+exprs = ['b %s 1' % o for o in ('+', '-', '*', '/', '//', '%', '**', '<<', '>>', '&', '|', '^', '@', '<', '<=', '==', '!=', '>', '>=')]
+exprs += ['-b', '+b', '~b', 'not b', '1 in b', '1 not in b', 'b[0]', 'b[1:2]', 'b.attr', 'b(1)', 'b(k=1)', 'b(*(1,))', 'b(**{"k": 1})', 'P()',
+          'int("x")', 'int(b)', 'str(b, "x")', 'len(b)', 'ord("ab")', 'b.bad()', 'b.bad(1, k=2)', '"%d" % "x"', 'f"{b:x}"', '[*b.attr]', '{**b.attr}', '{b: 1}', '{b}',
+          'undefined', 'undefined(1)', '1 / zero', '1 % zero', '1 << -1', '[1][5]', '{}["k"]', '(1, 2)[7]', '"abc"[9]', '1 < "a"', 'max()', 'ValueError(*b.attr)', 'next(iter(()))',
+          'sum(b.attr)', 'super().x', '[x for x in b.attr]', 'b.attr if 1 else 2', 'dict(1)', 'type(1, 2)', 'operator.add(b, 1)', 'getattr(b, "z")', 'chr(-1)']
+stmts = [('x = ' + e, e) for e in exprs] + [('x %s 1' % o, o) for o in ('+=', '-=', '*=', '/=', '//=', '%=', '**=', '<<=', '>>=', '&=', '|=', '^=', '@=')]
+stmts += [('for x in %s: pass' % e, 'for ' + e) for e in ('I(0)', 'I(2)', 'gen(0)', 'gen(2)', 'map(int, "1x")', 'zip([1], I(0))', 'enumerate(I(1))', 'b')]
+src = '''
+def handler(b, zero, x):
+    try:
+        S
+    except Exception as e: return x, type(e).__name__
+def final(b, zero, x, out):
+    try:
+        S
+    finally: out.append(x)
+def outer(b, zero, x):
+    S
+def deleted(b, zero, x):
+    del x
+    try:
+        S
+    except Exception as e: name = type(e).__name__
+    try: return x, name
+    except UnboundLocalError as e: return str(e), name
+def unbound(b, zero):
+    try:
+        S
+    except Exception as e: name = type(e).__name__
+    try: return x, name
+    except UnboundLocalError as e: return str(e), name
+'''
+def show(v): return 'B' if isinstance(v, B) else v
+for s, name in stmts:
+    ns = {'P': P, 'I': I, 'gen': gen, 'operator': operator}
+    exec(compile(src.replace('S\n', s + '\n'), '<%s>' % name, 'exec'), ns)
+    old = B() if s[2:].startswith(tuple('+-*/%<>&|^@')) and s[2] != ' ' and '=' in s[:6] and s[2] != '=' else 'old'
+    for i in range(12):
+        r = [name]; b = B()
+        try: r.append([show(v) for v in ns['handler'](b, 0, old)])
+        except BaseException as e: r.append(repr(e))
+        out = []
+        try: ns['final'](b, 0, old, out)
+        except Exception as e: r.append((type(e).__name__, [show(v) for v in out]))
+        try: ns['outer'](b, 0, old)
+        except Exception as e:
+            tb = e.__traceback__
+            while tb.tb_frame.f_code.co_name != 'outer': tb = tb.tb_next
+            r.append((type(e).__name__, show(tb.tb_frame.f_locals['x']), tb.tb_lineno))
+        r.append([show(v) for v in ns['deleted'](b, 0, old)])
+        r.append([show(v) for v in ns['unbound'](b, 0)])
+        if i in (0, 11): print(r)
+`)
+}
+
+// TestStoreVariableHandler checks that the store has the handler of the operation. A trace function that raises at the store shows which one it has.
+func TestStoreVariableHandler(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis
+class CM:
+    def __init__(self, log): self.log = log
+    def __enter__(self): return 'cm'
+    def __exit__(self, *a): self.log.append(a[0] and a[0].__name__); return False
+class Stop(Exception): pass
+def one(cm):
+    with cm as f:
+        return f
+def two(cm, x):
+    with cm as f, cm as g:
+        x = len(f)
+    return x
+def attempt(g, log):
+    x = g()
+    try:
+        y = g()
+        for z in (1, 2):
+            try: w = g()
+            except Stop: log.append('inner')
+    except Stop: log.append('outer')
+    finally: v = g()
+    return v
+def after(g, log):
+    y = 1
+    try: y = g() + 1
+    except Stop: log.append(y)
+    y = -y
+    return y
+def frames(tb):
+    while tb: yield tb; tb = tb.tb_next
+def at(f, n, *args):
+    # raises at the n-th store of f
+    code = f.__code__; stores = {i.offset for i in dis.get_instructions(code) if i.opname == 'STORE_FAST'}
+    seen = 0; where = []
+    def tr(frame, event, arg):
+        nonlocal seen
+        if frame.f_code is not code: return None
+        frame.f_trace_opcodes = True
+        if event == 'opcode' and frame.f_lasti in stores:
+            seen += 1
+            if seen == n:
+                where.append((sorted(stores).index(frame.f_lasti), frame.f_lineno - code.co_firstlineno, sorted((k, repr(v)) for k, v in frame.f_locals.items() if k in 'fxyzwv')))
+                raise Stop
+        return tr
+    sys.settrace(tr)
+    try: r = f(*args)
+    except Stop as e: r = [(t.tb_lasti in stores, t.tb_frame.f_lasti in stores, t.tb_lasti == t.tb_frame.f_lasti) for t in frames(e.__traceback__) if t.tb_frame.f_code is code]
+    finally: sys.settrace(None)
+    return seen >= n, where, r
+for f, make in (one, lambda log: (CM(log),)), (two, lambda log: (CM(log), 0)), (attempt, lambda log: (lambda: 7, log)), (after, lambda log: (lambda: 7, log)):
+    n = 1
+    while True:
+        log = []; more, where, r = at(f, n, *make(log))
+        if not more: break
+        print(f.__name__, n, where, r, log); n += 1
+`)
+}
+
+// TestStoreVariableEvents checks that the store has an INSTRUCTION event of its own, before which the variable has its old value.
+func TestStoreVariableEvents(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis
+M = sys.monitoring; I = M.events.INSTRUCTION
+class A:
+    v = 3
+    def __add__(self, o): return 8
+def g(*a, **k): return 5
+def f(a, b, xs, args):
+    x = 0
+    x = a + 1
+    x = g(b)
+    x = g(b, k=2)
+    x = g(*args)
+    x = a.v
+    x = xs[0]
+    x = -b
+    x = b < 3
+    x += b
+    x = None
+    x = [b, x]
+    for x in xs:
+        y = x * 2
+    for x in range(2): pass
+    x = y if b else x
+    g(x)
+    x = len(xs)
+    return x
+code = f.__code__; stores = sorted(i.offset for i in dis.get_instructions(code) if i.opname == 'STORE_FAST')
+def run(cb):
+    M.use_tool_id(4, 't'); M.register_callback(4, I, cb); M.set_local_events(4, code, I)
+    try: return f(A(), 2, [1, 2], (3,))
+    except ZeroDivisionError as e: return 'raised at %s, store %s' % (e.__traceback__.tb_next.tb_lineno - code.co_firstlineno, e.__traceback__.tb_next.tb_lasti in stores)
+    finally: M.set_local_events(4, code, 0); M.register_callback(4, I, None); M.free_tool_id(4)
+log = []
+def see(c, off):
+    if off not in stores: return
+    fr = sys._getframe(1); log.append((stores.index(off), fr.f_lasti == off, fr.f_lineno - code.co_firstlineno, repr(fr.f_locals.get('x')), repr(fr.f_locals.get('y'))))
+print(run(see))
+for e in log: print(e)
+# DISABLE is for the store alone, or for all but the stores
+log.clear(); print(run(lambda c, off: (log.append(off) if off in stores else None, M.DISABLE)[1])); print([stores.index(o) for o in log])
+log.clear(); print(run(lambda c, off: log.append(off) if off in stores else M.DISABLE)); print([stores.index(o) for o in log])
+def others(c, off):
+    if off in stores: return M.DISABLE
+    if off in calls: log.append(calls.index(off))
+calls = sorted(i.offset for i in dis.get_instructions(code) if i.opname in ('CALL', 'CALL_KW', 'BINARY_OP', 'UNARY_NEGATIVE', 'COMPARE_OP'))
+log.clear(); print(run(others)); print(log)
+# a callback that raises at a store: the variable keeps its value
+for n in range(1, 100):
+    seen = 0; at = []
+    def cb(c, off):
+        global seen
+        if off not in stores: return
+        seen += 1
+        if seen == n: at.append((stores.index(off), repr(sys._getframe(1).f_locals.get('x')))); 1 / 0
+    r = run(cb)
+    if not at: break
+    print(n, at, r)
+# a callback that writes the variable: the store comes after it
+def write(c, off):
+    if off in stores: sys._getframe(1).f_locals['x'] = 'written'
+print(run(write))
+def trace_from_callee():
+    out = []
+    def tr(frame, event, arg):
+        if event == 'opcode' and frame.f_lasti in at: out.append((at.index(frame.f_lasti), repr(frame.f_locals.get('x'))))
+        return tr
+    def on():
+        fr = sys._getframe(1); fr.f_trace = tr; fr.f_trace_opcodes = True; sys.settrace(tr); return 9
+    def h():
+        x = 1
+        x = on()
+        x = x + 1
+        sys.settrace(None)
+        return x
+    at = sorted(i.offset for i in dis.get_instructions(h) if i.opname == 'STORE_FAST')
+    print(h(), out)
+trace_from_callee()
+def watch(f, *args, events=I, raises=()):
+    # the stores of f that have an event, with the values of x and y before them
+    c = f.__code__; at = sorted(i.offset for i in dis.get_instructions(c) if i.opname == 'STORE_FAST'); out = []
+    def value(fr, name): return repr(fr.f_locals.get(name))
+    def cb(code, off):
+        fr = sys._getframe(1)
+        if off in at: out.append((at.index(off), value(fr, 'x'), value(fr, 'y')))
+    M.use_tool_id(4, 't'); M.register_callback(4, I, cb); M.register_callback(4, M.events.JUMP, lambda code, off, dest: out.append(('jump', value(sys._getframe(1), 'x')))); M.set_local_events(4, c, events)
+    try: r = f(*args)
+    except Exception as e: r = repr(e)
+    finally: M.set_local_events(4, c, 0); M.register_callback(4, I, None); M.register_callback(4, M.events.JUMP, None); M.free_tool_id(4)
+    print(f.__name__, r, out)
+def set_x(v):
+    # writes x of the caller while its call runs
+    sys._getframe(1).f_locals['x'] = v
+    return v + 1
+def written(n):
+    x = 0
+    for i in range(n):
+        x = set_x(i * 10)
+        y = x
+    return x, y
+def unbound():
+    # x has no value before the call that writes it
+    x = set_x(7)
+    y = x
+    del x, y
+    y = set_x(8)
+    return y, x
+def dropped():
+    x = 1
+    del x
+    x = drop_x()
+    return x
+def drop_x():
+    # the caller's x has no value, and the write of another variable leaves that
+    sys._getframe(1).f_locals['z'] = 3
+    return 4
+def fail(*a): raise ValueError(len(a))
+def raising(n):
+    x = y = 0
+    for i in range(n):
+        try: x = fail(i)
+        except ValueError: y = i + 5
+        try: x = i / 0
+        except ZeroDivisionError: y = -i
+        try: x = i < 'a'
+        except TypeError: pass
+        x = y
+    return x
+def chained(a, b, c):
+    x = 'old'
+    x = a < b < c
+    x = c < b < a
+    return x
+watch(written, 3); watch(unbound); watch(dropped); watch(raising, 3)
+watch(chained, 1, 2, 3); watch(chained, 3, 2, 1)
+watch(chained, 1, 2, 3, events=M.events.JUMP); watch(chained, 3, 2, 1, events=M.events.JUMP); watch(chained, 3, 2, 1, events=M.events.JUMP | I)
+import gc
+class Seen:
+    def __repr__(self): return 'seen'
+    def __del__(self): gone.append('gone')
+gone = []
+def released():
+    # the value that x had before the call that failed is not kept
+    x = Seen()
+    try: x = fail()
+    except ValueError: pass
+    x = None
+    gc.collect()
+    return list(gone)
+watch(released)
+def exported(g, b):
+    for z in memoryview(b):
+        try: y = g()
+        finally: z = 1
+def reraised():
+    # a callback raises at the store of y; the iterator still exports b at the RERAISE
+    c = exported.__code__; b = bytearray(b'ab'); out = []
+    store = [i.offset for i in dis.get_instructions(c) if i.opname == 'STORE_FAST' and i.argval == 'y'][0]
+    def at(code, off):
+        if off == store: raise KeyError
+    def again(code, off, exc):
+        if code is not c: return
+        out.append((sys._getframe(1).f_lasti == store, sys._getframe(1).f_lineno - c.co_firstlineno))
+        try: b.append(1); out.append('resized')
+        except BufferError as e: out.append(str(e))
+    M.use_tool_id(4, 't'); M.register_callback(4, I, at); M.register_callback(4, M.events.RERAISE, again); M.set_local_events(4, c, I); M.set_events(4, M.events.RERAISE)
+    try: exported(lambda: 1, b)
+    except KeyError as e: out.append(e.__traceback__.tb_next.tb_lasti == store)
+    finally: M.set_events(4, 0); M.set_local_events(4, c, 0); M.register_callback(4, I, None); M.register_callback(4, M.events.RERAISE, None); M.free_tool_id(4)
+    print(out, len(b))
+reraised()
+`)
+}
+
+// TestStoreVariablePositions checks that the store has a position of its own.
+func TestStoreVariablePositions(t *testing.T) {
+	checkSameAsCPython(t, `
+import dis
+def f(a, b, g, args):
+    x = a + b
+    y = \
+        g(a,
+          b)
+    x = g(*args)
+    x += a
+    z = a < b
+    w = not a
+    v = -a if a else g(b)
+    try: x = g(a)
+    except E as e: x = str(e)
+    return x, y, z, w, v
+c = f.__code__
+for i in dis.get_instructions(c):
+    if i.opname.startswith(('STORE_FAST', 'CALL', 'BINARY_OP', 'COMPARE_OP', 'UNARY')) and i.opname != 'STORE_FAST_STORE_FAST':
+        p = i.positions; print(i.opname, i.argval, p.lineno and (p.lineno - c.co_firstlineno, p.end_lineno - c.co_firstlineno, p.col_offset, p.end_col_offset))
+print(len(list(c.co_positions())) == len(c.co_code) // 2)
+import marshal, types
+def places(k):
+    first = k.co_firstlineno
+    return [(a and a - first, b and b - first, *cols) for a, b, *cols in k.co_positions()]
+def bad(a, b, g, args):
+    x = a + b
+    x = x \
+        * g(x)
+    x = g(x) + args
+    return x
+def make(f):
+    c = f.__code__
+    yield c.replace()
+    yield c.replace(co_name='other', co_qualname='other', co_firstlineno=99)
+    yield c.replace(co_varnames=tuple(n.upper() for n in c.co_varnames))
+    yield c.replace(co_consts=c.co_consts + (1,), co_flags=c.co_flags)
+    yield marshal.loads(marshal.dumps(c))
+    yield marshal.loads(marshal.dumps(c.replace(co_firstlineno=7)))
+for h in f, bad:
+    for k in make(h):
+        print(k == h.__code__, k.co_code == h.__code__.co_code, places(k) == places(h.__code__), len(k.co_varnames))
+        try: print(types.FunctionType(k, globals())(1, 2, lambda *a: len(a), (3,)))
+        except TypeError as e:
+            tb = e.__traceback__.tb_next
+            print(e, tb.tb_lasti, tb.tb_lineno - k.co_firstlineno, tb.tb_frame.f_lasti, sorted(tb.tb_frame.f_locals.values(), key=repr)[:3])
+`)
+}

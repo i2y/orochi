@@ -3203,8 +3203,7 @@ resume:
 				PyErr_SetRaisedException(ts, exc)
 				if in.B >= 0 {
 					lasti, _ := longValue(regs[in.B])
-					frame.instrPtr = int(lasti)
-					frame.monPending = monKeepRegisters
+					monitoringSetLasti(frame, int(lasti))
 				}
 				monitoringFireCurrentException(ts, frame, PY_MONITORING_EVENT_RERAISE, pc)
 				frame.monPending = 0
@@ -3412,7 +3411,10 @@ handle:
 				continue
 			}
 			if h.Lasti {
-				regs[h.Reg+1] = MakeInt(int64(frame.instrPtr))
+				regs[h.Reg+1] = MakeInt(int64(monitoringLasti(frame)))
+			}
+			if frame.atStore() {
+				frame.frameObj.fKeptAt = 0 // the frame goes on
 			}
 			// Make the raw exception data available to the handler, so
 			// a program can emulate the Python main loop.

@@ -100,11 +100,11 @@ func TestAOTUseLoop(t *testing.T) {
 		{"leaves after work", 3, 50, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			f := &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{8}, Enter: func(ts *ThreadState, frame *AOTFrame) int { return tt.at }}}}
+			f := &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{7}, Enter: func(ts *ThreadState, frame *AOTFrame) int { return tt.at }}}}
 			u := newUseTest(t, "turns", f)
 			u.tick = tt.tick
 			co := u.code("turns")
-			on := func() bool { return co.code[8].Op == opJumpBackwardAOT }
+			on := func() bool { return co.code[7].Op == opJumpBackwardAOT }
 			if n, want := u.call("turns(100)", "100"), 100; n != want || !on() {
 				t.Fatalf("%d entries, want %d; on: %v", n, want, on())
 			}
@@ -115,8 +115,8 @@ func TestAOTUseLoop(t *testing.T) {
 				}
 				return
 			}
-			if n != useOffAfter-100 || on() || co.code[8] != (bytecode.Instr{Op: bytecode.OpJumpBackward, A: 3}) {
-				t.Fatalf("%d entries, want %d; instruction %v", n, useOffAfter-100, co.code[8])
+			if n != useOffAfter-100 || on() || co.code[7] != (bytecode.Instr{Op: bytecode.OpJumpBackward, A: 3}) {
+				t.Fatalf("%d entries, want %d; instruction %v", n, useOffAfter-100, co.code[7])
 			}
 			if n := u.call("turns(1000)", "1000"); n != 0 {
 				t.Fatalf("%d entries of a loop that is off", n)
@@ -265,14 +265,14 @@ func TestAOTUseStart(t *testing.T) {
 func TestAOTUseSeldom(t *testing.T) {
 	refuse := func(ts *ThreadState, frame *AOTFrame) int { return AOTLoopRefused }
 	t.Run("seldom", func(t *testing.T) {
-		u := newUseTest(t, "turns", &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{8}, Enter: refuse}}})
+		u := newUseTest(t, "turns", &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{7}, Enter: refuse}}})
 		u.tick = time.Duration(aotUseCount)*aotEnterCost*aotUseShare + 1
 		if n := u.call("turns(100000)", "100000"); n != 100000 {
 			t.Fatalf("%d entries, want 100000", n)
 		}
 	})
 	t.Run("coarse", func(t *testing.T) {
-		u := newUseTest(t, "turns", &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{8}, Enter: refuse}}})
+		u := newUseTest(t, "turns", &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{7}, Enter: refuse}}})
 		n := 0
 		aotClock = func() time.Duration { n++; return time.Duration(n/100) * time.Millisecond }
 		cost := aotMeasureClock()
@@ -406,7 +406,7 @@ func TestAOTLoopAfterRefusedFirstCall(t *testing.T) {
 	f := &AOTFunc{
 		Args:  []AOTArg{AOTArgInt},
 		Entry: func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value { return MakeInt(0) },
-		Loops: []AOTLoop{{Header: 3, Back: []int{8}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
+		Loops: []AOTLoop{{Header: 3, Back: []int{7}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
 			loops++
 			return AOTLoopRefused
 		}}},

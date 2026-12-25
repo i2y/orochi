@@ -36,7 +36,9 @@ import (
 type codeUnits struct {
 	// code is co_code.
 	code string
-	// main is the index of the code unit of each of orochi's instructions.
+	// main is the index of the code unit of each of orochi's instructions, and
+	// after them that of each STORE_FAST that is a part of one
+	// (bytecode.StoreIndex).
 	main []int32
 	// linetable is co_linetable, and exceptiontable the entries of
 	// co_exceptiontable.
@@ -306,8 +308,8 @@ func (u *codeUnits) branchUnits(pc int) (src, left, right int, ok bool) {
 
 /* The offsets, in bytes */
 
-// codeOffset returns the offset of the instruction pc of co, or -1 for one
-// before the first.
+// codeOffset returns the offset of the instruction pc of co, or of the store
+// with the index pc (bytecode.StoreIndex), or -1 for one before the first.
 func codeOffset(co *PyCodeObject, pc int) int {
 	if pc < 0 {
 		return -1
@@ -349,6 +351,9 @@ func suspendedOffset(co *PyCodeObject, pc int) int {
 // frameOffset returns the f_lasti of frame.
 func frameOffset(ts *ThreadState, frame *_PyInterpreterFrame) int {
 	co, pc := _PyFrame_GetCode(frame), _PyInterpreterFrame_LASTI(frame)
+	if frame.atStore() {
+		return codeOffset(co, monitoringStoreIndex(co, pc))
+	}
 	switch {
 	case frame.owner == FRAME_OWNED_BY_FRAME_OBJECT:
 		// The frame has ended: an exception left it if it was at a yield.
@@ -431,7 +436,7 @@ func eventOffset(co *PyCodeObject, event, pc, dest int) (int, int) {
 func branchAtOffset(co *PyCodeObject, offset int) int {
 	found := -1
 	var instrs []bytecode.Instr
-	for pc := range co.units().main {
+	for pc := range co.ninstrs() {
 		at := -1
 		if _, _, _, ok := co.units().branchUnits(pc); ok {
 			at, _ = eventOffset(co, PY_MONITORING_EVENT_BRANCH_LEFT, pc, 0)
@@ -544,6 +549,9 @@ func makeCodeUnits(in *codeUnitsInput) *codeUnits {
 	if len(in.instrs) == 0 {
 		return &codeUnits{}
 	}
+	if bytecode.CountStores(in.instrs, len(in.kinds)) != 0 {
+		return makeSplitUnits(in)
+	}
 	handlerAt := in.handlerAt()
 	p := stackProgram(in, handlerAt)
 	simple := p == nil
@@ -552,6 +560,38 @@ func makeCodeUnits(in *codeUnitsInput) *codeUnits {
 	}
 	u := assembleUnits(in, p)
 	u.simple = simple
+	return u
+}
+
+// makeSplitUnits is makeCodeUnits for instructions that store their results in
+// variables. The translation knows a STORE_FAST by its OpMove, so it gets the
+// instructions as they are when each store has one.
+func makeSplitUnits(in *codeUnitsInput) *codeUnits {
+	split := *in
+	var index []int32
+	split.instrs, split.positions, split.handlers, index =
+		bytecode.SplitStores(in.instrs, in.positions, in.handlers, len(in.kinds), int32(in.nregs))
+	split.nregs++
+	split.first = int(index[in.first])
+	n := len(in.instrs)
+	of := make([]int, len(split.instrs)) // the instruction from which each goes on
+	for pc := range n {
+		for i := index[pc]; i < index[pc+1]; i++ {
+			of[i] = pc + int(i-index[pc])
+		}
+	}
+	split.held = func(pc, r int) bool { return pc < len(of) && r < in.nregs && in.held(of[pc], r) }
+	u := makeCodeUnits(&split)
+	main := make([]int32, n, len(split.instrs))
+	for pc := range n {
+		main[pc] = u.main[index[pc]]
+	}
+	for pc := range n {
+		if index[pc+1]-index[pc] == 2 {
+			main = append(main, u.main[index[pc]+1])
+		}
+	}
+	u.main = main
 	return u
 }
 
@@ -1198,14 +1238,16 @@ func assembleUnits(in *codeUnitsInput, p *cuProgram) *codeUnits {
 //	crc32 of co_code, of co_linetable                4 bytes each
 //	the instructions and the handlers, in marshal's encoding (marshal_code.go),
 //	                    each after its length
-//	the code unit of each instruction, from that of the one before
+//	the number of the code units that follow, and the code unit of each
+//	                    instruction and of each store that is a part of one
+//	                    (codeUnits.main), from that of the one before
 //	the positions that co_linetable does not have at that unit: the index from
 //	                    the one before, and four numbers
 //	crc32 of all that   4 bytes
 //
 // where the numbers are those of binary.AppendVarint.
 
-const unitsPayloadVersion = 1
+const unitsPayloadVersion = 2
 
 // unitsPayload returns the last entry of the co_exceptiontable of co.
 func unitsPayload(co *PyCodeObject) string {
@@ -1219,6 +1261,7 @@ func unitsPayload(co *PyCodeObject) string {
 	p = binary.LittleEndian.AppendUint32(p, crc32.ChecksumIEEE([]byte(linetable)))
 	p = append(binary.AppendVarint(p, int64(len(instrs))), instrs...)
 	p = append(binary.AppendVarint(p, int64(len(handlers))), handlers...)
+	p = binary.AppendVarint(p, int64(len(u.main)))
 	prev := int32(0)
 	for _, unit := range u.main {
 		p = binary.AppendVarint(p, int64(unit-prev))
@@ -1275,8 +1318,9 @@ type codeSource struct {
 
 var errUnitsPayload = errors.New("the end of co_exceptiontable is damaged")
 
-// readUnitsPayload reads the last entry of a co_exceptiontable.
-func readUnitsPayload(entry string) (*codeSource, error) {
+// readUnitsPayload reads the last entry of a co_exceptiontable, of a code object
+// with nlocalsplus variables.
+func readUnitsPayload(entry string, nlocalsplus int) (*codeSource, error) {
 	p := make([]byte, 0, len(entry)*6/8)
 	acc, bits := uint32(0), 0
 	for i := range len(entry) {
@@ -1313,7 +1357,11 @@ func readUnitsPayload(entry string) (*codeSource, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.main = make([]int32, len(instrs))
+	n, ok := r.number()
+	if !ok || n != int64(len(instrs)+bytecode.CountStores(instrs, nlocalsplus)) {
+		return nil, errUnitsPayload
+	}
+	s.main = make([]int32, n)
 	unit := int64(0)
 	for i := range s.main {
 		d, ok := r.number32()
@@ -1416,7 +1464,7 @@ func readSource(con *marshalCodeConstructor, from *PyCodeObject) (*codeSource, *
 		}
 		return nil, nil, errors.New("co_exceptiontable does not have the instructions of co_code")
 	}
-	s, err := readUnitsPayload(payload)
+	s, err := readUnitsPayload(payload, PyTuple_GET_SIZE(asTuple(con.localsplusnames)))
 	if err != nil {
 		return nil, nil, err
 	}

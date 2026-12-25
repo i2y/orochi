@@ -1474,9 +1474,53 @@ func allConditionalAt(jumps []*cfgInstr, line int32) bool {
 	return true
 }
 
+// storeResults lets an instruction write its result to the variable that the
+// OpMove after it stores it in, and takes that OpMove out. It returns the
+// positions of these stores, in the order of the instructions. shared has the
+// variables that are cells too: an inlined comprehension saves and restores
+// them with moves that have their places (bytecode.CellMoves).
+//
+// Nothing else may read the result, and nothing but the instruction may lead to
+// the store: no jump and no handler. The store has the line of the instruction,
+// or it would have a LINE event of its own (a value on the line after the "=").
+// It has its handler too: that of a with statement begins with the store of
+// what __enter__ returned.
+func (g *cfgBuilder) storeResults(shared map[int32]bool) []bytecode.Position {
+	var stores []bytecode.Position
+	targets := g.jumpTargets()
+	reads := g.registerReads()
+	var last *cfgInstr // the instruction before, when nothing else leads to the next one
+	for b := g.entryblock; b != nil; b = b.next {
+		if targets[b] {
+			last = nil
+		}
+		kept := b.instr[:0]
+		for i := range b.instr {
+			store := b.instr[i]
+			if last != nil && store.in.Op == bytecode.OpMove && store.in.A < tempRegBase && !shared[store.in.A] &&
+				store.in.B >= tempRegBase && store.in.B < cellRegBase && store.in.B == last.in.A && reads[store.in.B] == 1 &&
+				store.loc.Line == last.loc.Line && store.except == last.except && bytecode.StoresResult(&last.in) {
+				last.in.A = store.in.A
+				stores = append(stores, store.loc)
+				last = nil
+				continue
+			}
+			kept = append(kept, store)
+			last = &kept[len(kept)-1]
+		}
+		b.instr = kept
+		if b.nofallthrough() {
+			last = nil
+		}
+	}
+	return stores
+}
+
 // toInstructionSequence is _PyCfg_OptimizedCfgToInstructionSequence, with the
-// jumps, the locations and the exception table of assemble.c.
-func (g *cfgBuilder) toInstructionSequence() ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
+// jumps, the locations and the exception table of assemble.c. The positions of
+// the stores that instructions do themselves come after those of the
+// instructions (bytecode.Code.Positions).
+func (g *cfgBuilder) toInstructionSequence(shared map[int32]bool) ([]bytecode.Instr, []bytecode.Position, []bytecode.Handler) {
 	g.removeRedundantNopsAndJumps() // convert_pseudo_ops
 
 	/* Order of basic blocks must have been determined by now */
@@ -1498,6 +1542,7 @@ func (g *cfgBuilder) toInstructionSequence() ([]bytecode.Instr, []bytecode.Posit
 		}
 	}
 	g.passChainCleanups(jumpLines)
+	stores := g.storeResults(shared)
 
 	n := 0
 	pcs := make(map[*basicblock]int32, g.nblocks)
@@ -1506,7 +1551,7 @@ func (g *cfgBuilder) toInstructionSequence() ([]bytecode.Instr, []bytecode.Posit
 		n += len(b.instr)
 	}
 	instrs := make([]bytecode.Instr, 0, n)
-	positions := make([]bytecode.Position, 0, n)
+	positions := make([]bytecode.Position, 0, n+len(stores))
 	var handlers []bytecode.Handler
 	var handler *exceptHandler
 	for b := g.entryblock; b != nil; b = b.next {
@@ -1552,5 +1597,5 @@ func (g *cfgBuilder) toInstructionSequence() ([]bytecode.Instr, []bytecode.Posit
 	if handler != nil {
 		handlers[len(handlers)-1].End = int32(len(instrs))
 	}
-	return instrs, positions, handlers
+	return instrs, append(positions, stores...), handlers
 }

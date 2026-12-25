@@ -412,6 +412,59 @@ run('retry', 'retry', 'abs(', boom, lambda: pending.retry(10))
 	}
 }
 
+// TestPendingResult checks the pending work at the end of the call of a builtin
+// whose result is for a local: the handler finds the old value of the local, also
+// in an except clause after it has raised, and the result replaces what the handler
+// writes there.
+func TestPendingResult(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no SIGWINCH on Windows")
+	}
+	site := func(name string) probeCond {
+		fn, pcs := stopPCs(t, "pending", name, 0, bytecode.OpCall)
+		if name == "kept" {
+			pcs = pcs[1:] // not the call of range
+		}
+		return probeCond{fn: fn, pcs: pcs}
+	}
+	stored, kept := site("stored"), site("kept")
+	signalProbe = map[string][]probeCond{
+		"look":   {stored.at("pending")},
+		"write":  {stored.at("after")},
+		"other":  {stored.at("after")},
+		"raise":  {kept.at("unwind")},
+		"unwind": {stored.at("unwind")},
+	}
+	probeDeadline = time.Now().Add(2 * time.Minute)
+	out, _ := framedCompare(t, pendingPrelude+`
+seen = set()
+def look(frame):
+    seen.add(frame.f_locals['k'])
+def write(frame):
+    look(frame)
+    frame.f_locals['k'] = 1000
+def boom(frame):
+    look(frame)
+    raise ValueError('pending')
+def unwind():
+    try:
+        pending.stored(10**5)
+    except ValueError as e:
+        tb = e.__traceback__
+        while tb.tb_next.tb_next is not None:
+            tb = tb.tb_next
+        return tb.tb_frame.f_code.co_name, tb.tb_lineno, tb.tb_frame.f_locals['k']
+
+run('look', 'stored', 'abs(', look, lambda: pending.stored(10**5))
+run('write', 'stored', 'abs(', write, lambda: pending.stored(10**5))
+run('other', 'stored', 'abs(', add('s', 1000), lambda: pending.stored(10**5))
+run('raise', 'kept', 'abs(', boom, lambda: pending.kept(10**5))
+run('unwind', 'stored', 'abs(', boom, unwind)
+print(seen)
+`)
+	aotCheckOutput(t, out, "look 4999450030\n", "write 4999450030\n", "other 4999451030\n", "raise -1\n", "{-1}\n")
+}
+
 // TestPendingCollections checks the work that a collection of Go's leaves
 // to the eval breaker, the sweep of stale references in frames
 // (_PY_FRAME_SWEEP_BIT): compiled code does it at a back edge and after the

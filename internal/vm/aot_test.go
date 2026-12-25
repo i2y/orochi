@@ -124,7 +124,7 @@ var aotForms = [aotNumFuncs]aotForm{
 	aotFibIdx: {ops: "Nop LoadInt Lt JumpIfFalse Move Return" +
 		" 6:LoadGlobal LoadNull 8:LoadInt Subtract 10:Call 11:LoadGlobal LoadNull 13:LoadInt Subtract 15:Call 16:Add 17:Return"},
 	aotFloopIdx: {ops: "Nop LoadConst Move 3:LoadGlobal LoadNull Move 6:Call GetIter" +
-		" 8:ForIter Move Move LoadConst Multiply 13:InplaceAdd Move 15:JumpBackward 16:Return"},
+		" 8:ForIter Move Move LoadConst Multiply 13:InplaceAdd 14:JumpBackward 15:Return"},
 	aotIdivIdx:  {ops: "Nop 1:FloorDivide 2:Return"},
 	aotHypIdx:   {ops: "Nop 1:LoadGlobal 2:LoadMethod Multiply Multiply 5:Add 6:Call 7:Return"},
 	aotIaddIdx:  {ops: "Nop 1:Add 2:Return"},
@@ -403,14 +403,14 @@ func aotFloop(ts *aotrt.Thread, fn *aotrt.Function, n int64) aotrt.Value {
 			aotrt.SetFloat(f, 1, s)
 			aotrt.SetInt(f, 2, i)
 			aotrt.SetRangeIter(f, in.b(8), k+1, 1, length-k-1)
-			return aotStop(aotFloopIdx, ts, f, 15)
+			return aotStop(aotFloopIdx, ts, f, 14)
 		}
 	}
 	aotrt.SetFloat(f, 1, s)
 	if length > 0 {
 		aotrt.SetInt(f, 2, i)
 	}
-	aotrt.Pop(ts, f, 16)
+	aotrt.Pop(ts, f, 15)
 	return aotrt.Float(s)
 }
 

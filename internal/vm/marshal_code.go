@@ -299,6 +299,16 @@ func marshal_decode_code(data string) []bytecode.Instr {
 	return slices.Clip(instrs)
 }
 
+// marshal_count_positions returns the number of positions of data, a linetable
+// that marshal_scan_linetable accepts.
+func marshal_count_positions(data string) int {
+	n := 0
+	for i := range len(data) {
+		n += boolToInt(data[i] < 0x80) // the end of a number
+	}
+	return n / 4
+}
+
 // marshal_count_code returns the number of instructions of data, which
 // marshal_read_code accepts.
 func marshal_count_code(data string) int {
@@ -315,8 +325,8 @@ func marshal_count_code(data string) int {
 	return n
 }
 
-// marshal_read_linetable decodes the positions of the n instructions of
-// a code object whose first line is firstlineno.
+// marshal_read_linetable decodes the n positions of a code object whose first
+// line is firstlineno.
 func marshal_read_linetable(data string, n, firstlineno int) ([]bytecode.Position, error) {
 	return marshal_append_linetable(make([]bytecode.Position, 0, min(n, len(data)/4)), data, n, firstlineno)
 }
@@ -331,9 +341,8 @@ func marshal_append_linetable(positions []bytecode.Position, data string, n, fir
 	return positions, nil
 }
 
-// marshal_check_linetable checks the positions of the n instructions of a
-// code object whose first line is firstlineno, as marshal_read_linetable
-// does, without decoding them.
+// marshal_check_linetable checks the n positions of a code object whose first
+// line is firstlineno, as marshal_read_linetable does, without decoding them.
 func marshal_check_linetable(data string, n, firstlineno int) error {
 	_, err := marshal_scan_linetable(data, n, firstlineno, nil)
 	return err
@@ -341,32 +350,33 @@ func marshal_check_linetable(data string, n, firstlineno int) error {
 
 // marshal_decode_linetable decodes the positions that marshal_check_linetable
 // accepted (a code object's coLinetable).
-func marshal_decode_linetable(data string, n, firstlineno int) []bytecode.Position {
-	positions, err := marshal_read_linetable(data, n, firstlineno)
+func marshal_decode_linetable(data string, firstlineno int) []bytecode.Position {
+	positions, err := marshal_read_linetable(data, marshal_count_positions(data), firstlineno)
 	if err != nil {
 		panic("orochi: the positions of a code object do not decode: " + err.Error())
 	}
 	return positions
 }
 
-// positions returns the position of each instruction of co, which it
-// decodes at their first need when marshal read co (coLinetable). Any
-// goroutine may call it: the decoded positions are published atomically,
-// and two goroutines that decode them at once decode the same.
+// positions returns the position of each instruction of co, and after them
+// those of the stores (bytecode.Code.Positions), which it decodes at their
+// first need when marshal read co (coLinetable). Any goroutine may call it:
+// the decoded positions are published atomically, and two goroutines that
+// decode them at once decode the same.
 func (co *PyCodeObject) positions() []bytecode.Position {
 	if p := co.coPositions.Load(); p != nil {
 		return *p
 	}
-	positions := marshal_decode_linetable(co.coLinetable, co.ninstrs(), co.coFirstlineno)
+	positions := marshal_decode_linetable(co.coLinetable, co.coFirstlineno)
 	if co.coPositions.CompareAndSwap(nil, &positions) {
 		return positions
 	}
 	return *co.coPositions.Load()
 }
 
-// marshal_scan_linetable reads the positions of the n instructions of a
-// code object whose first line is firstlineno, appending them to *out
-// unless out is nil, and returns their number.
+// marshal_scan_linetable reads the n positions of a code object whose first
+// line is firstlineno, appending them to *out unless out is nil, and returns
+// their number.
 func marshal_scan_linetable(data string, n, firstlineno int, out *[]bytecode.Position) (int, error) {
 	r := marshalCodeReader{data: data}
 	count := 0
@@ -552,7 +562,8 @@ func marshal_decode_trusted_code(con *marshalCodeConstructor, static bool) error
 		return err
 	}
 	linetable := PyBytes_AS_STRING(con.linetable)
-	if err := marshal_check_linetable(linetable, len(instrs), con.firstlineno); err != nil {
+	n := len(instrs) + bytecode.CountStores(instrs, PyBytes_GET_SIZE(con.localspluskinds))
+	if err := marshal_check_linetable(linetable, n, con.firstlineno); err != nil {
 		return err
 	}
 	handlers, err := marshal_read_exceptiontable(PyBytes_AS_STRING(con.exceptiontable))
@@ -589,7 +600,7 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	linetable := PyBytes_AS_STRING(con.linetable)
 	// The positions are decoded for bytecode.Validate only: the code
 	// object keeps their encoding (PyCodeObject.coLinetable).
-	positions, err := marshal_append_linetable(v.positionsMem, linetable, len(instrs), con.firstlineno)
+	positions, err := marshal_append_linetable(v.positionsMem, linetable, len(instrs)+bytecode.CountStores(instrs, len(kinds)), con.firstlineno)
 	if err != nil {
 		return err
 	}

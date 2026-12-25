@@ -156,11 +156,11 @@ var fastForms = [fastNum]aotForm{
 	fastOdd:  {ops: "Nop 1:LoadInt Eq JumpIfFalse LoadCommonConstant Return 6:LoadGlobal LoadNull LoadInt Subtract 10:Call Return"},
 	fastStep: {ops: "Nop 1:Move LoadGlobal Multiply Return"},
 	fastTotal: {ops: "Nop 1:LoadInt Move LoadGlobal LoadNull Move Call GetIter" +
-		" 8:ForIter Move 10:Move LoadGlobal LoadNull Move 14:Call 15:InplaceAdd Move 17:JumpBackward Return"},
+		" 8:ForIter Move 10:Move LoadGlobal LoadNull Move 14:Call 15:InplaceAdd 16:JumpBackward Return"},
 	fastFill: {ops: "Nop 1:LoadGlobal LoadNull Move Call GetIter" +
 		" 6:ForIter Move 8:LoadInt Add Move StoreItem 12:JumpBackward 13:FloorDivide Return"},
 	fastChain: {ops: "Nop 1:GetItem LoadInt Add Move StoreItem 6:LoadInt Eq JumpIfFalse 9:LoadInt FloorDivide Return" +
-		" 12:LoadGlobal LoadNull Move LoadInt Subtract Move 18:Call Move 20:GetItem Add Move StoreItem 24:LoadInt Add Return"},
+		" 12:LoadGlobal LoadNull Move LoadInt Subtract Move 18:Call 19:GetItem Add Move StoreItem 23:LoadInt Add Return"},
 	fastGuarded: {ops: "Nop 1:LoadInt Eq JumpIfFalse 4:LoadInt FloorDivide Return Eq JumpIfFalse Nop" +
 		" 10:LoadGlobal LoadNull LoadInt Subtract Move Move 16:Call 17:LoadInt Add Return" +
 		" 20:LoadGlobal LoadNull LoadInt Subtract Move Move 26:Call 27:LoadInt Add Return" +
@@ -491,7 +491,7 @@ header:
 	}
 	t = sum
 	if fastLook() || aotrt.Breaker(ts) {
-		goto stop17
+		goto stop16
 	}
 	goto header
 stop1:
@@ -538,9 +538,9 @@ stop15:
 		rec.Int(in.c(15), x)
 	}
 	return 0, aotrt.Deopt
-stop17:
+stop16:
 	{
-		rec := before(ts, fastTotal, 17)
+		rec := before(ts, fastTotal, 16)
 		rec.Int(0, n)
 		rec.Int(1, t)
 		rec.Int(2, i)
@@ -702,20 +702,20 @@ func goChain(ts *aotrt.Thread, room int, xs aotrt.Value, n, d int64) (r int64, s
 	}
 	v, ok = aotrt.ListItem(xs, n)
 	if !ok || fastLook() {
-		goto stop20
+		goto stop19
 	}
 	x, ok = aotrt.AsInt(v)
 	if !ok {
-		goto stop20
+		goto stop19
 	}
 	x, ok = aotrt.AddInt(x, r)
 	if !ok {
-		goto stop20
+		goto stop19
 	}
 	aotrt.ListSetItem(xs, n, aotrt.Int(x))
 	x, ok = aotrt.AddInt(r, 1)
 	if !ok || fastLook() {
-		goto stop24
+		goto stop23
 	}
 	return x, aotrt.Returned
 stop1:
@@ -758,18 +758,18 @@ call18:
 		rec.Int(2, d)
 	}
 	return 0, aotrt.Deopt
-stop20:
+stop19:
 	{
-		rec := before(ts, fastChain, 20)
+		rec := before(ts, fastChain, 19)
 		rec.Value(0, xs)
 		rec.Int(1, n)
 		rec.Int(2, d)
 		rec.Int(3, r)
 	}
 	return 0, aotrt.Deopt
-stop24:
+stop23:
 	{
-		rec := before(ts, fastChain, 24)
+		rec := before(ts, fastChain, 23)
 		rec.Value(0, xs)
 		rec.Int(1, n)
 		rec.Int(2, d)
@@ -1401,9 +1401,9 @@ for name, call in calls:
 	fastRecorded(t, fastEven, 1, 6, 10)
 	fastRecorded(t, fastOdd, 1, 6, 10)
 	fastRecorded(t, fastStep, 1)
-	fastRecorded(t, fastTotal, 1, 8, 10, 14, 15, 17)
+	fastRecorded(t, fastTotal, 1, 8, 10, 14, 15, 16)
 	fastRecorded(t, fastFill, 1, 6, 8, 12, 13)
-	fastRecorded(t, fastChain, 1, 6, 9, 12, 18, 20, 24)
+	fastRecorded(t, fastChain, 1, 6, 9, 12, 18, 19, 23)
 	fastRecorded(t, fastGuarded, 1, 4, 10, 16, 17, 20, 26, 27)
 	fastRecorded(t, fastTick, 1, 4)
 	fastRecorded(t, fastNorm, 1)

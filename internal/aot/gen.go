@@ -684,6 +684,10 @@ type funcGen struct {
 	names, callsFast, compares bool
 	// asked says that the instruction has had the closure checked.
 	asked bool
+	// waits says that the result of the instruction, waiting, is not assigned
+	// yet (resultWaits).
+	waits   bool
+	waiting waitingResult
 	// expects are the registers whose values the code of the instruction that
 	// is written has in variables of its own, as numbers (rules_any.go).
 	expects   map[int]operand
@@ -1017,6 +1021,14 @@ func (fg *funcGen) isZero(pc, r int) string {
 // never returns have no variable. (A kind of several variables is assigned
 // variable by variable: partVar.)
 func (fg *funcGen) assign(r int, k Kind, expr string) {
+	if fg.waits && r == fg.waiting.reg {
+		fg.waiting.kind = k
+		if len(layouts[k].vars) == 1 {
+			fg.waiting.name = fg.temp(goType(k))
+			fg.line("%s = %s", fg.waiting.name, expr)
+		}
+		return
+	}
 	switch vars := layouts[k].vars; len(vars) {
 	case 0:
 	case 1:
@@ -1142,14 +1154,14 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 
 // writeState writes the code that writes the state before instruction q to
 // the frame: the locals that may differ from the frame and the live
-// temporaries.
-func (fg *funcGen) writeState(w *bytes.Buffer, q int) {
+// temporaries, which are live.
+func (fg *funcGen) writeState(w *bytes.Buffer, q int, live []int32) {
 	if fg.loop != nil {
-		fg.loopState(w, -1, q, fg.fn.Instrs[q].Live)
+		fg.loopState(w, -1, q, live)
 		return
 	}
 	fg.writeLocals(w, q, fg.dirty[q])
-	for _, r := range fg.fn.Instrs[q].Live {
+	for _, r := range live {
 		fg.setTemp(w, q, int(r))
 	}
 }
@@ -1371,7 +1383,7 @@ func (fg *funcGen) generate() error {
 		}
 		fg.line("if aotrt.Breaker(ts) {\ngoto p0\n}\nq0:")
 		fg.tail.WriteString("p0:\n")
-		fg.pendingWork(0, 0, first, "q0")
+		fg.pendingWork(0, 0, first, "q0", nil)
 	}
 	for pc := range fg.co.Instrs {
 		if !fg.reach[pc] {
@@ -1445,7 +1457,7 @@ func (fg *funcGen) generate() error {
 			fg.record(&fg.tail, "Before", q, fn.Instrs[q].Live, "")
 			continue
 		}
-		fg.writeState(&fg.tail, q)
+		fg.writeState(&fg.tail, q, fn.Instrs[q].Live)
 		fmt.Fprintf(&fg.tail, "return %s\n", fg.cont(q))
 	}
 	return nil
@@ -1728,14 +1740,41 @@ func varOrder(name string) string {
 // pendingAfter writes the check that ends the interpreter's call of a
 // builtin at pc (_CHECK_PERIODIC): the work is done with the call's result
 // written, and the code goes on at the next instruction, at q<pc>.
+//
+// A result for a local waits in a variable of its own until the work is done
+// (resultWaits): the local has its old value for the code that runs.
 func (fg *funcGen) pendingAfter(pc int) {
+	if fg.waits {
+		fg.waits = false
+		fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\nq%d:", pc, pc)
+		fmt.Fprintf(&fg.tail, "p%d:\n", pc)
+		fg.pendingWork(pc, pc, pc+1, fmt.Sprintf("q%d", pc), &fg.waiting)
+		fg.assign(fg.waiting.reg, fg.waiting.kind, fg.waiting.name)
+		return
+	}
 	if fg.loop == nil { // loopMoves comes after the work
 		fg.body.WriteString(fg.moves(pc, pc+1))
 		fg.moved = true
 	}
 	fg.line("if aotrt.Pending(ts) {\ngoto p%d\n}\nq%d:", pc, pc)
 	fmt.Fprintf(&fg.tail, "p%d:\n", pc)
-	fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc))
+	fg.pendingWork(pc, pc+1, pc+1, fmt.Sprintf("q%d", pc), nil)
+}
+
+// waitingResult is the result of a call that waits for the pending work: the
+// local that it is for, its kind, and the variable that has it, if any.
+type waitingResult struct {
+	reg  int
+	kind Kind
+	name string
+}
+
+// resultWaits has assign keep the result of the call in for pendingAfter, when
+// the call writes it to a local.
+func (fg *funcGen) resultWaits(in bytecode.Instr) {
+	if fg.waits = fg.framed() && in.StoresVariable(fg.nloc); fg.waits {
+		fg.waiting = waitingResult{reg: int(in.A), kind: KindNever}
+	}
 }
 
 // pendingWork writes, at the block p<pc> of the tail, the pending work of
@@ -1752,23 +1791,38 @@ func (fg *funcGen) pendingAfter(pc int) {
 // such as the bounds of a counter, holds on, and none of them is used after
 // the call of DoPending, so that the code that goes on keeps them where it
 // had them. The caller writes the label p<pc>.
-func (fg *funcGen) pendingWork(pc, state, next int, resume string) {
+//
+// result is the result of a call that waits until the work is done, or nil:
+// the state is then the one before the call, but without its arguments.
+func (fg *funcGen) pendingWork(pc, state, next int, resume string, result *waitingResult) {
 	w := &fg.tail
 	stop := fmt.Sprintf("w%d", pc)
 	if fg.g.opts.Counters {
 		fmt.Fprintf(w, "aotCountPending(%d, %d)\n", fg.gf.index, pc)
 	}
-	same := ""
+	after := state // what goes on after the work
+	if result != nil {
+		after = next
+	}
+	same, live := "", fg.fn.Instrs[after].Live
 	if fg.loop == nil {
-		fg.writeState(w, state)
+		fg.writeState(w, state, live)
 		fg.writeHeld(w, pc)
 	} else {
-		same = fg.loopPending(w, pc, state, stop)
+		same = fg.loopPending(w, pc, state, live, stop)
 	}
-	same = fg.namesHold(state, fg.fn.Instrs[state].Live, fg.closureChecked(state), fg.gotoStop(StopPendingLocals, pc, stop)) + same
+	same = fg.namesHold(after, live, fg.closureChecked(after), fg.gotoStop(StopPendingLocals, pc, stop)) + same
 	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\n%s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
 		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), same, resume)
-	fmt.Fprintf(w, "%s:\nreturn %s\n", stop, fg.afterAt(pc, next))
+	fmt.Fprintf(w, "%s:\n", stop)
+	if result != nil {
+		args := []string{strconv.Itoa(result.reg)}
+		if result.name != "" {
+			args = append(args, result.name)
+		}
+		fmt.Fprintf(w, "%s, %s)\n", layouts[result.kind].set, strings.Join(args, ", "))
+	}
+	fmt.Fprintf(w, "return %s\n", fg.afterAt(pc, next))
 }
 
 // A genericOp is an operation that a function of the interpreter does, which

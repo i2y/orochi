@@ -756,7 +756,13 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	flags := computeCodeFlags(c)
 	nparams := md.posonly + md.argcount + md.kwonly + boolInt(flags&CO_VARARGS != 0) + boolInt(flags&CO_VARKEYWORDS != 0)
 	g.optimizeCodeUnit(len(md.varnames.order), nparams)
-	instrs, positions, handlers := g.toInstructionSequence()
+	shared := make(map[int32]bool)
+	for i, name := range md.varnames.order {
+		if _, ok := md.cellvars.index[name]; ok {
+			shared[int32(i)] = true
+		}
+	}
+	instrs, positions, handlers := g.toInstructionSequence(shared)
 
 	// Final localsplus layout. Cell and free logical indexes are the indexes
 	// CPython assigns before fix_cell_offsets; the same adjustment is made here.

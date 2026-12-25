@@ -172,9 +172,12 @@ type Code struct {
 	// NRegs is the number of temporary registers after the localsplus.
 	NRegs int
 
-	Consts    []Const
-	Names     []string
-	Instrs    []Instr
-	Positions []Position // one per instruction
+	Consts []Const
+	Names  []string
+	Instrs []Instr
+	// Positions has one position for each instruction, and after them one for
+	// each store that an instruction does itself (Instr.StoresVariable), in
+	// the order of the instructions: that of the variable.
+	Positions []Position
 	Handlers  []Handler
 }

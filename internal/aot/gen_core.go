@@ -137,7 +137,7 @@ func emitJumpBackward(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error
 	fg.line("if aotrt.Breaker(ts) {\ngoto p%d\n}\nr%d:", pc, pc)
 	fg.line("%s", fg.goTo(pc, int(in.A)))
 	fmt.Fprintf(&fg.tail, "p%d:\n", pc)
-	fg.pendingWork(pc, pc, int(in.A), fmt.Sprintf("r%d", pc))
+	fg.pendingWork(pc, pc, int(in.A), fmt.Sprintf("r%d", pc), nil)
 	return nil
 }
 
@@ -556,6 +556,7 @@ func emitCallMath(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	if err != nil {
 		return err
 	}
+	fg.resultWaits(in)
 	if err := fg.callMath(pc, int(in.A), args, call); err != nil {
 		return err
 	}
@@ -630,6 +631,7 @@ func (fg *funcGen) callMath(pc, A int, args []int, call *Call) error {
 // that (compareRoom).
 func (fg *funcGen) builtinCall(pc int, in bytecode.Instr, name string, compute func()) {
 	fg.isBuiltin(pc, int(in.B), name)
+	fg.resultWaits(in)
 	compute()
 	if fg.framed() {
 		fg.pendingAfter(pc)

@@ -635,16 +635,16 @@ func (fg *funcGen) assembleLoop() {
 }
 
 // loopPending writes the state before the pending work at the instruction pc,
-// where the instruction state comes next, and returns the code that looks
-// whether the work changed what the Go holds.
-func (fg *funcGen) loopPending(w *bytes.Buffer, pc, state int, stop string) string {
+// where the instruction state comes next and the temporaries live are live, and
+// returns the code that looks whether the work changed what the Go holds.
+func (fg *funcGen) loopPending(w *bytes.Buffer, pc, state int, live []int32, stop string) string {
 	held, slot, before := fg.loop.held[pc], func(r int) Slot { return fg.slot(pc, r) }, -1
 	if state != pc {
 		// The instruction is done, and what follows has not its values yet.
 		_, held = fg.loopAfter(pc, state)
 		slot, before = func(r int) Slot { return fg.fn.slotAfter(pc, state, r) }, pc
 	}
-	fg.loopState(w, before, state, fg.fn.Instrs[state].Live)
+	fg.loopState(w, before, state, live)
 	return fg.sameNames(pc, held, slot, stop)
 }
 

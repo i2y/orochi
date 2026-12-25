@@ -105,3 +105,28 @@ def held(n: int, xs: list[int]) -> int:
         xs[1] = same(min(i, n))
         i += 1
     return n
+
+
+def stored(n: int) -> int:
+    # A handler that runs at the end of the call of abs finds the value that k
+    # had before, and what it writes there the result replaces.
+    s = 0
+    i = 0
+    while i < n:
+        k = -1
+        k = abs(i - 5)
+        s += k
+        i += 1
+    return s
+
+
+def kept(n: int) -> int:
+    # A handler that raises there leaves k as it was.
+    k = 0
+    for i in range(n):
+        k = -1
+        try:
+            k = abs(i - 5)
+        except ValueError:
+            return k
+    return 1

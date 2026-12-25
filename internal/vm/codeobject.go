@@ -144,7 +144,8 @@ type PyCodeObject struct {
 	coFilename              *StrObject
 	coName                  *StrObject
 	coQualname              *StrObject
-	// coPositions holds the position of each instruction once they are
+	// coPositions holds the position of each instruction, and of each store
+	// that is a part of one (bytecode.Code.Positions), once they are
 	// decoded, and coLinetable their encoding (marshal_code.go's
 	// linetable), relative to coFirstlineno, for a code object that
 	// marshal read, which decodes them at their first need (positions):
@@ -1480,11 +1481,7 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 		// orochi: positions that marshal read are decoded here, to be
 		// compacted, as before they were decoded at their first need.
 		if con.encoded {
-			n := len(con.code)
-			if con.codeEnc != "" {
-				n = marshal_count_code(con.codeEnc)
-			}
-			con.linetable = marshal_decode_linetable(con.linetableEnc, n, con.firstlineno)
+			con.linetable = marshal_decode_linetable(con.linetableEnc, con.firstlineno)
 			con.linetableEnc, con.encoded = "", false
 		}
 		if con.ownSlices {
@@ -1753,7 +1750,7 @@ type branchesiterator struct {
 func branchesiter_next(ts *ThreadState, self Value) Value {
 	bi := cast[branchesiterator](self.O)
 	u := bi.bi_code.units()
-	for bi.bi_offset < len(u.main) {
+	for bi.bi_offset < bi.bi_code.ninstrs() {
 		pc := bi.bi_offset
 		bi.bi_offset++
 		if pc > 0 && u.jumpUnit(pc) == u.jumpUnit(pc-1) {

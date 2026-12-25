@@ -112,9 +112,9 @@ const (
 	// loop while BRANCH_LEFT is active: CPython's NOT_TAKEN after END_SEND.
 	monWrapNotTaken = 1 << 5
 	// monWrapAfterCall is on the instruction after a call whose result nothing
-	// reads, or that is written to a local variable, while INSTRUCTION is
-	// active: CPython has a POP_TOP or STORE_FAST on the line of the call,
-	// where a trace function that the call has set sees the first opcode event.
+	// reads, and after an instruction that writes its result to a variable,
+	// while INSTRUCTION is active: CPython has a POP_TOP or STORE_FAST there,
+	// where a trace function that a call has set sees the first opcode event.
 	monWrapAfterCall = 1 << 6
 	// monWrapStale is on an instruction that may need fewer of these since a tool
 	// has disabled an event (rewrap).
@@ -129,8 +129,9 @@ const (
 	// monPendingJump: a comparison with bytecode.InstrFlagJumpAfter runs, and
 	// the JUMP event comes after it.
 	monPendingJump = 1 << 0
-	// monPendingInstruction: a call runs that is before an instruction with
-	// monWrapAfterCall.
+	// monPendingInstruction: the instruction runs that is before one with
+	// monWrapAfterCall. When it writes a variable, the frame object has the
+	// value that the variable had (PyFrameObject.fKept).
 	monPendingInstruction = 1 << 1
 	// monPendingRedirect: a callback has assigned f_lineno, so the frame goes on
 	// at its instrPtr, with the registers of that instruction.
@@ -179,7 +180,7 @@ type pyCodeMonitoring struct {
 	// CPython instruments the code at once, also that of a waiting function.
 	localChanged bool
 	// disabled holds the tools whose callback returned DISABLE: for each event
-	// for which one did so, a row with a byte for each instruction.
+	// for which one did so, a row with a byte for each instruction and store.
 	// disabledRows has the numbers of the rows, from 1.
 	disabled     []uint8
 	disabledRows [_PY_MONITORING_LOCAL_EVENTS]uint8
@@ -197,6 +198,12 @@ type pyCodeMonitoring struct {
 	generic     []bytecode.Instr
 	// wrappers is the per-instruction monWrap* mask, parallel to generic.
 	wrappers []uint16
+	// stores has the index of the store that each instruction does itself
+	// (bytecode.StoreIndex), while INSTRUCTION is active.
+	stores []int32
+	// places is the number of the instructions and of the stores that they do
+	// themselves: each has bits of its own in disabled.
+	places int
 	// lines is CPython's initialize_lines decision for each instruction, and how
 	// it is reached (lineStart and the others in monitoring_lines.go).
 	lines []uint8
@@ -229,13 +236,22 @@ func (md *pyCodeMonitoring) setResumed(pc int) {
 	md.resumed[pc] = true
 }
 
-// pendingInstruction returns monPendingInstruction for a call at pc that has
-// monWrapAfterCall on the instruction after it, and else 0.
+// pendingInstruction returns monPendingInstruction for an instruction at pc that
+// has monWrapAfterCall on the one after it, and else 0.
 func (md *pyCodeMonitoring) pendingInstruction(pc int) uint8 {
 	if pc+1 < len(md.wrappers) && md.wrappers[pc+1]&monWrapAfterCall != 0 {
 		return monPendingInstruction
 	}
 	return 0
+}
+
+// storeTools returns the tools of the INSTRUCTION event of the store that the
+// instruction pc does itself.
+func (md *pyCodeMonitoring) storeTools(pc int) uint8 {
+	if pc >= len(md.stores) {
+		return 0
+	}
+	return md.eventTools(PY_MONITORING_EVENT_INSTRUCTION, int(md.stores[pc]))
 }
 
 // sendTo returns the index of the SEND that ends at pc.
@@ -263,15 +279,15 @@ func monitoringEventTools(co *PyCodeObject, event, pc int) uint8 {
 // _PY_MONITORING_LOCAL_EVENTS.
 func (md *pyCodeMonitoring) eventTools(event, pc int) uint8 {
 	tools := md.active[event]
-	if row := int(md.disabledRows[event]); row != 0 && tools != 0 && uint(pc) < uint(len(md.generic)) {
-		tools &^= md.disabled[(row-1)*len(md.generic)+pc]
+	if row := int(md.disabledRows[event]); row != 0 && tools != 0 && uint(pc) < uint(md.places) {
+		tools &^= md.disabled[(row-1)*md.places+pc]
 	}
 	return tools
 }
 
 // disable takes tool from those that have event at pc.
 func (md *pyCodeMonitoring) disable(event, pc, tool int) {
-	n := len(md.generic)
+	n := md.places
 	if uint(pc) >= uint(n) {
 		return
 	}
@@ -362,13 +378,12 @@ func updateActiveMonitors(interp *Interpreter, co *PyCodeObject, md *pyCodeMonit
 
 // monitoringDropsResult reports whether in is a call whose result is not in
 // live, the registers that are read after it.
-func monitoringDropsResult(co *PyCodeObject, in *bytecode.Instr, live []uint64) bool {
-	switch in.Op.Base() {
+func monitoringDropsResult(in *bytecode.Instr, live []uint64) bool {
+	switch in.Op {
 	case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx:
-	default:
-		return false
+		return !jumpBitSet(live, int(in.A))
 	}
-	return int(in.A) < co.coNlocalsplus || !jumpBitSet(live, int(in.A))
+	return false
 }
 
 // isComparisonOp reports whether op is one of the comparisons, to whose flags
@@ -471,6 +486,9 @@ func instrumentCode(co *PyCodeObject, md *pyCodeMonitoring, general []int) {
 	restoreCodeInstructions(co, md)
 	aotUninstall(co)
 	md.generic = bytecode.Generalize(co.code, len(co.coConsts.ObItem), codeConstantPool(co))
+	if md.places == 0 {
+		md.places = len(md.generic) + bytecode.CountStores(md.generic, co.coNlocalsplus)
+	}
 	if md.active[PY_MONITORING_EVENT_LINE] != 0 && len(md.lines) != len(md.generic) {
 		md.lines = initializeMonitoringLines(co, md.generic)
 	}
@@ -478,13 +496,21 @@ func instrumentCode(co *PyCodeObject, md *pyCodeMonitoring, general []int) {
 	wrap := make([]uint16, len(md.generic))
 	any := false
 	first := int(co.coFirsttraceable)
+	md.stores = nil
 	if md.active[PY_MONITORING_EVENT_INSTRUCTION] != 0 {
+		md.stores = make([]int32, len(md.generic))
+		store := int32(len(md.generic))
+		for pc := range md.generic {
+			if md.stores[pc] = store; md.generic[pc].StoresVariable(co.coNlocalsplus) {
+				store++
+			}
+		}
 		liveIn := jumpLiveInRegisters(co, co.coExceptiontable)
 		for pc := max(first, 1); pc < len(wrap); pc++ {
 			// A NOP without a line is CPython's POP_TOP itself, where more
 			// than one path drops a value (a and f()).
-			if !(md.generic[pc].Op == bytecode.OpNop && monitoringLine(co, pc) < 0) &&
-				monitoringDropsResult(co, &md.generic[pc-1], liveIn[pc]) {
+			if md.generic[pc-1].StoresVariable(co.coNlocalsplus) ||
+				!(md.generic[pc].Op == bytecode.OpNop && monitoringLine(co, pc) < 0) && monitoringDropsResult(&md.generic[pc-1], liveIn[pc]) {
 				wrap[pc] = monWrapAfterCall
 			}
 		}
@@ -595,11 +621,20 @@ func (md *pyCodeMonitoring) wrapOf(co *PyCodeObject, pc int, some uint16) uint16
 			}
 		}
 	}
-	if md.eventTools(PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
+	if md.eventTools(PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 ||
+		in.StoresVariable(co.coNlocalsplus) && md.storeTools(pc) != 0 { // monitoringPendInstruction
 		wrap |= monWrapInstruction
 	}
-	if some&monWrapAfterCall != 0 && md.eventTools(PY_MONITORING_EVENT_INSTRUCTION, pc-1) != 0 {
-		wrap |= monWrapAfterCall
+	if some&monWrapAfterCall != 0 {
+		tools := uint8(0)
+		if md.generic[pc-1].StoresVariable(co.coNlocalsplus) {
+			tools = md.storeTools(pc - 1)
+		} else {
+			tools = md.eventTools(PY_MONITORING_EVENT_INSTRUCTION, pc-1)
+		}
+		if tools != 0 {
+			wrap |= monWrapAfterCall
+		}
 	}
 	if some&monWrapNotTaken != 0 && md.eventTools(PY_MONITORING_EVENT_BRANCH_LEFT, md.sendTo(pc)) != 0 {
 		wrap |= monWrapNotTaken
@@ -751,7 +786,7 @@ func monitoringEnableChangedTools(md *pyCodeMonitoring, was *[_PY_MONITORING_LOC
 	if *was == md.active {
 		return
 	}
-	n := len(md.generic)
+	n := md.places
 	for event, row := range md.disabledRows {
 		if row == 0 {
 			continue
@@ -845,9 +880,11 @@ func instrumentExecutingCode(interp *Interpreter, only *PyCodeObject) {
 		// The event after a call is only for a call that runs now: one
 		// that has ended while the tool was off has none left, and the
 		// frame may come to the instruction after it on another way.
-		frame.monPending &^= monPendingInstruction
-		if md := co.coMonitoring; md != nil {
-			frame.monPending |= md.pendingInstruction(frame.instrPtr)
+		if !frame.atStore() {
+			monitoringForgetStore(frame)
+			if md := co.coMonitoring; md != nil {
+				monitoringPendInstruction(frame, co, md, frame.instrPtr)
+			}
 		}
 	})
 }
@@ -1197,6 +1234,12 @@ func monitoringDisable(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeOb
 		return 0
 	}
 	md.disable(event, pc, tool)
+	if pc >= len(md.generic) {
+		// The INSTRUCTION event of the store of the instruction that frame is at.
+		md.stale(frame.instrPtr)
+		md.stale(frame.instrPtr + 1)
+		return 0
+	}
 	// The instruction that runs now goes on as the one that it was when it began.
 	md.stale(pc)
 	switch event {
@@ -1924,6 +1967,9 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	}
 	if !ts.monitoringActive {
 		// The first run of a FOR_ITER since it had events: C calls a generator there.
+		if frame.monPending&monPendingInstruction != 0 {
+			monitoringForgetStore(frame)
+		}
 		frame.monPending = 0
 		if md.wrappers[pc]&monWrapWarmup != 0 {
 			frame.monPending = monPendingWarmup
@@ -1949,10 +1995,17 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	pending := frame.monPending
 	if pending != 0 {
 		frame.monPending = 0
-		if pending&monPendingInstruction != 0 && kinds&monWrapAfterCall != 0 {
+		if pending&monPendingInstruction != 0 && kinds&monWrapAfterCall == 0 {
+			monitoringForgetStore(frame)
+		} else if pending&monPendingInstruction != 0 {
 			frame.instrPtr = pc - 1
-			failed := monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1, Py_None) != 0
-			frame.monPending = 0
+			failed := false
+			if md.generic[pc-1].StoresVariable(co.coNlocalsplus) {
+				failed = monitoringStore(ts, frame, co, md, pc-1) != 0
+			} else {
+				failed = monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1, Py_None) != 0
+				frame.monPending = 0
+			}
 			if failed {
 				return pc - 1, monStepFailed
 			}
@@ -2016,7 +2069,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		if monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc) != 0 {
 			return frame.instrPtr, monStepFailed
 		}
-		frame.monPending |= md.pendingInstruction(pc)
+		monitoringPendInstruction(frame, co, md, pc)
 	}
 
 	generic := &md.generic[pc]
@@ -2075,6 +2128,95 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 		}
 	}
 	return pc, monStepRun
+}
+
+// monitoringPendInstruction notes that the instruction at pc of frame, which
+// runs co, has an INSTRUCTION event after it. When it writes a variable, that
+// event shows the variable as it is before the store: the frame object keeps the
+// value for it.
+func monitoringPendInstruction(frame *_PyInterpreterFrame, co *PyCodeObject, md *pyCodeMonitoring, pc int) {
+	pending := md.pendingInstruction(pc)
+	if pending == 0 {
+		return
+	}
+	frame.monPending |= pending
+	if in := &md.generic[pc]; in.StoresVariable(co.coNlocalsplus) {
+		f := _PyFrame_GetFrameObject(frame)
+		f.fKeptAt, f.fKept = in.A+1, frame.localsplus[in.A]
+	}
+}
+
+// monitoringStore fires the INSTRUCTION event of the store that the instruction
+// at pc of frame has done itself. CPython's STORE_FAST comes after the event, so
+// the variable has its old value meanwhile, and keeps it when a callback raises.
+// It returns -1 with an exception set then, and leaves the frame at the store
+// (atStore) for the traceback.
+func monitoringStore(ts *ThreadState, frame *_PyInterpreterFrame, co *PyCodeObject, md *pyCodeMonitoring, pc int) int {
+	a := md.generic[pc].A
+	f := _PyFrame_GetFrameObject(frame)
+	res := frame.localsplus[a]
+	frame.localsplus[a] = f.fKept
+	f.fKeptAt, f.fKept = frameAtStore, NULL
+	n := ts.holdResult(res)
+	frame.monPending = 0
+	failed := monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, monitoringStoreIndex(co, pc)) != 0
+	ts.dropResults(n)
+	if failed {
+		return -1
+	}
+	frame.monPending = 0
+	f.fKeptAt = 0
+	frame.localsplus[a] = res
+	return 0
+}
+
+// monitoringStoreIndex returns the index of the store that the instruction at pc
+// of co, which has been instrumented, does itself.
+func monitoringStoreIndex(co *PyCodeObject, pc int) int {
+	if md := co.coMonitoring; pc < len(md.stores) {
+		return int(md.stores[pc])
+	}
+	return bytecode.StoreIndex(monitoringBaseInstructions(co), co.coNlocalsplus, pc)
+}
+
+// monitoringLasti returns the index of the instruction that frame is at, or of its
+// store, for the RERAISE of a handler, which gives it to monitoringSetLasti.
+func monitoringLasti(frame *_PyInterpreterFrame) int {
+	if frame.atStore() {
+		return monitoringStoreIndex(asCode(frame.fExecutable), frame.instrPtr)
+	}
+	return frame.instrPtr
+}
+
+// monitoringSetLasti puts frame back at the instruction or the store lasti.
+func monitoringSetLasti(frame *_PyInterpreterFrame, lasti int) {
+	frame.instrPtr, frame.monPending = lasti, monKeepRegisters
+	co := asCode(frame.fExecutable)
+	store := len(co.code)
+	if lasti < store {
+		return
+	}
+	instrs := monitoringBaseInstructions(co)
+	for pc := range instrs {
+		if !instrs[pc].StoresVariable(co.coNlocalsplus) {
+			continue
+		}
+		if store == lasti {
+			frame.instrPtr = pc
+			_PyFrame_GetFrameObject(frame).fKeptAt = frameAtStore
+			return
+		}
+		store++
+	}
+}
+
+// monitoringForgetStore is called when the instruction of frame has raised, or a
+// callback of the event of its store: no event of a store comes after it.
+func monitoringForgetStore(frame *_PyInterpreterFrame) {
+	frame.monPending &^= monPendingInstruction
+	if f := frame.frameObj; f != nil && f.fKeptAt > 0 {
+		f.fKeptAt, f.fKept = 0, NULL
+	}
 }
 
 // monitoringNotRun is called when a callback of the events before the
@@ -2216,6 +2358,13 @@ func monitoringFireCurrentExceptionActive(ts *ThreadState, frame *_PyInterpreter
 		return 0
 	}
 	PyErr_SetRaisedException(ts, exc)
+	if frame.atStore() {
+		if pc == frame.instrPtr { // not that of a RERAISE
+			pc = monitoringStoreIndex(asCode(frame.fExecutable), pc)
+		}
+	} else if frame.monPending&monPendingInstruction != 0 {
+		monitoringForgetStore(frame)
+	}
 	return monitoringFireProtected(ts, frame, event, pc, exc)
 }
 

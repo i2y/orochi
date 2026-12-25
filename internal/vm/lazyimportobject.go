@@ -37,12 +37,12 @@ type lazyImportDeclaration struct {
 	name     *StrObject
 	// line is the line of the instruction, when linetable is empty.
 	line int
-	// linetable is the encoded positions of the ninstr instructions of a
-	// code object that marshal read and nothing has decoded yet, as most
-	// placeholders never need the line.
-	linetable           string
-	ninstr, firstlineno int
-	instr               int
+	// linetable is the encoded positions of the instructions of a code object
+	// that marshal read and nothing has decoded yet, as most placeholders
+	// never need the line.
+	linetable   string
+	firstlineno int
+	instr       int
 }
 
 // newLazyImportDeclaration returns the location of the instruction that
@@ -55,7 +55,7 @@ func newLazyImportDeclaration(frame *_PyInterpreterFrame) *lazyImportDeclaration
 		instr:    _PyInterpreterFrame_LASTI(frame),
 	}
 	if co.coPositions.Load() == nil && co.coLinetable != "" {
-		d.linetable, d.ninstr, d.firstlineno = co.coLinetable, co.ninstrs(), co.coFirstlineno
+		d.linetable, d.firstlineno = co.coLinetable, co.coFirstlineno
 	} else {
 		d.line = codeLine(co, d.instr)
 	}
@@ -68,7 +68,7 @@ func (d *lazyImportDeclaration) lineno() int {
 	if d.linetable == "" {
 		return d.line
 	}
-	positions := marshal_decode_linetable(d.linetable, d.ninstr, d.firstlineno)
+	positions := marshal_decode_linetable(d.linetable, d.firstlineno)
 	if d.instr >= len(positions) {
 		return -1
 	}

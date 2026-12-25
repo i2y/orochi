@@ -91,6 +91,15 @@ type _PyInterpreterFrame struct {
 	localsplus []Value
 }
 
+// frameAtStore is the value of PyFrameObject.fKeptAt while its frame is at a store.
+const frameAtStore = -1
+
+// atStore reports whether frame is at the store that the instruction at its
+// instrPtr does itself (PyFrameObject.fKeptAt).
+func (frame *_PyInterpreterFrame) atStore() bool {
+	return frame.frameObj != nil && frame.frameObj.fKeptAt == frameAtStore
+}
+
 // registerSlice is the layout of localsplus, for a store of the slice that
 // needs no check of its bounds.
 type registerSlice struct {
@@ -520,7 +529,15 @@ type PyFrameObject struct {
 	// operands are those of an instruction that can enter a special method, as they
 	// were before f_locals wrote a register of the frame while it ran, or nil
 	// (keepOperands in specials.go).
-	operands     *[2]Value
+	operands *[2]Value
+	// fKeptAt is one more than the register of a variable, and fKept its value
+	// or NULL, while an instruction runs that writes it and that has an
+	// INSTRUCTION event after it (monitoringPendInstruction). fKeptAt is
+	// frameAtStore while the frame is at the store that the instruction at its
+	// instrPtr does itself: in the callbacks of the INSTRUCTION event of the store,
+	// and when one has raised, until the frame goes on. Else they are zero.
+	fKeptAt      int32
+	fKept        Value
 	fExtraLocals Value // Dict for locals set by users using f_locals, could be NULL
 	// This is purely for backwards compatibility for PyEval_GetLocals.
 	// PyEval_GetLocals requires a borrowed reference so the actual reference
@@ -573,6 +590,9 @@ func take_ownership(ts *ThreadState, f *PyFrameObject, frame *_PyInterpreterFram
 	f.fFrame = newFrame
 	newFrame.owner = FRAME_OWNED_BY_FRAME_OBJECT
 	newFrame.gen = nil // the frame object does not own the generator
+	if f.fKeptAt == frameAtStore {
+		newFrame.frameObj = f // for its f_lasti (atStore)
+	}
 	// orochi: C pretends that the first RESUME of an incomplete frame (a
 	// newly-created generator or coroutine frame) ran; orochi's frames are
 	// complete from their first instruction (_PyFrame_IsIncomplete).

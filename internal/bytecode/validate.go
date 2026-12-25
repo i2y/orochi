@@ -203,8 +203,8 @@ func validate(co *Code, specialized bool, npool int) error {
 	if co.NRegs < 0 {
 		return fmt.Errorf("bytecode: negative register count %d", co.NRegs)
 	}
-	if len(co.Positions) != len(co.Instrs) {
-		return fmt.Errorf("bytecode: %d instructions but %d positions", len(co.Instrs), len(co.Positions))
+	if stores := CountStores(co.Instrs, len(co.LocalsPlusNames)); len(co.Positions) != len(co.Instrs)+stores {
+		return fmt.Errorf("bytecode: %d instructions with %d stores but %d positions", len(co.Instrs), stores, len(co.Positions))
 	}
 	checkReg := func(pc int, what string, r int32, optional bool) error {
 		if r == -1 && optional {

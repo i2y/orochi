@@ -149,6 +149,9 @@ func traceback_tb_next_set(ts *ThreadState, op, value Value, closure any) int {
 // tbNext (NULL or a traceback).
 func _PyTraceBack_FromFrame(ts *ThreadState, tbNext Value, frame *PyFrameObject) Value {
 	addr := _PyInterpreterFrame_LASTI(frame.fFrame)
+	if frame.fKeptAt == frameAtStore {
+		addr = monitoringStoreIndex(_PyFrame_GetCode(frame.fFrame), addr)
+	}
 	if addr >= 0 {
 		addr += tbInstruction
 	}

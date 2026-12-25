@@ -65,6 +65,63 @@ for i in range(12):
     except NameError as e:
         print(type(e).__name__, e)
 `,
+	// A signal handler at the end of a call whose result is for a local finds the
+	// old value of it, also after it has raised, and the result replaces what the
+	// handler writes there.
+	"results": `
+import signal, time
+seen = set()
+hits = 0
+def handler(sig, frame):
+    global hits
+    if frame is None or frame.f_code not in codes or frame.f_lineno != frame.f_code.co_firstlineno + 4:
+        return
+    hits += 1
+    seen.add(frame.f_locals["k"])
+    if hits % 3 == 1:
+        frame.f_locals["k"] = 1000
+    elif hits % 3 == 2:
+        raise ValueError
+def plain(n):
+    s = 0
+    for i in range(n):
+        k = -1
+        k = abs(i - 5)
+        s += k
+    return s
+def steps(n):
+    s = 0
+    for i in range(n):
+        k = -1
+        k = abs(i - 5)
+        s += k
+    yield s
+def frame_of(e, code):
+    tb = e.__traceback__
+    while tb.tb_frame.f_code is not code:
+        tb = tb.tb_next
+    return tb.tb_frame
+codes = [plain.__code__, steps.__code__]
+def run(call, code):
+    global hits
+    hits, raised, wrong = 0, 0, set()
+    end = time.monotonic() + 20
+    while hits < 60 and time.monotonic() < end:
+        try:
+            r = call(20000)
+            if r != 199890030:
+                wrong.add(r)
+        except ValueError as e:
+            raised += 1
+            seen.add(frame_of(e, code).f_locals["k"])
+    print(hits >= 60, raised >= 20, wrong, seen)
+if hasattr(signal, "setitimer"):
+    signal.signal(signal.SIGALRM, handler)
+    signal.setitimer(signal.ITIMER_REAL, 0.0003, 0.0003)
+    run(plain, plain.__code__)
+    run(lambda n: next(steps(n)), steps.__code__)
+    signal.setitimer(signal.ITIMER_REAL, 0)
+`,
 	// Exceptions out of typed and of generic instructions, to handlers in the
 	// loop, around it and in the caller.
 	"handlers": `

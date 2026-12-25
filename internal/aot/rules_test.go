@@ -79,13 +79,13 @@ func TestGenericOperation(t *testing.T) {
 			src = after
 		}
 		for _, want := range []string{
-			"\taotrt.SetValue(f, 0, l0_s)\n\taotrt.SetInt(f, 1, l1_i)\n\taotrt.SetInt(f, 2, l2_j)\n\taotrt.SetPC(f, 4)\n" +
-				"\tx0v = aotrt.GetItem(ts, f, 4, l0_s, aotrt.Int(l2_j))\n\tif x0v.IsNULL() {\n\t\treturn aotrt.ContinueError(ts, f, 4)\n\t}\n" +
-				"\tif !aotrt.GoOn(ts, f) {\n\t\tgoto g4\n\t}\n",
-			"g4:\n\taotrt.SetValue(f, 3, x0v)\n\treturn aotrt.Continue(ts, f, 5)\n",
+			"\taotrt.SetValue(f, 0, l0_s)\n\taotrt.SetInt(f, 1, l1_i)\n\taotrt.SetInt(f, 2, l2_j)\n\taotrt.SetPC(f, 3)\n" +
+				"\tx0v = aotrt.GetItem(ts, f, 3, l0_s, aotrt.Int(l2_j))\n\tif x0v.IsNULL() {\n\t\treturn aotrt.ContinueError(ts, f, 3)\n\t}\n" +
+				"\tif !aotrt.GoOn(ts, f) {\n\t\tgoto g3\n\t}\n",
+			"g3:\n\taotrt.SetValue(f, 3, x0v)\n\treturn aotrt.Continue(ts, f, 4)\n",
 			"\tif aotrt.IsNone(t3v) {\n",
-			"\taotrt.SetInt(f, 1, l1_i)\n\taotrt.SetPC(f, 9)\n",
-			"g9:\n\taotrt.SetInt(f, 3, t3i)\n\taotrt.SetValue(f, 5, x0v)\n\treturn aotrt.Continue(ts, f, 10)\n",
+			"\taotrt.SetInt(f, 1, l1_i)\n\taotrt.SetPC(f, 8)\n",
+			"g8:\n\taotrt.SetInt(f, 3, t3i)\n\taotrt.SetValue(f, 5, x0v)\n\treturn aotrt.Continue(ts, f, 9)\n",
 			"\tt4b = aotrt.IsNone(t5v)\n",
 		} {
 			if !strings.Contains(string(src), want) {
