@@ -12,6 +12,7 @@
 //     which block as C's WAIT_LOCK does. A queue's count of waiters is
 //     atomic: C changes it under the lock of the queues but
 //     _queue_kill_and_wait reads it without that lock.
+//   - What a queue drops is freed when no mutex is locked (xidataDropped).
 //   - Memory: GLOBAL_MALLOC, PyMem_RawMalloc and their frees are Go
 //     allocations, so the allocation failures (ERR_QUEUE_ALLOC,
 //     ERR_QUEUES_ALLOC) do not happen.
@@ -263,6 +264,29 @@ func ensure_external_exc_types(ts *ThreadState, state *interpqueues_module_state
 	return 0
 }
 
+// xidataDropped is the data that items of queues or channels had, for release
+// once every mutex is unlocked. Its release can free another queue, which locks
+// the mutex of the queues. orochi: C frees it with the mutexes locked, and then
+// waits for itself for good.
+type xidataDropped []*_PyXIData_t
+
+// take takes the data out of an item that has it at p.
+func (d *xidataDropped) take(p **_PyXIData_t) {
+	if *p != nil {
+		*d = append(*d, *p)
+		*p = nil
+	}
+}
+
+// release frees the data. rt is the run, and ts may be nil, as in
+// interpchannels_release_xid_data.
+func (d xidataDropped) release(ts *ThreadState, rt *_PyRuntimeState) {
+	for i, data := range d {
+		d[i] = nil
+		interpchannels_release_xid_data(ts, rt, data, XID_IGNORE_EXC|XID_FREE)
+	}
+}
+
 func handle_queue_error(ts *ThreadState, err int, mod Value, qid int64) int {
 	if err == 0 {
 		return 0
@@ -354,7 +378,7 @@ func _queueitem_popped(ts *ThreadState, item *_queueitem,
 	_queueitem_free(ts, item)
 }
 
-func _queueitem_clear_interpreter(ts *ThreadState, item *_queueitem) int {
+func _queueitem_clear_interpreter(item *_queueitem, dropped *xidataDropped) int {
 	if item.data == nil {
 		// Its interpreter was already cleared (or it was never bound).
 		// For UNBOUND_REMOVE it should have been freed at that time.
@@ -368,7 +392,7 @@ func _queueitem_clear_interpreter(ts *ThreadState, item *_queueitem) int {
 	case UNBOUND_ERROR, UNBOUND_REPLACE:
 		// We won't need the cross-interpreter data later
 		// so we completely throw it away.
-		_queueitem_clear_data(ts, item)
+		dropped.take(&item.data)
 		return 0
 	default:
 		Py_FatalError("not reachable")
@@ -552,7 +576,7 @@ func _queue_get_count(queue *_queue, p_count *int) int {
 	return 0
 }
 
-func _queue_clear_interpreter(ts *ThreadState, queue *_queue, interpid int64) {
+func _queue_clear_interpreter(queue *_queue, interpid int64, dropped *xidataDropped) {
 	err := _queue_lock(queue)
 	if err == ERR_QUEUE_NOT_FOUND {
 		// The queue is already destroyed, so there's nothing to clear.
@@ -566,10 +590,11 @@ func _queue_clear_interpreter(ts *ThreadState, queue *_queue, interpid int64) {
 		next = item.next
 		remove := 0
 		if item.interpid == interpid {
-			remove = _queueitem_clear_interpreter(ts, item)
+			remove = _queueitem_clear_interpreter(item, dropped)
 		}
 		if remove != 0 {
-			_queueitem_free(ts, item)
+			dropped.take(&item.data)
+			item.next = nil
 			if prev == nil {
 				queue.items.first = next
 			} else {
@@ -644,17 +669,16 @@ func _queues_init(queues *_queues, mutex *sync.Mutex) {
 	}
 }
 
-func _queues_fini(ts *ThreadState, queues *_queues, p_mutex **sync.Mutex) {
-	mutex := queues.mutex
+// _queues_fini takes the queues out and returns them, for _queuerefs_clear once
+// no mutex is locked.
+func _queues_fini(queues *_queues) *_queueref {
+	queues.mutex.Lock()
+	defer queues.mutex.Unlock()
 
-	with_lock(mutex, func() {
-		if queues.count > 0 {
-			_queuerefs_clear(ts, queues.head)
-		}
-		*queues = _queues{}
-	})
-
-	*p_mutex = mutex
+	head := queues.head
+	queues.head = nil
+	queues.count = 0
+	return head
 }
 
 func _queues_next_id(queues *_queues) int64 { // needs lock
@@ -802,13 +826,13 @@ func _queues_list_all(queues *_queues, p_count *int64) []queue_id_and_info {
 }
 
 func _queues_clear_interpreter(ts *ThreadState, queues *_queues, interpid int64) {
-	queues.mutex.Lock()
-	defer queues.mutex.Unlock()
-
-	ref := queues.head
-	for ; ref != nil; ref = ref.next {
-		_queue_clear_interpreter(ts, ref.queue, interpid)
-	}
+	var dropped xidataDropped
+	with_lock(queues.mutex, func() {
+		for ref := queues.head; ref != nil; ref = ref.next {
+			_queue_clear_interpreter(ref.queue, interpid, &dropped)
+		}
+	})
+	dropped.release(ts, ts.interp.runtime)
 }
 
 /* "high"-level queue-related functions *************************************/
@@ -1118,13 +1142,14 @@ func interpqueues_globals_init(g *interpqueues_globals) int {
 }
 
 func interpqueues_globals_fini(ts *ThreadState, g *interpqueues_globals) {
-	g.mutex.Lock()
-	defer g.mutex.Unlock()
-	g.module_count--
-	if g.module_count == 0 {
-		var mutex *sync.Mutex
-		_queues_fini(ts, &g.queues, &mutex)
-	}
+	var head *_queueref
+	with_lock(&g.mutex, func() {
+		g.module_count--
+		if g.module_count == 0 {
+			head = _queues_fini(&g.queues)
+		}
+	})
+	_queuerefs_clear(ts, head)
 }
 
 // _get_global_queues returns the queues of the run of ts.

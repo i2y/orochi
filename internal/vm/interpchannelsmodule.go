@@ -19,6 +19,7 @@
 //     sync.Mutex values, which block as C's WAIT_LOCK does. The lock that
 //     a sender waits for is a PyMutex, waited for as C's
 //     PyThread_acquire_lock_timed_with_retries does.
+//   - What a channel drops is freed when no mutex is locked (xidataDropped).
 //   - Memory: GLOBAL_MALLOC, PyMem_NEW and their frees are Go allocations.
 //     The ID of an item is its address in C, and its pointer here.
 //   - There is no m_free: a module never ends its part of the run's state
@@ -326,12 +327,9 @@ func _channelitem_init(ts *ThreadState, item *_channelitem,
 	}
 }
 
-func _channelitem_clear_data(ts *ThreadState, rt *_PyRuntimeState, item *_channelitem, removed bool) {
-	if item.data != nil {
-		// It was allocated in channel_send().
-		interpchannels_release_xid_data(ts, rt, item.data, XID_IGNORE_EXC|XID_FREE)
-		item.data = nil
-	}
+func _channelitem_clear_data(item *_channelitem, removed bool, dropped *xidataDropped) {
+	// It was allocated in channel_send().
+	dropped.take(&item.data)
 
 	if item.waiting != nil && removed {
 		if item.waiting.status.Load() == WAITING_ACQUIRED {
@@ -341,9 +339,9 @@ func _channelitem_clear_data(ts *ThreadState, rt *_PyRuntimeState, item *_channe
 	}
 }
 
-func _channelitem_clear(ts *ThreadState, rt *_PyRuntimeState, item *_channelitem) {
+func _channelitem_clear(item *_channelitem, dropped *xidataDropped) {
 	item.next = nil
-	_channelitem_clear_data(ts, rt, item, true)
+	_channelitem_clear_data(item, true, dropped)
 }
 
 func _channelitem_new(ts *ThreadState, interpid int64, data *_PyXIData_t,
@@ -353,19 +351,19 @@ func _channelitem_new(ts *ThreadState, interpid int64, data *_PyXIData_t,
 	return item
 }
 
-func _channelitem_free(ts *ThreadState, rt *_PyRuntimeState, item *_channelitem) {
-	_channelitem_clear(ts, rt, item)
+func _channelitem_free(item *_channelitem, dropped *xidataDropped) {
+	_channelitem_clear(item, dropped)
 }
 
-func _channelitem_free_all(ts *ThreadState, rt *_PyRuntimeState, item *_channelitem) {
+func _channelitem_free_all(item *_channelitem, dropped *xidataDropped) {
 	for item != nil {
 		last := item
 		item = item.next
-		_channelitem_free(ts, rt, last)
+		_channelitem_free(last, dropped)
 	}
 }
 
-func _channelitem_popped(ts *ThreadState, item *_channelitem,
+func _channelitem_popped(item *_channelitem,
 	p_data **_PyXIData_t, p_waiting **_waiting_t,
 	p_unboundop *unboundop_t) {
 	*p_data = item.data
@@ -374,10 +372,10 @@ func _channelitem_popped(ts *ThreadState, item *_channelitem,
 	// We clear them here, so they won't be released in _channelitem_clear().
 	item.data = nil
 	item.waiting = nil
-	_channelitem_free(ts, ts.interp.runtime, item)
+	_channelitem_free(item, nil)
 }
 
-func _channelitem_clear_interpreter(ts *ThreadState, item *_channelitem) bool {
+func _channelitem_clear_interpreter(item *_channelitem, dropped *xidataDropped) bool {
 	if item.data == nil {
 		// Its interpreter was already cleared (or it was never bound).
 		// For UNBOUND_REMOVE it should have been freed at that time.
@@ -391,7 +389,7 @@ func _channelitem_clear_interpreter(ts *ThreadState, item *_channelitem) bool {
 	case UNBOUND_ERROR, UNBOUND_REPLACE:
 		// We won't need the cross-interpreter data later
 		// so we completely throw it away.
-		_channelitem_clear_data(ts, ts.interp.runtime, item, false)
+		_channelitem_clear_data(item, false, dropped)
 		return false
 	default:
 		Py_FatalError("not reachable")
@@ -409,15 +407,15 @@ func _channelqueue_new() *_channelqueue {
 	return &_channelqueue{}
 }
 
-func _channelqueue_clear(ts *ThreadState, rt *_PyRuntimeState, queue *_channelqueue) {
-	_channelitem_free_all(ts, rt, queue.first)
+func _channelqueue_clear(queue *_channelqueue, dropped *xidataDropped) {
+	_channelitem_free_all(queue.first, dropped)
 	queue.count = 0
 	queue.first = nil
 	queue.last = nil
 }
 
-func _channelqueue_free(ts *ThreadState, rt *_PyRuntimeState, queue *_channelqueue) {
-	_channelqueue_clear(ts, rt, queue)
+func _channelqueue_free(queue *_channelqueue, dropped *xidataDropped) {
+	_channelqueue_clear(queue, dropped)
 }
 
 func _channelqueue_put(ts *ThreadState, queue *_channelqueue,
@@ -440,7 +438,7 @@ func _channelqueue_put(ts *ThreadState, queue *_channelqueue,
 	return 0
 }
 
-func _channelqueue_get(ts *ThreadState, queue *_channelqueue,
+func _channelqueue_get(queue *_channelqueue,
 	p_data **_PyXIData_t, p_waiting **_waiting_t,
 	p_unboundop *unboundop_t) int {
 	item := queue.first
@@ -453,7 +451,7 @@ func _channelqueue_get(ts *ThreadState, queue *_channelqueue,
 	}
 	queue.count -= 1
 
-	_channelitem_popped(ts, item, p_data, p_waiting, p_unboundop)
+	_channelitem_popped(item, p_data, p_waiting, p_unboundop)
 	return 0
 }
 
@@ -482,7 +480,7 @@ func _channelqueue_find(queue *_channelqueue, itemid _channelitem_id_t,
 	return item != nil
 }
 
-func _channelqueue_remove(ts *ThreadState, queue *_channelqueue, itemid _channelitem_id_t,
+func _channelqueue_remove(queue *_channelqueue, itemid _channelitem_id_t,
 	p_data **_PyXIData_t, p_waiting **_waiting_t) {
 	var prev, item *_channelitem
 	found := _channelqueue_find(queue, itemid, &item, &prev)
@@ -503,10 +501,10 @@ func _channelqueue_remove(ts *ThreadState, queue *_channelqueue, itemid _channel
 	queue.count -= 1
 
 	var unboundop unboundop_t
-	_channelitem_popped(ts, item, p_data, p_waiting, &unboundop)
+	_channelitem_popped(item, p_data, p_waiting, &unboundop)
 }
 
-func _channelqueue_clear_interpreter(ts *ThreadState, queue *_channelqueue, interpid int64) {
+func _channelqueue_clear_interpreter(queue *_channelqueue, interpid int64, dropped *xidataDropped) {
 	var prev *_channelitem
 	next := queue.first
 	for next != nil {
@@ -514,10 +512,10 @@ func _channelqueue_clear_interpreter(ts *ThreadState, queue *_channelqueue, inte
 		next = item.next
 		remove := false
 		if item.interpid == interpid {
-			remove = _channelitem_clear_interpreter(ts, item)
+			remove = _channelitem_clear_interpreter(item, dropped)
 		}
 		if remove {
-			_channelitem_free(ts, ts.interp.runtime, item)
+			_channelitem_free(item, dropped)
 			if prev == nil {
 				queue.first = next
 			} else {
@@ -725,11 +723,11 @@ func _channel_new(defaults _channeldefaults) *_channel_state {
 	}
 }
 
-func _channel_free(ts *ThreadState, rt *_PyRuntimeState, chan_ *_channel_state) {
+func _channel_free(chan_ *_channel_state, dropped *xidataDropped) {
 	_channel_clear_closing(chan_)
 	chan_.mutex.Lock()
 	defer chan_.mutex.Unlock()
-	_channelqueue_free(ts, rt, chan_.queue)
+	_channelqueue_free(chan_.queue, dropped)
 	_channelends_free(chan_.ends)
 }
 
@@ -749,8 +747,8 @@ func _channel_add(ts *ThreadState, chan_ *_channel_state, interpid int64,
 	// Any errors past this point must cause a _waiting_release() call.
 }
 
-func _channel_next(ts *ThreadState, chan_ *_channel_state, interpid int64,
-	p_data **_PyXIData_t, p_waiting **_waiting_t, p_unboundop *unboundop_t) int {
+func _channel_next(chan_ *_channel_state, interpid int64,
+	p_data **_PyXIData_t, p_waiting **_waiting_t, p_unboundop *unboundop_t, dropped *xidataDropped) int {
 	err := 0
 	with_lock(&chan_.mutex, func() {
 
@@ -759,7 +757,7 @@ func _channel_next(ts *ThreadState, chan_ *_channel_state, interpid int64,
 		} else if _channelends_associate(chan_.ends, interpid, false) != 0 {
 			err = ERR_CHANNEL_INTERP_CLOSED
 		} else {
-			empty := _channelqueue_get(ts, chan_.queue, p_data, p_waiting, p_unboundop)
+			empty := _channelqueue_get(chan_.queue, p_data, p_waiting, p_unboundop)
 			if empty != 0 {
 				if chan_.closing != nil {
 					chan_.open = false
@@ -770,29 +768,27 @@ func _channel_next(ts *ThreadState, chan_ *_channel_state, interpid int64,
 
 	})
 	if chan_.queue.count == 0 {
-		_channel_finish_closing(ts, chan_)
+		_channel_finish_closing(chan_, dropped)
 	}
 	return err
 }
 
-func _channel_remove(ts *ThreadState, chan_ *_channel_state, itemid _channelitem_id_t) {
+func _channel_remove(chan_ *_channel_state, itemid _channelitem_id_t, dropped *xidataDropped) {
 	var data *_PyXIData_t
 	var waiting *_waiting_t
 
 	with_lock(&chan_.mutex, func() {
-		_channelqueue_remove(ts, chan_.queue, itemid, &data, &waiting)
+		_channelqueue_remove(chan_.queue, itemid, &data, &waiting)
 	})
 
 	// orochi: C releases the NULL data of an item that is gone.
-	if data != nil {
-		interpchannels_release_xid_data(ts, ts.interp.runtime, data, XID_IGNORE_EXC|XID_FREE)
-	}
+	dropped.take(&data)
 	if waiting != nil {
 		_waiting_release(waiting, 0)
 	}
 
 	if chan_.queue.count == 0 {
-		_channel_finish_closing(ts, chan_)
+		_channel_finish_closing(chan_, dropped)
 	}
 }
 
@@ -836,11 +832,11 @@ func _channel_release_all(chan_ *_channel_state, end int, force bool) int {
 	return 0
 }
 
-func _channel_clear_interpreter(ts *ThreadState, chan_ *_channel_state, interpid int64) {
+func _channel_clear_interpreter(chan_ *_channel_state, interpid int64, dropped *xidataDropped) {
 	chan_.mutex.Lock()
 	defer chan_.mutex.Unlock()
 
-	_channelqueue_clear_interpreter(ts, chan_.queue, interpid)
+	_channelqueue_clear_interpreter(chan_.queue, interpid, dropped)
 	_channelends_clear_interpreter(chan_.ends, interpid)
 	chan_.open = _channelends_is_open(chan_.ends)
 }
@@ -947,7 +943,7 @@ func _channels_add(channels *_channels, chan_ *_channel_state) int64 {
 }
 
 func _channels_close(ts *ThreadState, channels *_channels, cid int64,
-	end int, force bool) int {
+	end int, force bool, dropped *xidataDropped) int {
 	channels.mutex.Lock()
 	defer channels.mutex.Unlock()
 
@@ -974,7 +970,7 @@ func _channels_close(ts *ThreadState, channels *_channels, cid int64,
 		}
 		return err
 	}
-	_channel_free(ts, ts.interp.runtime, ref.chan_)
+	_channel_free(ref.chan_, dropped)
 	ref.chan_ = nil
 	return 0
 }
@@ -1022,6 +1018,14 @@ func _channels_add_id_object(channels *_channels, cid int64) int {
 
 // _channels_release_cid_object has no thread state (see the header).
 func _channels_release_cid_object(rt *_PyRuntimeState, channels *_channels, cid int64) {
+	var dropped xidataDropped
+	_channels_drop_cid_object(channels, cid, &dropped)
+	dropped.release(nil, rt)
+}
+
+// _channels_drop_cid_object is the part of _channels_release_cid_object under the
+// mutex of channels, which it locks.
+func _channels_drop_cid_object(channels *_channels, cid int64, dropped *xidataDropped) {
 	channels.mutex.Lock()
 	defer channels.mutex.Unlock()
 
@@ -1038,7 +1042,7 @@ func _channels_release_cid_object(rt *_PyRuntimeState, channels *_channels, cid 
 		var chan_ *_channel_state
 		_channels_remove_ref(channels, ref, prev, &chan_)
 		if chan_ != nil {
-			_channel_free(nil, rt, chan_)
+			_channel_free(chan_, dropped)
 		}
 	}
 }
@@ -1064,15 +1068,15 @@ func _channels_list_all(channels *_channels) []channel_id_and_info {
 }
 
 func _channels_clear_interpreter(ts *ThreadState, channels *_channels, interpid int64) {
-	channels.mutex.Lock()
-	defer channels.mutex.Unlock()
-
-	ref := channels.head
-	for ; ref != nil; ref = ref.next {
-		if ref.chan_ != nil {
-			_channel_clear_interpreter(ts, ref.chan_, interpid)
+	var dropped xidataDropped
+	with_lock(&channels.mutex, func() {
+		for ref := channels.head; ref != nil; ref = ref.next {
+			if ref.chan_ != nil {
+				_channel_clear_interpreter(ref.chan_, interpid, &dropped)
+			}
 		}
-	}
+	})
+	dropped.release(ts, ts.interp.runtime)
 }
 
 /* support for closing non-empty channels */
@@ -1102,7 +1106,7 @@ func _channel_clear_closing(chan_ *_channel_state) {
 	chan_.mutex.Unlock()
 }
 
-func _channel_finish_closing(ts *ThreadState, chan_ *_channel_state) {
+func _channel_finish_closing(chan_ *_channel_state, dropped *xidataDropped) {
 	closing := chan_.closing
 	if closing == nil {
 		return
@@ -1111,7 +1115,7 @@ func _channel_finish_closing(ts *ThreadState, chan_ *_channel_state) {
 	_channel_clear_closing(chan_)
 	// Do the things that would have been done in _channels_close().
 	ref.chan_ = nil
-	_channel_free(ts, ts.interp.runtime, chan_)
+	_channel_free(chan_, dropped)
 }
 
 /* "high"-level channel-related functions */
@@ -1129,7 +1133,9 @@ func channel_destroy(ts *ThreadState, channels *_channels, cid int64) int {
 		return err
 	}
 	if chan_ != nil {
-		_channel_free(ts, ts.interp.runtime, chan_)
+		var dropped xidataDropped
+		_channel_free(chan_, &dropped)
+		dropped.release(ts, ts.interp.runtime)
 	}
 	return 0
 }
@@ -1178,12 +1184,14 @@ func channel_send(tstate *ThreadState, channels *_channels, cid int64, obj Value
 
 // Basically, un-send an object.
 func channel_clear_sent(ts *ThreadState, channels *_channels, cid int64, waiting *_waiting_t) {
+	var dropped xidataDropped
 	// Look up the channel. The error is ignored: the channel was already closed, etc.
 	_channels_lookup(channels, cid, func(chan_ *_channel_state) int {
 		itemid := _waiting_get_itemid(waiting)
-		_channel_remove(ts, chan_, itemid)
+		_channel_remove(chan_, itemid, &dropped)
 		return 0
 	})
+	dropped.release(ts, ts.interp.runtime)
 }
 
 // Like channel_send(), but strictly wait for the object to be received.
@@ -1237,9 +1245,11 @@ func channel_recv(ts *ThreadState, channels *_channels, cid int64, res *Value, p
 	// Pop off the next item from the channel.
 	var data *_PyXIData_t
 	var waiting *_waiting_t
+	var dropped xidataDropped
 	err := _channels_lookup(channels, cid, func(chan_ *_channel_state) int {
-		return _channel_next(ts, chan_, interpid, &data, &waiting, p_unboundop)
+		return _channel_next(chan_, interpid, &data, &waiting, p_unboundop, &dropped)
 	})
+	dropped.release(ts, interp.runtime)
 	if err != 0 {
 		return err
 	} else if data == nil {
@@ -1293,7 +1303,10 @@ func channel_release(ts *ThreadState, channels *_channels, cid int64, send, recv
 // Close immediately if it's empty.  Otherwise, disallow sending and
 // finally close once empty.  Optionally, immediately clear and close it.
 func channel_close(ts *ThreadState, channels *_channels, cid int64, end int, force bool) int {
-	return _channels_close(ts, channels, cid, end, force)
+	var dropped xidataDropped
+	err := _channels_close(ts, channels, cid, end, force, &dropped)
+	dropped.release(ts, ts.interp.runtime)
+	return err
 }
 
 // Return true if the identified interpreter is associated
