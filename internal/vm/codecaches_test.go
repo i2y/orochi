@@ -91,7 +91,8 @@ assert next(it) == 7 and list(it) == []
 }
 
 // TestStartCachesDropped: the functions that the start ran have no caches
-// afterwards, and are not nearer to keeping them.
+// afterwards, and are not nearer to keeping them, and the thread has no memory
+// of its sorts.
 func TestStartCachesDropped(t *testing.T) {
 	g := newGILTest(t)
 	started := append([]*PyCodeObject(nil), g.ts.interp.youngCaches...)
@@ -102,7 +103,13 @@ func TestStartCachesDropped(t *testing.T) {
 	if len(started) == 0 {
 		t.Fatal("the start ran no functions")
 	}
+	if g.ts.sortState == nil {
+		t.Error("the start sorted nothing")
+	}
 	PyInterpreterState_DropStartCaches(g.ts)
+	if g.ts.sortState != nil {
+		t.Error("the memory of the start's sorts is left")
+	}
 	for i, co := range started {
 		if co.coInline != nil {
 			t.Errorf("%s has its caches after the start", PyUnicode_AsUTF8(co.coName))
@@ -114,7 +121,7 @@ func TestStartCachesDropped(t *testing.T) {
 	if n := g.ts.interp.youngCacheCount; n != 0 {
 		t.Errorf("the caches of %d instructions wait", n)
 	}
-	if err := g.run(g.ts, "import colorsys, bisect\nassert bisect.bisect([1, 2, 3], 2) == 2"); err != "" {
+	if err := g.run(g.ts, "import colorsys, bisect\nassert bisect.bisect(sorted([3, 1, 2]), 2) == 2"); err != "" {
 		t.Error(err)
 	}
 }

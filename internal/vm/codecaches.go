@@ -219,7 +219,7 @@ func dropYoungCaches(interp *Interpreter) {
 // interpreter that waits for work: most of them never run again. It does not
 // count as a drop, so they keep their caches as early as others do. It also
 // drops what the registers of the finished frames refer to, such as the code of
-// modules.
+// modules, the memory in which the start has sorted lists, 9 KB.
 func PyInterpreterState_DropStartCaches(ts *ThreadState) {
 	interp := ts.interp
 	started := interp.youngCaches
@@ -233,5 +233,6 @@ func PyInterpreterState_DropStartCaches(ts *ThreadState) {
 	if len(interp.youngCaches) == 0 {
 		interp.youngCaches = nil
 	}
+	ts.sortState = nil
 	python_sweep_thread_frames(ts)
 }
