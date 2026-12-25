@@ -2359,6 +2359,11 @@ func min_max(ts *ThreadState, args []Value, nargs int, kwnames *TupleObject, op 
 	}
 
 	if !positional {
+		if keyfunc.IsNULL() || Is(keyfunc, Py_None) {
+			if res := minMaxInts(args[0], op == Py_GT); !res.IsNULL() {
+				return res
+			}
+		}
 		it = PyObject_GetIter(ts, args[0])
 		if it.IsNULL() {
 			return NULL
