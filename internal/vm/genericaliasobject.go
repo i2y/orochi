@@ -603,8 +603,9 @@ func ga_call(ts *ThreadState, self Value, args *TupleObject, kwds *DictObject) V
 		return NULL // orochi: see ga_hash
 	}
 	obj := PyObject_Call(ts, alias.origin, args, kwds)
+	obj = set_orig_class(ts, obj, self) // a __setattr__ can be such an alias
 	_Py_LeaveRecursiveCall(ts)
-	return set_orig_class(ts, obj, self)
+	return obj
 }
 
 // ga_vectorcall is the vectorcall of a GenericAlias whose origin has one.
@@ -614,8 +615,9 @@ func ga_vectorcall(ts *ThreadState, self Value, args []Value, kwnames *TupleObje
 		return NULL // orochi: see ga_hash
 	}
 	obj := PyObject_Vectorcall(ts, alias.origin, args, kwnames)
+	obj = set_orig_class(ts, obj, self) // a __setattr__ can be such an alias
 	_Py_LeaveRecursiveCall(ts)
-	return set_orig_class(ts, obj, self)
+	return obj
 }
 
 // ga_tp_call is the TpCall of GenericAlias. orochi: TpCall is a

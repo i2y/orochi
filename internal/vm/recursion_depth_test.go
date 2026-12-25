@@ -40,3 +40,24 @@ class B:
 print(B().x)
 `, strings.Repeat("maximum recursion depth exceeded while calling a Python object\n", 13)+"[1, 2]\n")
 }
+
+// TestOrigClassIsAlias calls a GenericAlias that sets __orig_class__ by a call
+// of itself.
+func TestOrigClassIsAlias(t *testing.T) {
+	checkSmallStack(t, `
+from types import GenericAlias
+class A:
+    def __init__(self, *args): pass
+class L(A, list): pass
+for t in A, L:
+    t.__setattr__ = staticmethod(GenericAlias(t, int))
+    try: print(GenericAlias(t, int)())
+    except RecursionError as e: print(e)
+    del t.__setattr__
+    print(type(GenericAlias(t, int)()).__name__)
+`, `maximum recursion depth exceeded
+A
+maximum recursion depth exceeded
+L
+`)
+}
