@@ -3042,6 +3042,22 @@ eval:
 							}
 						} else if ce.kind == cacheAttrDunderClass {
 							attr, hit = typeValue(tp), true
+						} else if ce.kind == cacheAttrNonData {
+							// sm_descr_get, written out, as its callable can be
+							// replaced (staticmethod.__init__).
+							if v := ce.value.get(); v.O.ObType == &PyStaticMethod_Type {
+								attr = (*staticmethod)(unsafe.Pointer(v.O)).smCallable
+								hit = attr.O != nil
+							}
+						} else if ce.kind == cacheAttrData {
+							// tuplegetter_descr_get, written out: a field of a
+							// namedtuple.
+							if v := ce.value.get(); v.O.ObType == &tuplegetter_type && tp.TpFlags&Py_TPFLAGS_TUPLE_SUBCLASS != 0 {
+								items := (*TupleObject)(unsafe.Pointer(obj.O)).ObItem
+								if i := uint((*_tuplegetterobject)(unsafe.Pointer(v.O)).index); i < uint(len(items)) {
+									attr, hit = items[i], true
+								}
+							}
 						}
 					}
 				}
@@ -3119,6 +3135,20 @@ eval:
 					if ce.kind != cacheAttrMethod && ce.kind != cacheAttrClass && ce.kind != cacheAttrInstance && ce.kind != cacheAttrDictHint && ce.kind != cacheAttrSlot && ce.kind != cacheAttrMethodLazyDict && ce.kind != cacheAttrMethodWithDict {
 						if ce.kind == cacheAttrDunderClass {
 							meth, hit = typeValue(tp), true
+						} else if ce.kind == cacheAttrNonData &&
+							(cacheShape(ce) == nil || layoutHasManagedExtDict(tp.layout) && instExtOf(owner, tp.layout).shape == cacheShape(ce)) {
+							// A static method is its callable, and a class method
+							// of a function that function, called with the class:
+							// both are read here, as __init__ can replace them.
+							if v := ce.value.get(); v.O.ObType == &PyStaticMethod_Type {
+								meth = (*staticmethod)(unsafe.Pointer(v.O)).smCallable
+								hit = meth.O != nil
+							} else if v.O.ObType == &PyClassMethod_Type {
+								if fn := (*classmethod)(unsafe.Pointer(v.O)).cmCallable; fn.O != nil && fn.O.ObType == &PyFunction_Type {
+									meth, isMeth, hit = fn, 1, true
+									owner = typeValue(tp)
+								}
+							}
 						}
 						continue
 					}

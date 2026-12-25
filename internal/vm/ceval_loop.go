@@ -813,7 +813,7 @@ resume:
 				bytecode.OpLoadAttrProperty: // LOAD_ATTR
 				obj := regs[in.B]
 				c := cacheOf(code, in)
-				if attrCacheFull(c) {
+				if c.kind == cacheEmpty || attrCacheFull(c) {
 					attr := loadAttrCacheMiss(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
 					if attr.IsNULL() {
 						goto fail
@@ -881,7 +881,11 @@ resume:
 							continue resume
 						}
 					}
-					attr = loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
+					// loadAttrWithCache, written out: c is not full.
+					name := asStr(code.coNames.ObItem[in.C])
+					if attr, hit = loadAttrCacheHitPolymorphic(ts, obj, c, name); !hit {
+						attr = loadAttrCacheMiss(ts, obj, name, c, code, pc)
+					}
 					if attr.IsNULL() {
 						goto fail
 					}
