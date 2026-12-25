@@ -112,6 +112,10 @@ that programs can observe is translated from the C code of CPython 3.15.3
   may give the GIL up and run Python code, so the operation works on a copy of its
   context, and no lock of the package is held while it runs. Short operations have
   the nil `Work`.
+  Sums, products, quantization and the text of numbers of one word whose result is one
+  word too are computed on a `mpdec.Word`, whose four fields stay in registers
+  (`word.go`); whatever rounds a sum or a product, or reaches a limit of the context,
+  goes through the functions translated from `mpdecimal.c`.
 
   The functions of the C library that the `math`, `cmath` and float code call
   come from CORE-MATH (commit df4d068, `third_party/core-math-src`), whose

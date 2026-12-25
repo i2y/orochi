@@ -474,7 +474,7 @@ func init() {
 			{MlName: "min_mag", MlMeth: ctxBinaryMethod("min_mag", mpdec.QminMag, mpdec.LongAdd), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_min_mag__doc__},
 			{MlName: "multiply", MlMeth: ctxBinaryMethod("multiply", mpdec.Qmul, mpdec.LongMul), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_multiply__doc__},
 			{MlName: "next_toward", MlMeth: ctxBinaryMethod("next_toward", mpdec.QnextToward, mpdec.LongPadded2), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_next_toward__doc__},
-			{MlName: "quantize", MlMeth: ctxBinaryMethod("quantize", mpdec.Qquantize, mpdec.LongAdd), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_quantize__doc__},
+			{MlName: "quantize", MlMeth: decPosonly2("quantize", ctxQuantize), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_quantize__doc__},
 			{MlName: "remainder", MlMeth: ctxBinaryMethod("remainder", mpdec.Qrem, mpdec.LongDivmod), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_remainder__doc__},
 			{MlName: "remainder_near", MlMeth: ctxBinaryMethod("remainder_near", mpdec.QremNear, mpdec.LongDivmod), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_remainder_near__doc__},
 			{MlName: "subtract", MlMeth: ctxBinaryMethod("subtract", mpdec.Qsub, mpdec.LongAdd), MlFlags: METH_METHOD | METH_FASTCALL | METH_KEYWORDS, MlDoc: _decimal_Context_subtract__doc__},

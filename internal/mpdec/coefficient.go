@@ -947,10 +947,8 @@ func shiftrCoeff(wk *Work, a coefficient, adigits int64, n int64) (coefficient, 
 	}
 	if a.w == nil {
 		// n < adigits <= 19
-		d := mpdPow10[n]
-		q := a.small / d
-		r := a.small % d
-		return coefficient{small: q}, roundIndicator(r/mpdPow10[n-1], r%mpdPow10[n-1] != 0)
+		q, rnd := shiftrWord(a.small, n)
+		return coefficient{small: q}, rnd
 	}
 	k := int(n / rdigits)
 	r := int(n % rdigits)

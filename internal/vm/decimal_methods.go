@@ -425,6 +425,11 @@ func decQuantizeImpl(ts *ThreadState, self, w, rounding, context Value) Value {
 	if context.IsNULL() {
 		return NULL
 	}
+	if Is(rounding, Py_None) {
+		if res, done := decQuantizeWord(ts, self, w, context); done {
+			return res
+		}
+	}
 	workctx := asDecContext(context).ctx
 	if !Is(rounding, Py_None) {
 		r := decGetRound(ts, asDecContext(context).state, rounding)
@@ -1035,22 +1040,27 @@ func ctxUnaryMethod(fname string, f decUnaryOp, long func(a *mpdec.Mpd, ctx *mpd
 // ctxBinaryMethod is C's DecCtx_BinaryFunc of the function f.
 func ctxBinaryMethod(fname string, f decBinaryOp, long func(a, b *mpdec.Mpd, ctx *mpdec.Context) bool) methMethod {
 	return decPosonly2(fname, func(ts *ThreadState, self, x, y Value) Value {
-		a := decConvertOp(ts, x, self, true)
-		if a.IsNULL() {
-			return NULL
-		}
-		b := decConvertOp(ts, y, self, true)
-		if b.IsNULL() {
-			return NULL
-		}
-		da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx
-		if long(da, db, ctx) {
-			return decLongBinary(ts, f, da, db, self)
-		}
-		status := uint32(0)
-		r := f(da, db, ctx, &status)
-		return decFinishUnary(ts, r, self, status)
+		return decCtxBinary(ts, self, x, y, f, long)
 	})
+}
+
+// decCtxBinary is DecCtx_BinaryFunc of f with its arguments.
+func decCtxBinary(ts *ThreadState, self, x, y Value, f decBinaryOp, long func(a, b *mpdec.Mpd, ctx *mpdec.Context) bool) Value {
+	a := decConvertOp(ts, x, self, true)
+	if a.IsNULL() {
+		return NULL
+	}
+	b := decConvertOp(ts, y, self, true)
+	if b.IsNULL() {
+		return NULL
+	}
+	da, db, ctx := &asDecimal(a).dec, &asDecimal(b).dec, &asDecContext(self).ctx
+	if long(da, db, ctx) {
+		return decLongBinary(ts, f, da, db, self)
+	}
+	status := uint32(0)
+	r := f(da, db, ctx, &status)
+	return decFinishUnary(ts, r, self, status)
 }
 
 // ctxBinaryMethodNoCtx is C's DecCtx_BinaryFunc_NO_CTX of the function f.

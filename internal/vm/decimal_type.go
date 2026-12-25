@@ -5,6 +5,7 @@ package vm
 import (
 	"math"
 	"math/big"
+	"unsafe"
 
 	"github.com/i2y/orochi/internal/mpdec"
 )
@@ -15,6 +16,12 @@ func decStr(ts *ThreadState, self Value) Value {
 	context := decimalCurrentContext(ts)
 	if context.IsNULL() {
 		return NULL
+	}
+	if w, ok := asDecimal(self).dec.Word(); ok {
+		var buf [32]byte
+		if text := mpdec.WordText(w, &buf); len(text) != 0 {
+			return newStrPiece(unsafe.String(&text[0], len(text)), true).value()
+		}
 	}
 	d, upper := &asDecimal(self).dec, asDecContext(context).capitals != 0
 	if mpdec.LongText(d) {
@@ -468,9 +475,9 @@ func init() {
 		TpNew:  decNew,
 		layout: layoutOf[PyDecObject](0),
 		PyNumberMethods: PyNumberMethods{
-			NbAdd:         nmDecAdd,
-			NbSubtract:    nmDecSub,
-			NbMultiply:    nmDecMul,
+			NbAdd:         nmDecAddWord,
+			NbSubtract:    nmDecSubWord,
+			NbMultiply:    nmDecMulWord,
 			NbRemainder:   nmDecRem,
 			NbDivmod:      nmDecDivmod,
 			NbNegative:    nmDecNegative,
