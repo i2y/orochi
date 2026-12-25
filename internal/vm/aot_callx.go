@@ -120,7 +120,7 @@ func aotBindArgs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwnames *T
 		kwdict = PyDict_New()
 		params[last] = kwdict
 	}
-	names := co.coLocalsplusnames.ObItem
+	names := co.localsplusnames()
 	if kwnames != nil {
 	keywords:
 		for i, keyword := range kwnames.ObItem {
@@ -128,7 +128,7 @@ func aotBindArgs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwnames *T
 				return false
 			}
 			for j := int(co.coPosonlyargcount); j < total; j++ {
-				if Is(names[j], keyword) {
+				if names[j].is(keyword) {
 					if !params[j].IsNULL() {
 						return false // two values
 					}
@@ -137,7 +137,7 @@ func aotBindArgs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwnames *T
 				}
 			}
 			for j := int(co.coPosonlyargcount); j < total; j++ {
-				if _PyUnicode_Equal(asStr(names[j]), asStr(keyword)) {
+				if _PyUnicode_Equal(names[j], asStr(keyword)) {
 					if !params[j].IsNULL() {
 						return false
 					}
@@ -171,7 +171,7 @@ func aotBindArgs(ts *ThreadState, fn *PyFunctionObject, args []Value, kwnames *T
 	}
 	for i := co.coArgcount; i < total; i++ {
 		if params[i].IsNULL() {
-			if params[i] = aotKwDefault(ts, fn, names[i]); params[i].IsNULL() {
+			if params[i] = aotKwDefault(ts, fn, names[i].value()); params[i].IsNULL() {
 				return false
 			}
 		}
@@ -214,7 +214,7 @@ func AOTDefault(fn *PyFunctionObject, i int) Value {
 // AOTKwDefault returns the default of the keyword-only parameter i of fn, or
 // NULL when it has none now.
 func AOTKwDefault(ts *ThreadState, fn *PyFunctionObject, i int) Value {
-	return aotKwDefault(ts, fn, fn.funcCode.coLocalsplusnames.ObItem[i])
+	return aotKwDefault(ts, fn, fn.funcCode.varNameAt(i))
 }
 
 // AOTKwDict returns the new dict of a **kwargs parameter: items are a name,

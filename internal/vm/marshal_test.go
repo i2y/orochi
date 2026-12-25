@@ -950,10 +950,10 @@ func marshalTestDump(t *testing.T, ts *ThreadState, v Value, version int) string
 
 // marshalTestCodeDiff returns how the code objects a and b differ, or "".
 func marshalTestCodeDiff(ts *ThreadState, a, b *PyCodeObject) string {
-	strs := func(t *TupleObject) []string {
+	strs := func(names []*StrObject) []string {
 		out := []string{}
-		for _, v := range t.ObItem {
-			out = append(out, asStr(v).goString())
+		for _, s := range names {
+			out = append(out, s.goString())
 		}
 		return out
 	}
@@ -975,8 +975,8 @@ func marshalTestCodeDiff(ts *ThreadState, a, b *PyCodeObject) string {
 		{"co_filename", a.coFilename.goString(), b.coFilename.goString()},
 		{"co_name", a.coName.goString(), b.coName.goString()},
 		{"co_qualname", a.coQualname.goString(), b.coQualname.goString()},
-		{"co_names", strs(a.coNames), strs(b.coNames)},
-		{"co_localsplusnames", strs(a.coLocalsplusnames), strs(b.coLocalsplusnames)},
+		{"co_names", strs(a.names()), strs(b.names())},
+		{"co_localsplusnames", strs(a.localsplusnames()), strs(b.localsplusnames())},
 		{"co_localspluskinds", a.kinds(), b.kinds()},
 		{"the instructions", a.code, b.code},
 		{"the positions", a.positions(), b.positions()},
@@ -1303,7 +1303,7 @@ func TestMarshalCodeRejected(t *testing.T) {
 		{"name out of range", "f4", func(co *PyCodeObject) bool {
 			in := at(co, bytecode.OpLoadGlobal)
 			if in != nil {
-				in.B = int32(len(co.coNames.ObItem))
+				in.B = co.coNnames
 			}
 			return in != nil
 		}, "(LoadGlobal): operand B"},
@@ -1513,8 +1513,8 @@ func TestMarshalCodeRejected(t *testing.T) {
 		}, "(Intrinsic2): register"},
 		{"except* list escapes", "f10", func(co *PyCodeObject) bool {
 			e := -1
-			for i, name := range co.coLocalsplusnames.ObItem {
-				if PyUnicode_AsUTF8(asStr(name)) == "e" {
+			for i, name := range co.localsplusnames() {
+				if PyUnicode_AsUTF8(name) == "e" {
 					e = i
 				}
 			}
@@ -1530,8 +1530,10 @@ func TestMarshalCodeRejected(t *testing.T) {
 			return true
 		}, "ValueError: code: co_varnames is too small"},
 		{"name not a str", "f4", func(co *PyCodeObject) bool {
-			co.coNames.ObItem[0] = MakeInt(1)
-			return true
+			return co.coNnames != 0 // the data is changed below
+		}, "SystemError: non-string found in code slot"},
+		{"variable not a str", "f4", func(co *PyCodeObject) bool {
+			return co.coNlocalsplus != 0
 		}, "SystemError: non-string found in code slot"},
 	}
 	ts := newInitializedThreadState(t)
@@ -1563,6 +1565,18 @@ func TestMarshalCodeRejected(t *testing.T) {
 			continue
 		}
 		data := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)
+		if strings.HasSuffix(c.name, " not a str") {
+			// The int 1 in the place of the str, with the same FLAG_REF.
+			name := asStr(co.nameAt(0)).goString()
+			if c.name == "variable not a str" {
+				name = asStr(co.varNameAt(0)).goString()
+			}
+			item := string([]byte{TYPE_SHORT_ASCII_INTERNED | FLAG_REF, byte(len(name))}) + name
+			if n := strings.Count(data, item); n != 1 {
+				t.Fatalf("%s: %d times %q in the data", c.name, n, item)
+			}
+			data = strings.Replace(data, item, string([]byte{TYPE_INT | FLAG_REF, 1, 0, 0, 0}), 1)
+		}
 		if c.name == "fusion flags" {
 			// marshal correctly generalizes the instructions of the object,
 			// so the invalid fusion certificate must be put into the encoded

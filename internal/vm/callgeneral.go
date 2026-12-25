@@ -69,7 +69,7 @@ func makePythonCallGeneralCache(fn *PyFunctionObject, positional int) *pythonCal
 		}
 		aux.kwentries = make([]*PyDictUnicodeEntry, code.coKwonlyargcount)
 		for i := range aux.kwentries {
-			name := code.coLocalsplusnames.ObItem[code.coArgcount+i]
+			name := code.varNameAt(code.coArgcount + i)
 			ix := _PyDictKeys_StringLookup(kd.maKeys, name)
 			if ix < 0 {
 				return nil
@@ -102,7 +102,7 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 		return nil
 	}
 	totalArgs := code.coArgcount + int(code.coKwonlyargcount)
-	names := code.coLocalsplusnames.ObItem
+	names := code.localsplusnames()
 	bound := make([]bool, totalArgs)
 	for i := 0; i < positional; i++ {
 		bound[i] = true
@@ -111,7 +111,7 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	for k, keyword := range kwnames.ObItem {
 		slot := -1
 		for j := int(code.coPosonlyargcount); j < totalArgs; j++ {
-			if Is(names[j], keyword) {
+			if names[j].is(keyword) {
 				slot = j
 				break
 			}
@@ -152,7 +152,7 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 			if kd == nil || kd.maKeys.dkKind == DICT_KEYS_GENERAL {
 				return nil
 			}
-			ix := _PyDictKeys_StringLookup(kd.maKeys, names[j])
+			ix := _PyDictKeys_StringLookup(kd.maKeys, names[j].value())
 			if ix < 0 {
 				return nil
 			}

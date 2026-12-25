@@ -120,7 +120,7 @@ func framelocalsproxy_getkeyindex(ts *ThreadState, frame *PyFrameObject, key Val
 	// We do 2 loops here because it's highly possible the key is interned
 	// and we can do a pointer comparison.
 	for i := 0; i < co.coNlocalsplus; i++ {
-		name := PyTuple_GET_ITEM(co.coLocalsplusnames, i)
+		name := co.varNameAt(i)
 		if Is(name, key) {
 			if read {
 				value := framelocalsproxy_getval(frame.fFrame, co, i)
@@ -146,7 +146,7 @@ func framelocalsproxy_getkeyindex(ts *ThreadState, frame *PyFrameObject, key Val
 	// This is unlikely, but we need to make sure. This means the key
 	// is not interned.
 	for i := 0; i < co.coNlocalsplus; i++ {
-		name := PyTuple_GET_ITEM(co.coLocalsplusnames, i)
+		name := co.varNameAt(i)
 		nameHash := PyObject_Hash(ts, name)
 		if nameHash != keyHash {
 			continue
@@ -328,7 +328,7 @@ func framelocalsproxy_keys(ts *ThreadState, self Value) Value {
 
 	for i := 0; i < co.coNlocalsplus; i++ {
 		if framelocalsproxy_hasval(frame.fFrame, co, i) {
-			name := PyTuple_GET_ITEM(co.coLocalsplusnames, i)
+			name := co.varNameAt(i)
 			if PyList_Append(ts, names, name) < 0 {
 				return NULL
 			}
@@ -511,7 +511,7 @@ func framelocalsproxy_items(ts *ThreadState, self Value) Value {
 	items := PyList_New(0).value()
 
 	for i := 0; i < co.coNlocalsplus; i++ {
-		name := PyTuple_GET_ITEM(co.coLocalsplusnames, i)
+		name := co.varNameAt(i)
 		value := framelocalsproxy_getval(frame.fFrame, co, i)
 
 		if !value.IsNULL() {
@@ -2518,7 +2518,7 @@ func PyFrame_GetVar(ts *ThreadState, frameObj *PyFrameObject, name Value) Value 
 
 	co := _PyFrame_GetCode(frame)
 	for i := 0; i < co.coNlocalsplus; i++ {
-		varName := PyTuple_GET_ITEM(co.coLocalsplusnames, i)
+		varName := co.varNameAt(i)
 		if !_PyUnicode_Equal(asStr(varName), asStr(name)) {
 			continue
 		}

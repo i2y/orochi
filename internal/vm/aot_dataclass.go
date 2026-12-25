@@ -120,7 +120,7 @@ func (co *PyCodeObject) storesParameters(names []*StrObject) bool {
 	}
 	for i, name := range names {
 		in := code[i]
-		if in.Op.Base() != bytecode.OpStoreAttr || in.A != 0 || int(in.C) != i+1 || !Is(co.coNames.ObItem[in.B], name.value()) {
+		if in.Op.Base() != bytecode.OpStoreAttr || in.A != 0 || int(in.C) != i+1 || !Is(co.nameAt(int(in.B)), name.value()) {
 			return false
 		}
 	}

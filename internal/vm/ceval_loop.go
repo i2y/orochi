@@ -566,7 +566,7 @@ resume:
 				value := regLoad(regs, in.A)
 				if value.IsNULL() {
 					_PyEval_FormatExcCheckArg(ts, PyExc_UnboundLocalError, UNBOUNDLOCAL_ERROR_MSG,
-						code.coLocalsplusnames.ObItem[in.A])
+						code.varNameAt(int(in.A)))
 					goto fail
 				}
 				// Fast-name loads are a check followed by a copy. Running the
@@ -583,7 +583,7 @@ resume:
 			case bytecode.OpDeleteFast: // DELETE_FAST
 				if regs[in.A].IsNULL() {
 					_PyEval_FormatExcCheckArg(ts, PyExc_UnboundLocalError, UNBOUNDLOCAL_ERROR_MSG,
-						code.coLocalsplusnames.ObItem[in.A])
+						code.varNameAt(int(in.A)))
 					goto fail
 				}
 				regs[in.A] = NULL
@@ -608,7 +608,7 @@ resume:
 				PyCell_SET(cell, NULL)
 
 			case bytecode.OpLoadFromDictOrDeref: // LOAD_FROM_DICT_OR_DEREF
-				name := code.coLocalsplusnames.ObItem[in.C]
+				name := code.varNameAt(int(in.C))
 				var value Value
 				if PyMapping_GetOptionalItem(ts, regs[in.B], name, &value) < 0 {
 					goto fail
@@ -644,7 +644,7 @@ resume:
 					// skips for the globals (PyDict_GetItemRef), so it takes
 					// _PyEval_LoadName. The hit tests are the same ones LOAD_GLOBAL
 					// runs in line; the wrapper remains for misses and revalidation.
-					name := code.coNames.ObItem[in.B]
+					name := code.nameAt(int(in.B))
 					c := cacheOf(code, in)
 					hit := false
 					if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
@@ -664,7 +664,7 @@ resume:
 						v = loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, name, c, code, pc)
 					}
 				} else {
-					v = _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[in.B]))
+					v = _PyEval_LoadName(ts, frame, asStr(code.nameAt(int(in.B))))
 				}
 				if v.IsNULL() {
 					goto fail
@@ -672,7 +672,7 @@ resume:
 				regs[in.A] = v
 
 			case bytecode.OpStoreName: // STORE_NAME
-				name := code.coNames.ObItem[in.B]
+				name := code.nameAt(int(in.B))
 				ns := objectValue(frame.fLocals)
 				if ns.IsNULL() {
 					PyErr_Format(ts, PyExc_SystemError, "no locals found when storing %R", name)
@@ -706,7 +706,7 @@ resume:
 				}
 
 			case bytecode.OpDeleteName: // DELETE_NAME
-				name := code.coNames.ObItem[in.B]
+				name := code.nameAt(int(in.B))
 				ns := objectValue(frame.fLocals)
 				if ns.IsNULL() {
 					PyErr_Format(ts, PyExc_SystemError, "no locals when deleting %R", name)
@@ -718,7 +718,7 @@ resume:
 				}
 
 			case bytecode.OpLoadGlobal, bytecode.OpLoadGlobalModule, bytecode.OpLoadGlobalBuiltin: // LOAD_GLOBAL
-				name := code.coNames.ObItem[in.B]
+				name := code.nameAt(int(in.B))
 				c := cacheOf(code, in)
 				var v Value
 				hit := false
@@ -749,12 +749,12 @@ resume:
 				}
 
 			case bytecode.OpStoreGlobal: // STORE_GLOBAL
-				if storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[in.B], regs[in.A], cacheOf(code, in)) != 0 {
+				if storeDictWithCache(ts, frame.fGlobals, code.nameAt(int(in.B)), regs[in.A], cacheOf(code, in)) != 0 {
 					goto fail
 				}
 
 			case bytecode.OpDeleteGlobal: // DELETE_GLOBAL
-				name := code.coNames.ObItem[in.B]
+				name := code.nameAt(int(in.B))
 				err := PyDict_Pop(ts, frame.fGlobals.value(), name, nil)
 				if err < 0 {
 					goto fail
@@ -765,7 +765,7 @@ resume:
 				}
 
 			case bytecode.OpLoadFromDictOrGlobals: // LOAD_FROM_DICT_OR_GLOBALS
-				name := code.coNames.ObItem[in.C]
+				name := code.nameAt(int(in.C))
 				var v Value
 				if PyMapping_GetOptionalItem(ts, regs[in.B], name, &v) < 0 {
 					goto fail
@@ -814,7 +814,7 @@ resume:
 				obj := regs[in.B]
 				c := cacheOf(code, in)
 				if c.kind == cacheEmpty || attrCacheFull(c) {
-					attr := loadAttrCacheMiss(ts, obj, asStr(code.coNames.ObItem[in.C]), c, code, pc)
+					attr := loadAttrCacheMiss(ts, obj, asStr(code.nameAt(int(in.C))), c, code, pc)
 					if attr.IsNULL() {
 						goto fail
 					}
@@ -871,7 +871,7 @@ resume:
 				}
 				if !hit {
 					if c.kind == cacheAttrProperty && c.backoff != 0 {
-						if fn := missedProperty(ts, tp, asStr(code.coNames.ObItem[in.C])); fn != nil && pushPythonInlineFrame(ts, frame, fn, obj, NULL) {
+						if fn := missedProperty(ts, tp, asStr(code.nameAt(int(in.C)))); fn != nil && pushPythonInlineFrame(ts, frame, fn, obj, NULL) {
 							c.backoff--
 							frame = ts.currentFrame
 							code = fn.funcCode
@@ -882,7 +882,7 @@ resume:
 						}
 					}
 					// loadAttrWithCache, written out: c is not full.
-					name := asStr(code.coNames.ObItem[in.C])
+					name := asStr(code.nameAt(int(in.C)))
 					if attr, hit = loadAttrCacheHitPolymorphic(ts, obj, c, name); !hit {
 						attr = loadAttrCacheMiss(ts, obj, name, c, code, pc)
 					}
@@ -901,7 +901,7 @@ resume:
 				hit := false
 				tp := Py_TYPE(owner)
 				if c.kind == cacheModuleAttr {
-					meth, hit = moduleAttrCacheHit(owner, c, asStr(code.coNames.ObItem[in.C]))
+					meth, hit = moduleAttrCacheHit(owner, c, asStr(code.nameAt(int(in.C))))
 				} else if c.kind == cacheAttrMethod && cacheShape(c) == nil && attrCacheTypeValid(c, tp) {
 					// The monomorphic method-descriptor hit of a type whose
 					// instances have no attribute dict: str.upper, list.append
@@ -951,7 +951,7 @@ resume:
 					}
 				}
 				if !hit {
-					isMeth = loadMethodWithCache(ts, owner, asStr(code.coNames.ObItem[in.C]), c, &meth, code, pc)
+					isMeth = loadMethodWithCache(ts, owner, asStr(code.nameAt(int(in.C))), c, &meth, code, pc)
 					if meth.IsNULL() {
 						goto fail
 					}
@@ -1030,12 +1030,12 @@ resume:
 						}
 					}
 				}
-				if !stored && storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[in.B]), value, code, pc) != 0 {
+				if !stored && storeAttrWithCache(ts, obj, asStr(code.nameAt(int(in.B))), value, code, pc) != 0 {
 					goto fail
 				}
 
 			case bytecode.OpDeleteAttr: // DELETE_ATTR
-				if PyObject_DelAttr(ts, regs[in.A], code.coNames.ObItem[in.B]) != 0 {
+				if PyObject_DelAttr(ts, regs[in.A], code.nameAt(int(in.B))) != 0 {
 					goto fail
 				}
 
@@ -3308,10 +3308,10 @@ resume:
 				// (eager by force), IMPORT_NAME's oparg bits 0x01 and 0x02.
 				var res Value
 				if in.Flags&0x02 == 0 {
-					res = _PyEval_LazyImportName(ts, frame, code.coNames.ObItem[in.B],
+					res = _PyEval_LazyImportName(ts, frame, code.nameAt(int(in.B)),
 						regs[in.C+1], regs[in.C], int(in.Flags&0x01))
 				} else {
-					res = _PyEval_ImportName(ts, frame, code.coNames.ObItem[in.B], regs[in.C+1], regs[in.C])
+					res = _PyEval_ImportName(ts, frame, code.nameAt(int(in.B)), regs[in.C+1], regs[in.C])
 				}
 				if res.IsNULL() {
 					goto fail
@@ -3321,9 +3321,9 @@ resume:
 			case bytecode.OpImportFrom: // IMPORT_FROM
 				var res Value
 				if PyLazyImport_CheckExact(regs[in.B]) {
-					res = _PyEval_LazyImportFrom(ts, frame, regs[in.B], code.coNames.ObItem[in.C])
+					res = _PyEval_LazyImportFrom(ts, frame, regs[in.B], code.nameAt(int(in.C)))
 				} else {
-					res = _PyEval_ImportFrom(ts, regs[in.B], code.coNames.ObItem[in.C])
+					res = _PyEval_ImportFrom(ts, regs[in.B], code.nameAt(int(in.C)))
 				}
 				if res.IsNULL() {
 					goto fail

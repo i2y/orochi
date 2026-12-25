@@ -2612,7 +2612,7 @@ func monitoringLoadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, 
 	if monitoringFinishCCall(ts, frame, pc, false) {
 		return true, false
 	}
-	attr := PyObject_GetAttr(ts, super, code.coNames.ObItem[in.C])
+	attr := PyObject_GetAttr(ts, super, code.nameAt(int(in.C)))
 	if attr.IsNULL() {
 		return true, false
 	}

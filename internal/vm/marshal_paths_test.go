@@ -48,9 +48,9 @@ func (h *handMade) load(ts *ThreadState) (Value, string) {
 	con := &marshalCodeConstructor{
 		filename: PyUnicode_FromString("<hand>"), name: name, qualname: name,
 		flags: h.flags | CO_OPTIMIZED | CO_NEWLOCALS, code: PyBytes_FromString(string(code)), firstlineno: 1,
-		linetable: marshal_positions(positions, 1), consts: PyTuple_Pack(h.consts...), names: strs(h.names),
-		localsplusnames: strs(locals), localspluskinds: PyBytes_FromString(strings.Repeat("\x66", h.cells) + strings.Repeat("\x26", h.args-h.cells)),
-		argcount: h.args, stacksize: h.nregs, exceptiontable: marshal_handlers(h.handlers),
+		linetable: marshal_positions(positions, 1), consts: PyTuple_Pack(h.consts...), names: codeNamesOf(asTuple(strs(h.names)), asTuple(strs(locals))),
+		localspluskinds: PyBytes_FromString(strings.Repeat("\x66", h.cells) + strings.Repeat("\x26", h.args-h.cells)),
+		argcount:        h.args, stacksize: h.nregs, exceptiontable: marshal_handlers(h.handlers),
 	}
 	if r_code_validate(ts, con, false) != 0 {
 		return NULL, marshalTestError(ts)

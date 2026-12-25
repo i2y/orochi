@@ -57,7 +57,7 @@ def f(n):
 			KwOnlyArgCount: int(co.coKwonlyargcount), FirstLineNo: int(co.coFirstlineno),
 			LocalsPlusNames: make([]string, co.coNlocalsplus), LocalsPlusKinds: co.kinds(),
 			NRegs: co.stacksize(), Consts: make([]bytecode.Const, len(co.coConsts.ObItem)),
-			Names: make([]string, len(co.coNames.ObItem)), Instrs: slices.Clone(co.code),
+			Names: make([]string, co.coNnames), Instrs: slices.Clone(co.code),
 			Positions: co.positions(), Handlers: co.coExceptiontable,
 		}
 		if err := bytecode.ValidateSpecialized(bc, codeConstantPool(co)); err != nil {

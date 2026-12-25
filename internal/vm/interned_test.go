@@ -359,8 +359,8 @@ func TestInternedInGenerations(t *testing.T) {
 		Py_FinalizeEx(maker)
 		one := func(ts *ThreadState, m int) {
 			for range 2 {
-				for _, v := range asCode(readOfLibrary(ts, data[m])).coNames.ObItem {
-					s, key := asStr(v), PyUnicode_AsUTF8(asStr(v))
+				for _, s := range asCode(readOfLibrary(ts, data[m])).names() {
+					key := PyUnicode_AsUTF8(s)
 					if PyUnicode_InternFromString(ts, key) != s || PyUnicode_InternMortal(ts, unicodeFromString(key)) != s {
 						t.Errorf("module %d: another interned str %q", m, key)
 						return

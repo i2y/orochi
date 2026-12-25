@@ -50,7 +50,7 @@ func AOTExec(ts *ThreadState, frame *AOTFrame, pc int) bool {
 
 	case bytecode.OpCheckFast, bytecode.OpDeleteFast:
 		if regs[in.A].IsNULL() {
-			_PyEval_FormatExcCheckArg(ts, PyExc_UnboundLocalError, UNBOUNDLOCAL_ERROR_MSG, code.coLocalsplusnames.ObItem[in.A])
+			_PyEval_FormatExcCheckArg(ts, PyExc_UnboundLocalError, UNBOUNDLOCAL_ERROR_MSG, code.varNameAt(int(in.A)))
 			return false
 		}
 		if op == bytecode.OpDeleteFast {
@@ -240,7 +240,7 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, i
 	var res Value
 	switch in.Op {
 	case bytecode.OpDeleteName:
-		name := code.coNames.ObItem[in.B]
+		name := code.nameAt(int(in.B))
 		if frame.fLocals == nil {
 			PyErr_Format(ts, PyExc_SystemError, "no locals when deleting %R", name)
 			return false
@@ -252,7 +252,7 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, i
 		return true
 
 	case bytecode.OpDeleteGlobal:
-		name := code.coNames.ObItem[in.B]
+		name := code.nameAt(int(in.B))
 		found := PyDict_Pop(ts, frame.fGlobals.value(), name, nil)
 		if found == 0 {
 			_PyEval_FormatExcCheckArg(ts, PyExc_NameError, NAME_ERROR_MSG, name)
@@ -263,9 +263,9 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, i
 		global := in.Op == bytecode.OpLoadFromDictOrGlobals
 		var name Value
 		if global {
-			name = code.coNames.ObItem[in.C]
+			name = code.nameAt(int(in.C))
 		} else {
-			name = code.coLocalsplusnames.ObItem[in.C]
+			name = code.varNameAt(int(in.C))
 		}
 		if PyMapping_GetOptionalItem(ts, regs[in.B], name, &res) < 0 {
 			return false
@@ -425,7 +425,7 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, i
 		return _PyEval_UnpackIterable(ts, regs[in.B], before, after, regs[in.A:int(in.A)+before+1+after]) != 0
 
 	case bytecode.OpImportName:
-		name := code.coNames.ObItem[in.B]
+		name := code.nameAt(int(in.B))
 		if in.Flags&0x02 == 0 {
 			res = _PyEval_LazyImportName(ts, frame, name, regs[in.C+1], regs[in.C], int(in.Flags&0x01))
 		} else {
@@ -433,7 +433,7 @@ func aotExecRare(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int, i
 		}
 
 	case bytecode.OpImportFrom:
-		name := code.coNames.ObItem[in.C]
+		name := code.nameAt(int(in.C))
 		if PyLazyImport_CheckExact(regs[in.B]) {
 			res = _PyEval_LazyImportFrom(ts, frame, regs[in.B], name)
 		} else {

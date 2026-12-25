@@ -135,11 +135,12 @@ func testFunc(ts *ThreadState, name string, posonly, params, kwonly []string, va
 		coKwonlyargcount:  int32(len(kwonly)),
 		coNlocalsplus:     len(names),
 		coFramesize:       len(names),
-		coLocalsplusnames: _PyTuple_FromArray(names),
 		coKindsAt:         unsafe.SliceData(make([]byte, len(names))),
 		coName:            internedStr(ts, name),
 		coQualname:        internedStr(ts, name),
 	}
+	varNames := codeNamesOf(emptyTuple, _PyTuple_FromArray(names))
+	co.setNames(&varNames)
 	fn := &PyFunctionObject{Object: Object{ObType: &PyFunction_Type}, funcCode: co,
 		funcName: internedStr(ts, name), funcQualname: internedStr(ts, name)}
 	if defaults != nil {
@@ -652,8 +653,9 @@ def ub2():
 			return reprOf(t, ts, v)
 		}
 	}
-	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}, codeRare: &noCodeRare,
-		coLocalsplusnames: asTuple(testStrs(ts, "x", "y")), coNlocalsplus: 2, coNfreevars: 1}
+	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}, codeRare: &noCodeRare, coNlocalsplus: 2, coNfreevars: 1}
+	varNames := codeNamesOf(emptyTuple, asTuple(testStrs(ts, "x", "y")))
+	co.setNames(&varNames)
 	unbound := func(oparg int) func() string {
 		return func() string {
 			_PyEval_FormatExcUnbound(ts, co, oparg)

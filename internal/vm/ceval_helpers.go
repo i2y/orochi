@@ -400,7 +400,7 @@ func missing_arguments(ts *ThreadState, co *PyCodeObject, missing, defcount int,
 	}
 	for i = start; i < end; i++ {
 		if localsplus[i].IsNULL() {
-			raw := co.coLocalsplusnames.ObItem[i]
+			raw := co.varNameAt(i)
 			name := PyObject_Repr(ts, raw)
 			if name.IsNULL() {
 				return
@@ -488,7 +488,7 @@ func positional_only_passed_as_keyword(ts *ThreadState, co *PyCodeObject, kwcoun
 	posonlyConflicts := 0
 	posonlyNames := PyList_New(0)
 	for k := 0; k < int(co.coPosonlyargcount); k++ {
-		posonlyName := co.coLocalsplusnames.ObItem[k]
+		posonlyName := co.varNameAt(k)
 
 		for k2 := 0; k2 < kwcount; k2++ {
 			/* Compare the pointers first and fallback to PyObject_RichCompareBool*/
@@ -562,20 +562,20 @@ func initializeLocalsSimple(fn *PyFunctionObject, localsplus []Value, args []Val
 // names a parameter of co that can be given by keyword: they all go to the
 // **kwargs.
 func namesNoParameter(co *PyCodeObject, keywords []Value) bool {
-	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+int(co.coKwonlyargcount)]
+	params := co.localsplusnames()[co.coPosonlyargcount : co.coArgcount+int(co.coKwonlyargcount)]
 	for _, keyword := range keywords {
 		if keyword.O == nil || keyword.O.ObType != &PyUnicode_Type {
 			return false
 		}
 		for _, name := range params {
-			if name.O == keyword.O {
+			if name.is(keyword) {
 				return false
 			}
 		}
 	}
 	for _, keyword := range keywords {
 		for _, name := range params {
-			if shapeKeyEq(asStr(name), asStr(keyword)) {
+			if shapeKeyEq(name, asStr(keyword)) {
 				return false
 			}
 		}
@@ -593,9 +593,9 @@ func kwargsNameNoParameter(fn *PyFunctionObject, kwdict *DictObject) bool {
 		dk.dkLog2Size != estimate_log2_keysize(kwdict.maUsed) {
 		return false
 	}
-	params := co.coLocalsplusnames.ObItem[co.coPosonlyargcount : co.coArgcount+int(co.coKwonlyargcount)]
+	params := co.localsplusnames()[co.coPosonlyargcount : co.coArgcount+int(co.coKwonlyargcount)]
 	for _, name := range params {
-		if name.O.ObType != &PyUnicode_Type || unicodekeys_lookup_unicode(dk, name, unicodeHash(asStr(name))) != DKIX_EMPTY {
+		if unicodekeys_lookup_unicode(dk, name.value(), unicodeHash(name)) != DKIX_EMPTY {
 			return false
 		}
 	}
@@ -677,7 +677,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 	if kwnames != nil {
 		kwcount := PyTuple_GET_SIZE(kwnames)
 		for i = 0; i < kwcount; i++ {
-			var coVarnames []Value
+			var coVarnames []*StrObject
 			keyword := kwnames.ObItem[i]
 			valueStackref := args[i+argcount]
 			var j int
@@ -691,10 +691,10 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 
 			/* Speed hack: do raw pointer compares. As names are
 			normally interned this should almost always hit. */
-			coVarnames = co.coLocalsplusnames.ObItem
+			coVarnames = co.localsplusnames()
 			for j = int(co.coPosonlyargcount); j < totalArgs; j++ {
 				varname := coVarnames[j]
-				if Is(varname, keyword) {
+				if varname.is(keyword) {
 					goto kw_found
 				}
 			}
@@ -702,7 +702,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 			/* Slow fallback, just in case */
 			for j = int(co.coPosonlyargcount); j < totalArgs; j++ {
 				varname := coVarnames[j]
-				cmp := PyObject_RichCompareBool(ts, keyword, varname, Py_EQ)
+				cmp := PyObject_RichCompareBool(ts, keyword, varname.value(), Py_EQ)
 				if cmp > 0 {
 					goto kw_found
 				} else if cmp < 0 {
@@ -723,7 +723,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 					possibleKeywords := PyList_New(totalArgs - int(co.coPosonlyargcount))
 
 					for k := int(co.coPosonlyargcount); k < totalArgs; k++ {
-						possibleKeywords.ObItem[k-int(co.coPosonlyargcount)] = coVarnames[k]
+						possibleKeywords.ObItem[k-int(co.coPosonlyargcount)] = coVarnames[k].value()
 					}
 
 					suggestionKeyword = _Py_CalculateSuggestions(ts, possibleKeywords.value(), keyword)
@@ -809,7 +809,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 			if !localsplus[i].IsNULL() {
 				continue
 			}
-			varname := co.coLocalsplusnames.ObItem[i]
+			varname := co.varNameAt(i)
 			if fn.funcKwdefaults != nil {
 				var def Value
 				if PyDict_GetItemRef(ts, fn.funcKwdefaults.value(), varname, &def) < 0 {
@@ -1584,7 +1584,7 @@ func _PyEval_FormatExcUnbound(ts *ThreadState, co *PyCodeObject, oparg int) {
 	if PyErr_Occurred(ts) != nil {
 		return
 	}
-	name = co.coLocalsplusnames.ObItem[oparg]
+	name = co.varNameAt(oparg)
 	if oparg < PyUnstable_Code_GetFirstFree(co) {
 		_PyEval_FormatExcCheckArg(ts, PyExc_UnboundLocalError,
 			UNBOUNDLOCAL_ERROR_MSG, name)

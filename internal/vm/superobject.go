@@ -270,7 +270,7 @@ func loadSuperAttr(ts *ThreadState, code *PyCodeObject, regs []Value, in *byteco
 		}
 	}
 	a, b, flags := in.A, in.B, in.Flags
-	name := code.coNames.ObItem[in.C]
+	name := code.nameAt(int(in.C))
 	globalSuper := regs[b]
 	// LOAD_SUPER_ATTR_ATTR and LOAD_SUPER_ATTR_METHOD: CPython specializes
 	// the instruction for a global super that is the builtin type and a
@@ -415,7 +415,7 @@ func super_init_without_args(ts *ThreadState, cframe *_PyInterpreterFrame, typeP
 	// Look for __class__ in the free vars.
 	var t *TypeObject
 	for i := PyUnstable_Code_GetFirstFree(co); i < co.coNlocalsplus; i++ {
-		name := asStr(co.coLocalsplusnames.ObItem[i])
+		name := asStr(co.varNameAt(i))
 		if _PyUnicode_Equal(name, _Py_ID.__class__) {
 			cell := cframe.localsplus[i]
 			if cell.IsNULL() || !PyCell_Check(cell) {

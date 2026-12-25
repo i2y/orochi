@@ -43,7 +43,7 @@ func newJumpProof(ts *ThreadState, code *PyCodeObject) *jumpProof {
 		nregs:       code.coFramesize,
 		nargs: code.coArgcount + int(code.coKwonlyargcount) +
 			boolToInt(code.coFlags&CO_VARARGS != 0) + boolToInt(code.coFlags&CO_VARKEYWORDS != 0),
-		nnames:  PyTuple_GET_SIZE(code.coNames),
+		nnames:  int(code.coNnames),
 		ncommon: len(ts.interp.commonConsts),
 	}
 	return p

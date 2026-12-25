@@ -291,13 +291,25 @@ func (w *aotHashWriter) code(co *PyCodeObject, depth int) bool {
 	}
 	w.string(PyBytes_AS_STRING(marshal_code_bytes(co)))
 	w.string(PyBytes_AS_STRING(marshal_exceptiontable(co)))
-	if !w.object(co.coConsts.value(), depth+1) || !w.object(co.coNames.value(), depth+1) ||
-		!w.object(co.coLocalsplusnames.value(), depth+1) {
+	if !w.object(co.coConsts.value(), depth+1) || !w.names(co.names(), depth+1) || !w.names(co.localsplusnames(), depth+1) {
 		return false
 	}
 	w.bytes(co.kinds())
 	w.str(co.coName)
 	w.str(co.coQualname)
+	return true
+}
+
+// names writes the tuple of the strs names, as object does.
+func (w *aotHashWriter) names(names []*StrObject, depth int) bool {
+	if depth > aotHashMaxDepth || depth == aotHashMaxDepth && len(names) != 0 {
+		return false
+	}
+	w.tag('t')
+	w.uint(uint64(len(names)))
+	for _, s := range names {
+		w.str(s)
+	}
 	return true
 }
 
@@ -812,7 +824,7 @@ func AOTCallee(v Value, f *AOTFunc) *PyFunctionObject {
 // missing cache entry is filled as the interpreter fills it.
 func AOTLoadGlobal(ts *ThreadState, frame *AOTFrame, pc, nameIndex int) (Value, bool) {
 	code := cast[PyCodeObject](frame.fExecutable)
-	name := code.coNames.ObItem[nameIndex]
+	name := code.nameAt(nameIndex)
 	c := cacheAt(code, pc)
 	switch c.kind {
 	case cacheGlobal:
@@ -870,7 +882,7 @@ func aotLoadGlobalMiss(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, c *
 // otherwise: the instruction is to run.
 func AOTLoadModuleAttr(ts *ThreadState, frame *AOTFrame, pc, nameIndex int, module Value) (Value, bool) {
 	code := cast[PyCodeObject](frame.fExecutable)
-	name := asStr(code.coNames.ObItem[nameIndex])
+	name := asStr(code.nameAt(nameIndex))
 	c := cacheAt(code, pc)
 	if c.kind == cacheModuleAttr {
 		if value, ok := moduleAttrCacheHit(module, c, name); ok {

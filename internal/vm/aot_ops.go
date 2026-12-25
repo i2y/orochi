@@ -253,7 +253,7 @@ func AOTLoadAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) Value {
 		}
 	}
 	ts.cRecursionRemaining--
-	res := loadAttrWithCache(ts, obj, asStr(code.coNames.ObItem[code.code[pc].C]), c, code, pc)
+	res := loadAttrWithCache(ts, obj, asStr(code.nameAt(int(code.code[pc].C))), c, code, pc)
 	ts.cRecursionRemaining++
 	return res
 }
@@ -269,7 +269,7 @@ func AOTLoadMethod(ts *ThreadState, frame *AOTFrame, pc int, obj Value) (meth, s
 		}
 	}
 	ts.cRecursionRemaining--
-	isMeth := loadMethodWithCache(ts, obj, asStr(code.coNames.ObItem[code.code[pc].C]), c, &meth, code, pc)
+	isMeth := loadMethodWithCache(ts, obj, asStr(code.nameAt(int(code.code[pc].C))), c, &meth, code, pc)
 	ts.cRecursionRemaining++
 	if isMeth != 0 {
 		// We can bypass temporary bound method object.
@@ -282,7 +282,7 @@ func AOTLoadMethod(ts *ThreadState, frame *AOTFrame, pc int, obj Value) (meth, s
 func AOTStoreAttr(ts *ThreadState, frame *AOTFrame, pc int, obj, v Value) bool {
 	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
-	err := storeAttrWithCache(ts, obj, asStr(code.coNames.ObItem[code.code[pc].B]), v, code, pc)
+	err := storeAttrWithCache(ts, obj, asStr(code.nameAt(int(code.code[pc].B))), v, code, pc)
 	ts.cRecursionRemaining++
 	return err == 0
 }
@@ -291,7 +291,7 @@ func AOTStoreAttr(ts *ThreadState, frame *AOTFrame, pc int, obj, v Value) bool {
 func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
 	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
-	err := PyObject_DelAttr(ts, obj, code.coNames.ObItem[code.code[pc].B])
+	err := PyObject_DelAttr(ts, obj, code.nameAt(int(code.code[pc].B)))
 	ts.cRecursionRemaining++
 	return err == 0
 }
@@ -300,7 +300,7 @@ func AOTDeleteAttr(ts *ThreadState, frame *AOTFrame, pc int, obj Value) bool {
 func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
-	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.coNames.ObItem[code.code[pc].B], cacheAt(code, pc), code, pc)
+	res := loadGlobalWithCache(ts, frame.fGlobals, frame.fBuiltins, code.nameAt(int(code.code[pc].B)), cacheAt(code, pc), code, pc)
 	ts.cRecursionRemaining++
 	return res
 }
@@ -309,7 +309,7 @@ func AOTGetGlobal(ts *ThreadState, frame *AOTFrame, pc int) Value {
 func AOTStoreGlobal(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
 	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
-	err := storeDictWithCache(ts, frame.fGlobals, code.coNames.ObItem[code.code[pc].B], v, cacheAt(code, pc))
+	err := storeDictWithCache(ts, frame.fGlobals, code.nameAt(int(code.code[pc].B)), v, cacheAt(code, pc))
 	ts.cRecursionRemaining++
 	return err == 0
 }
@@ -327,7 +327,7 @@ func AOTLoadName(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	}
 	code := cast[PyCodeObject](frame.fExecutable)
 	ts.cRecursionRemaining--
-	res := _PyEval_LoadName(ts, frame, asStr(code.coNames.ObItem[code.code[pc].B]))
+	res := _PyEval_LoadName(ts, frame, asStr(code.nameAt(int(code.code[pc].B))))
 	ts.cRecursionRemaining++
 	return res
 }
@@ -338,7 +338,7 @@ func AOTStoreName(ts *ThreadState, frame *AOTFrame, pc int, v Value) bool {
 		return AOTStoreGlobal(ts, frame, pc, v)
 	}
 	code := cast[PyCodeObject](frame.fExecutable)
-	name := code.coNames.ObItem[code.code[pc].B]
+	name := code.nameAt(int(code.code[pc].B))
 	if frame.fLocals == nil {
 		PyErr_Format(ts, PyExc_SystemError, "no locals found when storing %R", name)
 		return false
@@ -359,7 +359,7 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 		(in.Op.Base() == bytecode.OpLoadName || in.Op == bytecode.OpStoreName) && frame.fLocals != &mp.Object {
 		return nil
 	}
-	name := code.coNames.ObItem[in.B]
+	name := code.nameAt(int(in.B))
 	// The cache of the instruction has the entry. Where this function has
 	// filled it, code may also write the entry: a name whose value compiled code
 	// comes to depend on moves the table of the dict (aotEnv.watch).

@@ -7,11 +7,11 @@
 // into templates (codeTemplate), from which this and all later interpreters make
 // their code objects, without reading the data again. The interpreters share what
 // nothing can change: the interned strs, the ints, floats, complex and bytes
-// objects, the tuples and slices of such objects, the encoded instructions and
-// positions, the exception tables, and the specialized instructions, which each
-// copies. Each has its own code objects, frozensets (both can have weak
-// references), strs that are not interned (sys.intern would change them), and
-// the tuples that hold one of these.
+// objects, the tuples and slices of such objects, the arrays of names, the
+// encoded instructions and positions, the exception tables, and the specialized
+// instructions, which each copies. Each has its own code objects, frozensets
+// (both can have weak references), strs that are not interned (sys.intern would
+// change them), and the tuples that hold one of these.
 //
 // An interned str is the only one of its text in an interpreter, so the strs of
 // the templates must be in its table from its beginning: it sees those of
@@ -295,9 +295,9 @@ func (b *codeTemplateBuilder) add(v Value) (templateRef, bool) {
 		r = b.own(&templateSet{set, slices.Clone(holes)})
 	case PyCode_Check(v):
 		co := asCode(v)
-		// The tuples of names are always shared.
-		for _, shared := range []Value{co.coNames.value(), co.coLocalsplusnames.value()} {
-			if s, ok := b.add(shared); !ok || s.own != -1 {
+		// The names, which are interned, are always shared.
+		for _, name := range co.allNames() {
+			if s, ok := b.add(name.value()); !ok || s.own != -1 {
 				return r, false
 			}
 		}
@@ -389,7 +389,8 @@ func (c *templateCode) instantiate(ts *ThreadState, made []*Object) *PyCodeObjec
 		coFirsttraceable:  t.coFirsttraceable,
 		coFramesize:       t.coFramesize,
 		coNlocalsplus:     t.coNlocalsplus,
-		coNames:           t.coNames,
+		coNamesAt:         t.coNamesAt,
+		coNnames:          t.coNnames,
 		coArgcount:        t.coArgcount,
 		coKwonlyargcount:  t.coKwonlyargcount,
 		coNfreevars:       t.coNfreevars,
@@ -399,7 +400,6 @@ func (c *templateCode) instantiate(ts *ThreadState, made []*Object) *PyCodeObjec
 		coFirstlineno:     t.coFirstlineno,
 		coNcellvars:       t.coNcellvars,
 		coVersion:         ts.interp.nextCodeVersion(),
-		coLocalsplusnames: t.coLocalsplusnames,
 		coKindsAt:         t.coKindsAt,
 		coFilename:        t.coFilename,
 		coName:            t.coName,

@@ -100,12 +100,15 @@ type PyCodeObject struct {
 	// their index: those of coConsts, followed by the small ints and the
 	// common constants that combined forms of the instructions read
 	// (bytecode.PoolConst). They are set when co is quickened.
-	consts           []Value
-	coNames          *TupleObject
+	consts []Value
+	// coNamesAt points to the names of co_names, coNnames of them, and then of the
+	// coNlocalsplus variables, or is nil when there are none (allNames).
+	coNamesAt        **StrObject
 	coArgcount       int
 	coKwonlyargcount int32
 	coNfreevars      int32
 	coFlags          int32
+	coNnames         int32
 
 	// The rest is not read by an ordinary call.
 
@@ -133,8 +136,7 @@ type PyCodeObject struct {
 	coRunning    bool
 	coCacheDrops uint8
 
-	coConsts          *TupleObject
-	coLocalsplusnames *TupleObject
+	coConsts *TupleObject
 	// coKindsAt points to the coNlocalsplus bytes of co_localspluskinds
 	// (kinds).
 	coKindsAt  *byte
@@ -184,6 +186,10 @@ type PyCodeObject struct {
 type codeRare struct {
 	coExceptiontable []bytecode.Handler
 
+	// coNamesTuple is the tuple co_names, or nil until a program asks for it
+	// (namesTuple).
+	coNamesTuple *TupleObject
+
 	// coMonitoring is the PEP 669 instrumentation state of monitoring.go,
 	// or nil while the code object has never had a local event set.
 	coMonitoring *pyCodeMonitoring
@@ -213,7 +219,7 @@ func (co *PyCodeObject) rare() *codeRare {
 }
 
 // kinds returns co_localspluskinds: the kind of each variable of
-// coLocalsplusnames. Nothing writes to it.
+// localsplusnames. Nothing writes to it.
 func (co *PyCodeObject) kinds() []byte {
 	if co.coKindsAt == nil {
 		return nil
@@ -363,12 +369,8 @@ func code_richcompare(ts *ThreadState, self, other Value, op int) Value {
 		goto unequal
 	}
 
-	eq = PyObject_RichCompareBool(ts, co.coNames.value(), cp.coNames.value(), Py_EQ)
-	if eq <= 0 {
-		goto unequal
-	}
-	eq = PyObject_RichCompareBool(ts, co.coLocalsplusnames.value(),
-		cp.coLocalsplusnames.value(), Py_EQ)
+	eq = boolToInt(slices.EqualFunc(co.names(), cp.names(), _PyUnicode_Equal) &&
+		slices.EqualFunc(co.localsplusnames(), cp.localsplusnames(), _PyUnicode_Equal))
 	if eq <= 0 {
 		goto unequal
 	}
@@ -429,10 +431,13 @@ func code_hash(ts *ThreadState, self Value) Py_hash_t {
 	// orochi: the instructions, the lines and the exception table are hashed
 	// as marshal writes them, not as CPython's code units.
 	if !SCRAMBLE_IN_HASH(co.coName.value()) ||
-		!SCRAMBLE_IN_HASH(co.coConsts.value()) ||
-		!SCRAMBLE_IN_HASH(co.coNames.value()) ||
-		!SCRAMBLE_IN_HASH(co.coLocalsplusnames.value()) ||
-		!SCRAMBLE_IN_HASH(marshal_linetable(co)) ||
+		!SCRAMBLE_IN_HASH(co.coConsts.value()) {
+		return -1
+	}
+	// The hashes of the tuples of the names.
+	SCRAMBLE_IN(uint64(tuple_hash_strs(co.names())))
+	SCRAMBLE_IN(uint64(tuple_hash_strs(co.localsplusnames())))
+	if !SCRAMBLE_IN_HASH(marshal_linetable(co)) ||
 		co.coRawLinetable && !SCRAMBLE_IN_HASH(PyBytes_FromString(co.linetableData())) ||
 		!SCRAMBLE_IN_HASH(marshal_exceptiontable(co)) {
 		return -1
@@ -482,7 +487,8 @@ func init() {
 			readonlyIntMember("co_nlocals", func(c *PyCodeObject) int { return c.nlocals() }),
 			readonlyIntMember("co_firstlineno", func(c *PyCodeObject) int { return int(c.coFirstlineno) }),
 			readonlyValueMember("co_consts", func(c *PyCodeObject) Value { return c.coConsts.value() }),
-			readonlyValueMember("co_names", func(c *PyCodeObject) Value { return c.coNames.value() }),
+			{Name: "co_names", Get: func(ts *ThreadState, obj Value) Value { return asCode(obj).namesTuple(ts).value() },
+				Flags: Py_READONLY, ReadOnly: true},
 			readonlyValueMember("co_filename", func(c *PyCodeObject) Value { return c.coFilename.value() }),
 			readonlyValueMember("co_name", func(c *PyCodeObject) Value { return c.coName.value() }),
 			readonlyValueMember("co_qualname", func(c *PyCodeObject) Value { return c.coQualname.value() }),
@@ -564,7 +570,7 @@ func get_localsplus_names(co *PyCodeObject, kind byte, num int) Value {
 	names := make([]Value, 0, num)
 	for i, k := range co.kinds() {
 		if k&kind != 0 {
-			names = append(names, co.coLocalsplusnames.ObItem[i])
+			names = append(names, co.varNameAt(i))
 		}
 	}
 	return tupleFromSlice(names).value()
@@ -651,7 +657,7 @@ func identify_unbound_names(ts *ThreadState, co *PyCodeObject,
 	numdupes := 0
 	for _, inst := range genericInstructions(co) {
 		if inst.Op == bytecode.OpLoadAttr || inst.Op == bytecode.OpLoadMethod {
-			name := PyTuple_GET_ITEM(co.coNames, int(inst.C))
+			name := co.nameAt(int(inst.C))
 			if r := PySet_Contains(ts, attrnames, name); r != 0 {
 				if r < 0 {
 					return -1
@@ -670,7 +676,7 @@ func identify_unbound_names(ts *ThreadState, co *PyCodeObject,
 				numdupes += 1
 			}
 		} else if inst.Op == bytecode.OpLoadGlobal {
-			name := PyTuple_GET_ITEM(co.coNames, int(inst.B))
+			name := co.nameAt(int(inst.B))
 			if r := PySet_Contains(ts, globalnames, name); r != 0 {
 				if r < 0 {
 					return -1
@@ -777,7 +783,7 @@ func _PyCode_GetVarCounts(co *PyCodeObject, counts *_PyCode_var_counts_t) {
 	}
 
 	// Get the unbound counts.
-	numunbound := PyTuple_GET_SIZE(co.coNames)
+	numunbound := int(co.coNnames)
 	unbound := co_unbound_counts{
 		total: numunbound,
 		// numglobal and numattrs can be set later
@@ -1228,6 +1234,11 @@ func makecode(ts *ThreadState, c *bytecode.Code, filename *StrObject, const_cach
 	if _PyCompile_ConstCacheMergeOne(ts, const_cache, &localsplusnames) < 0 {
 		return nil
 	}
+	// orochi: a constant of the compilation can be one of these tuples. Its strs
+	// are interned then too, as _PyCode_New does it with the tuples.
+	if intern_strings(ts, asTuple(namesTuple)) < 0 || intern_strings(ts, asTuple(localsplusnames)) < 0 {
+		return nil
+	}
 	// compute_localsplus_info writes the kinds into a new bytes object;
 	// orochi's compiler has computed them.
 	localspluskinds := PyBytes_FromStringAndSizeNULL(ts, len(c.LocalsPlusKinds))
@@ -1247,8 +1258,7 @@ func makecode(ts *ThreadState, c *bytecode.Code, filename *StrObject, const_cach
 		firstlineno:     c.FirstLineNo,
 		linetable:       c.Positions,
 		consts:          asTuple(constsTuple),
-		names:           asTuple(namesTuple),
-		localsplusnames: asTuple(localsplusnames),
+		names:           codeNamesOf(asTuple(namesTuple), asTuple(localsplusnames)),
 		localspluskinds: localspluskinds,
 		argcount:        c.ArgCount,
 		posonlyargcount: c.PosOnlyArgCount,
@@ -1346,11 +1356,10 @@ type _PyCodeConstructor struct {
 
 	/* used by the code */
 	consts *TupleObject
-	names  *TupleObject
+	names  codeNames // orochi: and localsplusnames
 
 	/* mapping frame offsets to information */
-	localsplusnames *TupleObject // Tuple of strings
-	localspluskinds Value        // Bytes object, one byte per variable
+	localspluskinds Value // Bytes object, one byte per variable
 
 	/* args (within varnames) */
 	argcount        int
@@ -1446,7 +1455,7 @@ func intern_constants(ts *ThreadState, tuple *TupleObject, modified *bool) int {
 // init_code fills co with the fields of con and the values derived from
 // them.
 func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
-	nlocalsplus := PyTuple_GET_SIZE(con.localsplusnames)
+	nlocalsplus := con.names.nlocalsplus()
 	_, ncellvars, nfreevars := get_localsplus_counts(bytesData(con.localspluskinds))
 	// orochi: C raises a stacksize of 0 to 1, a slot of the evaluation
 	// stack; orochi's stacksize counts the temporary registers, which may
@@ -1466,9 +1475,8 @@ func init_code(ts *ThreadState, co *PyCodeObject, con *_PyCodeConstructor) {
 	}
 
 	co.coConsts = con.consts
-	co.coNames = con.names
+	co.setNames(&con.names)
 
-	co.coLocalsplusnames = con.localsplusnames
 	co.coKindsAt = unsafe.SliceData(bytesData(con.localspluskinds))
 
 	co.coArgcount = con.argcount
@@ -1527,13 +1535,10 @@ func remove_column_info(locations []bytecode.Position) []bytecode.Position {
 // intern_code_constants interns the names, the str constants and the
 // localsplus names of con.
 func intern_code_constants(ts *ThreadState, con *_PyCodeConstructor) int {
-	if intern_strings(ts, con.names) < 0 {
+	if con.names.intern(ts) < 0 {
 		return -1
 	}
 	if intern_constants(ts, con.consts, nil) < 0 {
-		return -1
-	}
-	if intern_strings(ts, con.localsplusnames) < 0 {
 		return -1
 	}
 	return 0
@@ -1627,8 +1632,6 @@ func PyCode_NewEmpty(ts *ThreadState, filename, funcname string, firstlineno int
 		firstlineno:     firstlineno,
 		linetable:       []bytecode.Position{pos, pos, pos},
 		consts:          emptyTuple,
-		names:           emptyTuple,
-		localsplusnames: emptyTuple,
 		localspluskinds: valueOf(emptyBytes),
 		stacksize:       1,
 		ownSlices:       true,
@@ -1777,8 +1780,7 @@ func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObj
 		firstlineno:     firstlineno,
 		linetable:       args.ObItem[14],
 		consts:          args.ObItem[7],
-		names:           names,
-		localsplusnames: localsplusnames,
+		names:           codeNamesOf(asTuple(names), asTuple(localsplusnames)),
 		localspluskinds: localspluskinds,
 		argcount:        argcount,
 		posonlyargcount: posonlyargcount,
@@ -1786,6 +1788,7 @@ func code_new(ts *ThreadState, typ *TypeObject, args *TupleObject, kwds *DictObj
 		stacksize:       stacksize,
 		exceptiontable:  args.ObItem[15],
 	}
+	con.names.tuple = asTuple(names) // a copy, not the tuple of another code object
 	return codeFromTables(ts, con, nlocals, varnames, nil)
 }
 
@@ -1822,11 +1825,11 @@ func code__varname_from_oparg(ts *ThreadState, self Value, args []Value, kwnames
 	if index == -1 && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
-	if index < 0 || index >= len(co.coLocalsplusnames.ObItem) {
+	if index < 0 || index >= co.coNlocalsplus {
 		PyErr_SetString(ts, PyExc_IndexError, "tuple index out of range")
 		return NULL
 	}
-	return co.coLocalsplusnames.ObItem[index]
+	return co.varNameAt(index)
 }
 
 // branchesiterator is the iterator that code.co_branches() returns
@@ -1970,7 +1973,7 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 	coFirstlineno := int(co.coFirstlineno)
 	coCode := NULL
 	coConsts := co.coConsts.value()
-	coNames := co.coNames.value()
+	coNames := co.namesTuple(ts).value()
 	coVarnames := NULL
 	coFreevars := NULL
 	coCellvars := NULL
@@ -2074,12 +2077,16 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		return NULL
 	}
 
-	var localsplusnames Value
+	var names codeNames
 	var localspluskinds Value
 	if coVarnames.IsNULL() && coFreevars.IsNULL() && coCellvars.IsNULL() {
 		// The unchanged localsplus keeps its kinds exactly, CO_FAST_HIDDEN
 		// included (co_varnames does not expose which names are hidden).
-		localsplusnames = co.coLocalsplusnames.value()
+		if noptargs == 0 || args[9].IsNULL() {
+			names = codeNames{strs: co.allNames(), n: int(co.coNnames)}
+		} else {
+			names = codeNamesOf(asTuple(coNames), tupleOfStrs(co.localsplusnames()))
+		}
 		localspluskinds = co.kindsObject()
 		coVarnames = _PyCode_GetVarnames(co)
 	} else {
@@ -2092,12 +2099,13 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		if coFreevars.IsNULL() {
 			coFreevars = _PyCode_GetFreevars(co)
 		}
-		var ok bool
-		localsplusnames, localspluskinds, ok = code_combine_localsplus(ts, coVarnames, coCellvars, coFreevars)
+		localsplusnames, kinds, ok := code_combine_localsplus(ts, coVarnames, coCellvars, coFreevars)
 		if !ok {
 			return NULL
 		}
+		names, localspluskinds = codeNamesOf(asTuple(coNames), asTuple(localsplusnames)), kinds
 	}
+	names.tuple = asTuple(coNames)
 
 	con := &marshalCodeConstructor{
 		filename:        coFilename,
@@ -2108,8 +2116,7 @@ func code_replace(ts *ThreadState, self Value, args []Value, kwnames *TupleObjec
 		firstlineno:     coFirstlineno,
 		linetable:       coLinetable,
 		consts:          coConsts,
-		names:           coNames,
-		localsplusnames: localsplusnames,
+		names:           names,
 		localspluskinds: localspluskinds,
 		argcount:        coArgcount,
 		posonlyargcount: coPosonlyargcount,

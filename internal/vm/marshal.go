@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"math/big"
 	"math/bits"
+	"slices"
 	"unsafe"
 )
 
@@ -130,8 +131,99 @@ type WFILE struct {
 	version   int
 	// orochi: C's int allow_code.
 	allow_code int
-	// orochi: the reference counts of w_uniquely_referenced.
-	refcnt map[marshalRefKey]int
+	// orochi: the reference counts of w_uniquely_referenced, and the tuples of
+	// the names of code objects.
+	refs *marshalRefs
+}
+
+// marshalRefs are the reference counts of what is written.
+type marshalRefs struct {
+	counts map[marshalRefKey]int
+	// names are the names of the code objects, by the hash of their tuple, and
+	// tuples the tuples in the order of the count (w_count_root).
+	names  map[Py_hash_t][]*marshalNames
+	tuples []*TupleObject
+}
+
+// marshalNames are the co_names or co_localsplusnames of one or more code
+// objects. The compiler merges the equal ones of a compilation and the equal
+// constants, as CPython's does, so that marshal writes a reference for all but
+// the first. The code objects have no tuples, so that they are found here by
+// their contents: tuple is what is written for all of them, a constant if there
+// is one, and count is the number of the references that code objects have.
+type marshalNames struct {
+	strs  []*StrObject
+	tuple *TupleObject
+	count int
+}
+
+// find returns what r has for the names strs, or nil.
+func (r *marshalRefs) find(strs []*StrObject) *marshalNames {
+	for _, e := range r.names[tuple_hash_strs(strs)] {
+		if slices.Equal(e.strs, strs) {
+			return e
+		}
+	}
+	return nil
+}
+
+// countNames counts a reference of a code object to its names strs.
+func (r *marshalRefs) countNames(strs []*StrObject) {
+	if len(strs) == 0 {
+		return
+	}
+	e := r.find(strs)
+	if e == nil {
+		if r.names == nil {
+			r.names = make(map[Py_hash_t][]*marshalNames)
+		}
+		e = &marshalNames{strs: strs}
+		h := tuple_hash_strs(strs)
+		r.names[h] = append(r.names[h], e)
+	}
+	e.count++
+}
+
+// joinNames ends the count: it finds the tuples that are equal to names of code
+// objects, makes the others, and adds the references of the code objects.
+func (r *marshalRefs) joinNames() {
+	if r.names == nil {
+		return
+	}
+	var strs []*StrObject
+tuples:
+	for _, t := range r.tuples {
+		strs = strs[:0]
+		for _, v := range t.ObItem {
+			s := exactStr(v)
+			if s == nil || s.interned == SSTATE_NOT_INTERNED {
+				continue tuples
+			}
+			strs = append(strs, s)
+		}
+		if e := r.find(strs); e != nil && e.tuple == nil {
+			e.tuple = t
+		}
+	}
+	for _, list := range r.names {
+		for _, e := range list {
+			if e.tuple == nil {
+				e.tuple = tupleOfStrs(e.strs)
+			}
+			r.counts[marshalKey(e.tuple.value())] += e.count
+		}
+	}
+}
+
+// w_names writes the names strs of a code object as a tuple.
+func w_names(ts *ThreadState, strs []*StrObject, p *WFILE) {
+	if p.refs != nil {
+		if e := p.refs.find(strs); e != nil {
+			w_object(ts, e.tuple.value(), p)
+			return
+		}
+	}
+	w_object(ts, tupleOfStrs(strs).value(), p)
 }
 
 // w_byte writes the byte c.
@@ -392,7 +484,7 @@ func w_uniquely_referenced(v Value, p *WFILE) bool {
 	if marshalImmortal(v) {
 		return false
 	}
-	return p.refcnt[marshalKey(v)] <= 1
+	return p.refs.counts[marshalKey(v)] <= 1
 }
 
 // marshalImmortal reports whether v stands for an immortal object of
@@ -417,7 +509,7 @@ func marshalImmortal(v Value) bool {
 	return false
 }
 
-// w_count_refs counts in p.refcnt the references to v and to the objects
+// w_count_refs counts in p.refs the references to v and to the objects
 // that w_complex_object writes as parts of v, each object's parts once.
 // orochi: see w_uniquely_referenced; the elements of a set count twice,
 // for the reference of the list of pairs. depth bounds the recursion as
@@ -430,12 +522,13 @@ func w_count_refs(v Value, p *WFILE, depth int) {
 		return
 	}
 	key := marshalKey(v)
-	p.refcnt[key]++
-	if p.refcnt[key] > 1 {
+	p.refs.counts[key]++
+	if p.refs.counts[key] > 1 {
 		return
 	}
 	switch {
 	case PyTuple_CheckExact(v):
+		p.refs.tuples = append(p.refs.tuples, asTuple(v))
 		for _, item := range asTuple(v).ObItem {
 			w_count_refs(item, p, depth+1)
 		}
@@ -457,14 +550,16 @@ func w_count_refs(v Value, p *WFILE, depth int) {
 		for _PySet_NextEntryRef(v, &pos, &value, &hash) {
 			w_count_refs(value, p, depth+1)
 			if !marshalImmortal(value) {
-				p.refcnt[marshalKey(value)]++
+				p.refs.counts[marshalKey(value)]++
 			}
 		}
 	case PyCode_Check(v):
 		co := asCode(v)
 		w_count_refs(co.coConsts.value(), p, depth+1)
-		w_count_refs(co.coNames.value(), p, depth+1)
-		w_count_refs(co.coLocalsplusnames.value(), p, depth+1)
+		// The names are interned: how often they are referenced does not matter
+		// (w_ref).
+		p.refs.countNames(co.names())
+		p.refs.countNames(co.localsplusnames())
 		w_count_refs(co.coFilename.value(), p, depth+1)
 		w_count_refs(co.coName.value(), p, depth+1)
 		w_count_refs(co.coQualname.value(), p, depth+1)
@@ -754,7 +849,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 				changed = true
 				break
 			}
-			dump := _PyMarshal_WriteObjectToString(ts, value, p.version, p.allow_code, p.refcnt)
+			dump := _PyMarshal_WriteObjectToString(ts, value, p.version, p.allow_code, p.refs)
 			if dump.IsNULL() {
 				p.error = WFERR_UNMARSHALLABLE
 				// orochi: the interrupt and the MemoryError of
@@ -802,8 +897,8 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		w_long(int64(co.coFlags), p)
 		w_object(ts, co_code, p)
 		w_object(ts, co.coConsts.value(), p)
-		w_object(ts, co.coNames.value(), p)
-		w_object(ts, co.coLocalsplusnames.value(), p)
+		w_names(ts, co.names(), p)
+		w_names(ts, co.localsplusnames(), p)
 		w_object(ts, co.kindsObject(), p)
 		w_object(ts, co.coFilename.value(), p)
 		w_object(ts, co.coName.value(), p)
@@ -895,19 +990,19 @@ func PyMarshal_WriteObjectToFile(ts *ThreadState, x Value, fp io.Writer, version
 	w_flush(&wf)
 }
 
-// w_count_root sets wf.refcnt for writing x: refcnt, the counts of the
+// w_count_root sets wf.refs for writing x: refs, the counts of the
 // write that makes a sort key of one of its elements, else the counts of
 // x. orochi: see w_uniquely_referenced.
-func w_count_root(x Value, wf *WFILE, refcnt map[marshalRefKey]int) {
+func w_count_root(x Value, wf *WFILE, refs *marshalRefs) {
 	if wf.hashtable == nil {
 		return
 	}
-	if refcnt == nil {
-		refcnt = make(map[marshalRefKey]int)
-		wf.refcnt = refcnt
+	wf.refs = refs
+	if refs == nil {
+		wf.refs = &marshalRefs{counts: make(map[marshalRefKey]int)}
 		w_count_refs(x, wf, 1)
+		wf.refs.joinNames()
 	}
-	wf.refcnt = refcnt
 }
 
 // RFILE is the state of a read.
@@ -922,7 +1017,8 @@ type RFILE struct {
 	buf        []byte
 	ptr        int
 	end        int
-	refs       *ListObject /* a list */
+	refs       *ListObject  /* a list */
+	names      []*StrObject // orochi: the names of the code object being read (r_names)
 	allow_code int
 	// trustedCode is set only for code embedded in the executable, which is
 	// as trusted as the executable itself; it skips the hostile-input
@@ -1839,6 +1935,52 @@ func r_object_borrowed(ts *ThreadState, p *RFILE) Value {
 	return v
 }
 
+// r_names reads the tuple co_names or co_localsplusnames of a code object and
+// adds its items to p.names, nil for one that is not a str. It returns whether
+// the object that it read is a tuple, and false as C's NULL. A tuple that the
+// data can refer to again (FLAG_REF) is made as r_object makes it, and dropped
+// with p.refs.
+func r_names(ts *ThreadState, p *RFILE) (tuple, ok bool) {
+	if p.ptr < 0 || p.end-p.ptr < 2 || p.data[p.ptr] != TYPE_SMALL_TUPLE || p.depth >= MAX_MARSHAL_STACK_DEPTH {
+		v := r_object(ts, p)
+		if v.IsNULL() || !PyTuple_Check(v) {
+			return false, !v.IsNULL()
+		}
+		for _, item := range asTuple(v).ObItem {
+			p.names = append(p.names, exactStr(item))
+		}
+		return true, true
+	}
+	n := p.data[p.ptr+1]
+	p.ptr += 2
+	p.depth++
+	for range n {
+		if p.end-p.ptr >= 5 && p.data[p.ptr] == TYPE_REF {
+			// Most names are references: r_object's case TYPE_REF, for a str.
+			b := p.data[p.ptr+1 : p.ptr+5]
+			i := uint32(b[0]) | uint32(b[1])<<8 | uint32(b[2])<<16 | uint32(b[3])<<24
+			if refs := p.refs.ObItem; uint(i) < uint(len(refs)) {
+				if s := exactStr(refs[i]); s != nil {
+					p.names = append(p.names, s)
+					p.ptr += 5
+					continue
+				}
+			}
+		}
+		v := r_object(ts, p)
+		if v.IsNULL() {
+			if PyErr_Occurred(ts) == nil {
+				PyErr_SetString(ts, PyExc_TypeError,
+					"NULL object in marshal data for tuple")
+			}
+			return false, false
+		}
+		p.names = append(p.names, exactStr(v))
+	}
+	p.depth--
+	return true, true
+}
+
 // r_code_object reads the rest of a TYPE_CODE with the flag flag: the case
 // TYPE_CODE of r_object, in a function of its own as the code object's
 // fields need. orochi: _PyCode_Validate is marshal_code.go's
@@ -1847,7 +1989,10 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	var v Value
 	var idx int
 	var argcount, posonlyargcount, kwonlyargcount, stacksize, flags int
-	var code, consts, names, localsplusnames, localspluskinds Value
+	var code, consts, localspluskinds Value
+	var names codeNames
+	var tuple, ok bool
+	base := len(p.names) // hostile names can be code objects with names
 	var filename, name, qualname Value
 	var firstlineno int
 	var linetable, exceptiontable Value
@@ -1894,13 +2039,19 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 	if consts.IsNULL() {
 		goto code_error
 	}
-	names = r_object(ts, p)
-	if names.IsNULL() {
+	if tuple, ok = r_names(ts, p); !ok {
 		goto code_error
 	}
-	localsplusnames = r_object(ts, p)
-	if localsplusnames.IsNULL() {
+	names.noTuple = !tuple
+	names.n = len(p.names) - base
+	if tuple, ok = r_names(ts, p); !ok {
 		goto code_error
+	}
+	names.noTuple = names.noTuple || !tuple
+	if len(p.names) > base {
+		names.strs = make([]*StrObject, len(p.names)-base)
+		copy(names.strs, p.names[base:])
+		p.names = p.names[:base]
 	}
 	localspluskinds = r_object(ts, p)
 	if localspluskinds.IsNULL() {
@@ -1944,7 +2095,6 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 		consts: consts,
 		names:  names,
 
-		localsplusnames: localsplusnames,
 		localspluskinds: localspluskinds,
 
 		argcount:        argcount,
@@ -1961,9 +2111,9 @@ func r_code_object(ts *ThreadState, flag int, p *RFILE) Value {
 		if con.argcount < con.posonlyargcount || con.posonlyargcount < 0 ||
 			con.kwonlyargcount < 0 || con.stacksize < 0 || con.flags < 0 ||
 			!PyBytes_Check(con.code) || !PyTuple_Check(con.consts) ||
-			!PyTuple_Check(con.names) || !PyTuple_Check(con.localsplusnames) ||
+			con.names.noTuple ||
 			!PyBytes_Check(con.localspluskinds) ||
-			PyTuple_GET_SIZE(asTuple(con.localsplusnames)) != PyBytes_GET_SIZE(con.localspluskinds) ||
+			con.names.nlocalsplus() != PyBytes_GET_SIZE(con.localspluskinds) ||
 			!PyUnicode_Check(con.name) || !PyUnicode_Check(con.qualname) ||
 			!PyUnicode_Check(con.filename) || !PyBytes_Check(con.linetable) ||
 			!PyBytes_Check(con.exceptiontable) {
@@ -2168,11 +2318,11 @@ func readTrusted(ts *ThreadState, str string, static bool, read func(ts *ThreadS
 }
 
 // _PyMarshal_WriteObjectToString returns the bytes of x in the format
-// version. orochi: refcnt, when not nil, holds the reference counts of
+// version. orochi: refs, when not nil, holds the reference counts of
 // the write that makes the sort key of x, one of its elements (see
 // w_uniquely_referenced); the callers other than w_complex_object pass
 // nil.
-func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow_code int, refcnt map[marshalRefKey]int) Value {
+func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow_code int, refs *marshalRefs) Value {
 	var wf WFILE
 
 	if PySys_Audit(ts, "marshal.dumps", x, version) < 0 {
@@ -2185,7 +2335,7 @@ func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow
 	if w_init_refs(&wf, version) != 0 {
 		return NULL
 	}
-	w_count_root(x, &wf, refcnt)
+	w_count_root(x, &wf, refs)
 	w_object(ts, x, &wf)
 	w_clear_refs(&wf)
 	if wf.error != WFERR_OK {

@@ -395,6 +395,21 @@ func tuple_hash(ts *ThreadState, op Value) Py_hash_t {
 	return Py_hash_t(acc)
 }
 
+// tuple_hash_strs returns the hash of a tuple of strs.
+func tuple_hash_strs(strs []*StrObject) Py_hash_t {
+	acc := uint64(_PyTuple_HASH_XXPRIME_5)
+	for _, s := range strs {
+		acc += uint64(unicodeHash(s)) * _PyTuple_HASH_XXPRIME_2
+		acc = _PyTuple_HASH_XXROTATE(acc)
+		acc *= _PyTuple_HASH_XXPRIME_1
+	}
+	acc += uint64(len(strs)) ^ (_PyTuple_HASH_XXPRIME_5 ^ 3527539)
+	if acc == ^uint64(0) {
+		acc = 1546275796
+	}
+	return Py_hash_t(acc)
+}
+
 // tuple_length is len(tuple).
 func tuple_length(ts *ThreadState, self Value) int {
 	a := asTuple(self)

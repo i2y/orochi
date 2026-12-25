@@ -2303,7 +2303,7 @@ eval:
 			}
 
 		case bytecode.OpLoadName:
-			name := code.coNames.ObItem[in.B]
+			name := code.nameAt(int(in.B))
 			c := cacheOf(code, in)
 			hit := false
 			var v Value
@@ -2329,7 +2329,7 @@ eval:
 			}
 
 		case bytecode.OpStoreName:
-			name := code.coNames.ObItem[in.B]
+			name := code.nameAt(int(in.B))
 			ns := objectValue(frame.fLocals)
 			if !ns.IsNULL() && PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), cacheOf(code, in), regs[in.A]
@@ -2343,7 +2343,7 @@ eval:
 			}
 
 		case bytecode.OpLoadGlobal:
-			name := code.coNames.ObItem[in.B]
+			name := code.nameAt(int(in.B))
 			c := cacheOf(code, in)
 			var v Value
 			hit := false
@@ -2412,7 +2412,7 @@ eval:
 			}
 
 		case bytecode.OpStoreGlobal:
-			name := code.coNames.ObItem[in.B]
+			name := code.nameAt(int(in.B))
 			mp, c, value := frame.fGlobals, cacheOf(code, in), regs[in.A]
 			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 				if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
@@ -3002,7 +3002,7 @@ eval:
 					} else if ce.kind == cacheModuleAttr && PyModule_CheckExact(obj) && ce.owner.is(unsafe.Pointer(obj.O)) {
 						// LOAD_ATTR_MODULE
 						if mp := asModule(obj).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == ce.shapeOrBuiltins {
-							if entry := cacheDictEntry(ce); entry != nil && entry.meKey == code.coNames.ObItem[in.C].O {
+							if entry := cacheDictEntry(ce); entry != nil && entry.meKey == code.nameAt(int(in.C)).O {
 								attr, hit = entry.meValue, true
 							}
 						}
@@ -3015,7 +3015,7 @@ eval:
 					if l := tp.layout; l.dictOffset != 0 {
 						if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
 							if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-								if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.coNames.ObItem[in.C].O {
+								if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.nameAt(int(in.C)).O {
 									attr, hit = ep.meValue, true
 								}
 							}
@@ -3104,7 +3104,7 @@ eval:
 			tp := Py_TYPE(owner)
 			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && c.owner.is(unsafe.Pointer(owner.O)) {
 				if mp := asModule(owner).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && entry.meKey == code.coNames.ObItem[in.C].O {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey == code.nameAt(int(in.C)).O {
 						meth, hit = entry.meValue, true
 					}
 				}
@@ -3189,7 +3189,7 @@ eval:
 						if l := tp.layout; l.dictOffset != 0 {
 							if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), l.dictOffset)); mp != nil {
 								if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-									if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.coNames.ObItem[in.C].O {
+									if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.nameAt(int(in.C)).O {
 										meth, hit = ep.meValue, true
 									}
 								}
@@ -3232,7 +3232,7 @@ eval:
 				// cacheAttrMethodWithDict: instanceDictLacks, written out, for
 				// a table of up to 128 slots. A key of the name's hash, even
 				// another one, is the driver's.
-				if name := asStr(code.coNames.ObItem[in.C]); name.hash != -1 {
+				if name := asStr(code.nameAt(int(in.C))); name.hash != -1 {
 					if dk := probeDict.maKeys; dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
 						indices, ents := dk.dkIndices, dk.dkEntries
 						mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
@@ -3498,7 +3498,7 @@ eval:
 							if l := tp.layout; l.dictOffset != 0 {
 								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 									if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-										if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.coNames.ObItem[in.B].O && (mp.maVersion&dictLazyWatch == 0 || Py_TYPE(value) != lazyImportType) {
+										if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.nameAt(int(in.B)).O && (mp.maVersion&dictLazyWatch == 0 || Py_TYPE(value) != lazyImportType) {
 											ep.meValue = value
 											stored = true
 										}

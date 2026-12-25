@@ -106,7 +106,7 @@ func (co *PyCodeObject) unitsInput() *codeUnitsInput {
 		positions:   co.positions(),
 		handlers:    co.coExceptiontable,
 		kinds:       co.kinds(),
-		names:       co.coLocalsplusnames.ObItem,
+		names:       co.localsplusnames(),
 		consts:      co.coConsts.ObItem,
 		nregs:       co.coNlocalsplus + co.stacksize(),
 		flags:       int(co.coFlags),
@@ -138,7 +138,7 @@ type codeUnitsInput struct {
 	positions   []bytecode.Position
 	handlers    []bytecode.Handler
 	kinds       []byte
-	names       []Value // co_localsplusnames
+	names       []*StrObject // co_localsplusnames
 	consts      []Value
 	nregs       int
 	flags       int
@@ -1480,7 +1480,7 @@ func readSource(con *marshalCodeConstructor, from *PyCodeObject) (*codeSource, *
 		}
 		return nil, nil, errors.New("co_exceptiontable does not have the instructions of co_code")
 	}
-	s, err := readUnitsPayload(payload, PyTuple_GET_SIZE(asTuple(con.localsplusnames)))
+	s, err := readUnitsPayload(payload, con.names.nlocalsplus())
 	if err != nil {
 		return nil, nil, err
 	}

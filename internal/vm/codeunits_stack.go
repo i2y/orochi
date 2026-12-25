@@ -599,14 +599,11 @@ func (t *cuTranslator) insertHoist(p cuPoint, h *cuHoist) {
 // ends.
 func (t *cuTranslator) loadPosition(pc, local int32, i, count int) bytecode.Position {
 	pos := t.in.positions[pc]
-	n := int32(0)
-	if v := t.in.names[local]; PyUnicode_Check(v) {
-		name := asStr(v).goString()
-		if strings.HasPrefix(name, ".") {
-			return pos // the iterable of a comprehension, which has no name
-		}
-		n = int32(len(name))
+	name := t.in.names[local].goString()
+	if strings.HasPrefix(name, ".") {
+		return pos // the iterable of a comprehension, which has no name
 	}
+	n := int32(len(name))
 	if pos.Line < 0 || pos.Col < 0 || pos.EndCol < 0 || pos.Line == pos.EndLine && pos.EndCol-pos.Col < n {
 		return pos
 	}
@@ -2100,7 +2097,7 @@ func (t *cuTranslator) loadsName() int32 {
 		user := &t.in.instrs[pc]
 		for _, r := range t.localOperands(user) {
 			if r < t.nl && r >= 0 && positionContains(t.in.positions[pc], pos) {
-				if v := t.in.names[r]; PyUnicode_Check(v) && int32(len(asStr(v).goString())) == pos.EndCol-pos.Col {
+				if int32(len(t.in.names[r].goString())) == pos.EndCol-pos.Col {
 					return r
 				}
 			}

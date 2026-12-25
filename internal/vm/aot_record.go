@@ -612,7 +612,7 @@ func (r *AOTRecorder) code(frame *_PyInterpreterFrame, co *PyCodeObject) *aotRec
 		for _, in := range genericInstructions(co) {
 			if (in.Op == bytecode.OpStoreName || in.Op == bytecode.OpStoreGlobal) && !seen[in.B] {
 				seen[in.B] = true
-				c.vars = append(c.vars, asStr(co.coNames.ObItem[in.B]))
+				c.vars = append(c.vars, asStr(co.nameAt(int(in.B))))
 			}
 		}
 		c.globals = make([]aotRecUnion, len(c.vars))
@@ -667,7 +667,7 @@ func AOTProfileHashes(ts *ThreadState, src []byte, filename string) (map[AOTCode
 func aotRecParams(co *PyCodeObject, n int) []aotRecParam {
 	params := make([]aotRecParam, n)
 	for i := range params {
-		params[i] = aotRecParam{asStr(co.coLocalsplusnames.ObItem[i]).goString(), i, co.kinds()[i]&(CO_FAST_CELL|CO_FAST_FREE) != 0}
+		params[i] = aotRecParam{asStr(co.varNameAt(i)).goString(), i, co.kinds()[i]&(CO_FAST_CELL|CO_FAST_FREE) != 0}
 	}
 	return params
 }

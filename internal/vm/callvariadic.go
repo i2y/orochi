@@ -106,7 +106,7 @@ func closureFits(fn *PyFunctionObject, code *PyCodeObject) bool {
 // are NULL. It reports whether each has a value now. No comparison runs Python
 // code: another table than one of strs is not looked at.
 func keywordOnlyDefaults(fn *PyFunctionObject, code *PyCodeObject, params []Value, some bool) bool {
-	names := code.coLocalsplusnames.ObItem[code.coArgcount:]
+	names := code.localsplusnames()[code.coArgcount:]
 	for i := range params {
 		if some && !params[i].IsNULL() {
 			continue
@@ -115,7 +115,7 @@ func keywordOnlyDefaults(fn *PyFunctionObject, code *PyCodeObject, params []Valu
 		if kd == nil || kd.maKeys.dkKind == DICT_KEYS_GENERAL {
 			return false
 		}
-		ix := _PyDictKeys_StringLookup(kd.maKeys, names[i])
+		ix := _PyDictKeys_StringLookup(kd.maKeys, names[i].value())
 		if ix < 0 {
 			return false
 		}
@@ -213,7 +213,7 @@ func makeKwVariadicCache(code *PyCodeObject, nargs int, kwnames *TupleObject) *k
 		positional > code.coArgcount && code.coFlags&CO_VARARGS == 0 {
 		return nil
 	}
-	names := code.coLocalsplusnames.ObItem[:code.coArgcount+int(code.coKwonlyargcount)]
+	names := code.localsplusnames()[:code.coArgcount+int(code.coKwonlyargcount)]
 	bound := make([]bool, len(names))
 	for i := range min(positional, code.coArgcount) {
 		bound[i] = true
@@ -245,9 +245,9 @@ func makeKwVariadicCache(code *PyCodeObject, nargs int, kwnames *TupleObject) *k
 // parameterNamed returns the parameter of code that keyword binds, -1 when there
 // is none, and -2 when that cannot be told without a rich comparison.
 func parameterNamed(code *PyCodeObject, keyword Value) int {
-	names := code.coLocalsplusnames.ObItem[:code.coArgcount+int(code.coKwonlyargcount)]
+	names := code.localsplusnames()[:code.coArgcount+int(code.coKwonlyargcount)]
 	for i := int(code.coPosonlyargcount); i < len(names); i++ {
-		if names[i].O == keyword.O {
+		if names[i].is(keyword) {
 			return i
 		}
 	}
@@ -255,10 +255,7 @@ func parameterNamed(code *PyCodeObject, keyword Value) int {
 		return -2
 	}
 	for i := int(code.coPosonlyargcount); i < len(names); i++ {
-		if names[i].O.ObType != &PyUnicode_Type {
-			return -2
-		}
-		if shapeKeyEq(asStr(names[i]), asStr(keyword)) {
+		if shapeKeyEq(names[i], asStr(keyword)) {
 			return i
 		}
 	}

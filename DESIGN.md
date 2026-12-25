@@ -685,7 +685,10 @@ This section follows Ekuma's approach where Go and Python allow it.
   its pyc file. A code object itself is 256 bytes, a size class of Go's allocator
   (`TestCodeObjectSizeClass`): what few of them have is in `codeRare` (the exception table and the
   state of `sys.monitoring` and of compiled code), and what is computed when it is needed is in
-  `codeLazy`. pyc files hold generic instructions, and `bytecode.Specialize`
+  `codeLazy`. The names of a code object (`co_names`, then those of its variables) are one array of
+  strs without a header (`codenames.go`), where CPython has two tuples: it holds 8 bytes for each
+  name, where a tuple takes 40 and 16 for each. The tuple `co_names` is made when a program first
+  asks for it. pyc files hold generic instructions, and `bytecode.Specialize`
   (`internal/bytecode/specialize.go`) rewrites them in place, without
   moving any index, through a table of rules that each have an inverse (constant-operand
   forms, fusion flags, move chains). The code units, marshal and code comparison see the generic
@@ -1774,7 +1777,11 @@ it):
 - `FLAG_REF`: CPython marks an object with `FLAG_REF` when its reference count is above 1.
   orochi has no reference counts and counts the references inside the value written, so its
   bytes differ from CPython's only in the `FLAG_REF` and `TYPE_REF` of objects that something
-  outside the value also references; the values read back are the same.
+  outside the value also references; the values read back are the same. The compiler merges the
+  equal tuples of a compilation, those of names too, and the code objects keep no tuples of names,
+  so the writer finds the equal ones by their contents, together with a constant that is equal to
+  them (`marshalNames`). A value with code objects of several compilations has a reference then
+  where CPython writes the names again.
 
 ## The Go embedding API
 
@@ -1798,7 +1805,7 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   the encodings, and what `site` imports) when the second interpreter is made, and from the code of any other
   module after the second time that it is read. They share what no program can change: interned strs
   (with the names of the functions and constants of the built-in modules that every start makes),
-  numbers, bytes, tuples and slices of such objects, all with their hashes filled in, the encoded
+  numbers, bytes, tuples and slices of such objects, the arrays of names, all with their hashes filled in, the encoded
   instructions and positions, and the specialized instructions, of which each takes a copy when it
   first runs the code. Code objects, frozensets, strs that are not interned and the tuples that hold
   one of these are the interpreter's own. An interned str is the only one of its text in an

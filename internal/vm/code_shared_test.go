@@ -87,9 +87,11 @@ func eachObject(v Value, seen map[*Object]bool, f func(v Value)) {
 	switch {
 	case PyCode_Check(v):
 		co := asCode(v)
-		for _, part := range []Value{co.coConsts.value(), co.coNames.value(), co.coLocalsplusnames.value(),
-			co.coFilename.value(), co.coName.value(), co.coQualname.value()} {
+		for _, part := range []Value{co.coConsts.value(), co.coFilename.value(), co.coName.value(), co.coQualname.value()} {
 			eachObject(part, seen, f)
+		}
+		for _, name := range co.allNames() {
+			eachObject(name.value(), seen, f)
 		}
 	case PyTuple_Check(v):
 		for _, item := range asTuple(v).ObItem {
@@ -409,8 +411,8 @@ func startShareSnapshot() map[string]string {
 			snap[key] = fmt.Sprintf("hash=%d table=%v weakrefs=%p", s.hash, s.table, s.weakreflist)
 		case PyCode_Check(v):
 			co := asCode(v)
-			snap[key] = fmt.Sprintf("code=%p inline=%p lazy=%p monitoring=%p weakrefs=%p handlers=%v kinds=%q", co.code, co.coInline,
-				co.coLazy.Load(), co.coMonitoring, co.coWeakreflist, co.coExceptiontable, co.kinds())
+			snap[key] = fmt.Sprintf("code=%p inline=%p lazy=%p monitoring=%p weakrefs=%p handlers=%v kinds=%q names=%v", co.code, co.coInline,
+				co.coLazy.Load(), co.coMonitoring, co.coWeakreflist, co.coExceptiontable, co.kinds(), co.allNames())
 		}
 	}
 	for _, tmpl := range sharedTemplates() {
@@ -621,14 +623,14 @@ func TestSharedCodeOfManyNames(t *testing.T) {
 		if tmpl == nil {
 			t.Fatal("no template")
 		}
-		names := asCode(tmpl.instantiate(second)).coNames.ObItem
+		names := asCode(tmpl.instantiate(second)).names()
 		if len(names) != n {
 			t.Fatalf("%d names, want %d", len(names), n)
 		}
 		others := 0
 		for i, name := range names {
-			if !Is(PyUnicode_InternFromString(second, fmt.Sprintf("name_%d", i)).value(), name) ||
-				!Is(PyUnicode_InternMortal(second, asStr(PyUnicode_FromString(fmt.Sprintf("name_%d", i)))).value(), name) {
+			if !Is(PyUnicode_InternFromString(second, fmt.Sprintf("name_%d", i)).value(), name.value()) ||
+				!Is(PyUnicode_InternMortal(second, asStr(PyUnicode_FromString(fmt.Sprintf("name_%d", i)))).value(), name.value()) {
 				others++
 			}
 		}
@@ -678,7 +680,7 @@ def f(a, *, b=(1, 'two words', b'three')):
 			return 0
 		})
 		co := readOfLibrary(second, data)
-		if co.IsNULL() || asCode(co).coNames != rootOf(tmpl).coNames {
+		if co.IsNULL() || asCode(co).coNamesAt != rootOf(tmpl).coNamesAt {
 			t.Error("the code object is not made of the template")
 		}
 		if !slices.Equal(events, []string{data}) {
@@ -748,13 +750,13 @@ func TestSharedCodeInSteps(t *testing.T) {
 			t.Fatal("the code that two interpreters have read is not that of the next one")
 		}
 		name := internedLookup(fourth.interp, "a_large_module")
-		if name == nil || !Is(name.value(), asCode(readOfLibrary(fourth, large)).coNames.ObItem[0]) {
+		if name == nil || !Is(name.value(), asCode(readOfLibrary(fourth, large)).nameAt(0)) {
 			t.Error("the name in the template is not the interned one")
 		}
 		for i, ts := range []*ThreadState{second, third} {
 			own := internedLookup(ts.interp, "a_large_module")
 			if own == nil || own == name || PyUnicode_InternFromString(ts, "a_large_module") != own ||
-				!Is(own.value(), asCode(readOfLibrary(ts, large)).coNames.ObItem[0]) {
+				!Is(own.value(), asCode(readOfLibrary(ts, large)).nameAt(0)) {
 				t.Errorf("interpreter %d, which is older than the template, has not its own name", i+2)
 			}
 		}

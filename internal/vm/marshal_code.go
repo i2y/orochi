@@ -88,10 +88,9 @@ type marshalCodeConstructor struct {
 
 	/* used by the code */
 	consts Value
-	names  Value
+	names  codeNames // orochi: and localsplusnames
 
 	/* mapping frame offsets to information */
-	localsplusnames Value // Tuple of strings
 	localspluskinds Value // Bytes object, one byte per variable
 
 	/* args (within varnames) */
@@ -524,10 +523,9 @@ func r_code_validate(ts *ThreadState, con *marshalCodeConstructor, static bool) 
 		con.stacksize < 0 || con.flags < 0 ||
 		con.code.IsNULL() || !PyBytes_Check(con.code) ||
 		con.consts.IsNULL() || !PyTuple_Check(con.consts) ||
-		con.names.IsNULL() || !PyTuple_Check(con.names) ||
-		con.localsplusnames.IsNULL() || !PyTuple_Check(con.localsplusnames) ||
+		con.names.noTuple ||
 		con.localspluskinds.IsNULL() || !PyBytes_Check(con.localspluskinds) ||
-		PyTuple_GET_SIZE(asTuple(con.localsplusnames)) != PyBytes_GET_SIZE(con.localspluskinds) ||
+		con.names.nlocalsplus() != PyBytes_GET_SIZE(con.localspluskinds) ||
 		con.name.IsNULL() || !PyUnicode_Check(con.name) ||
 		con.qualname.IsNULL() || !PyUnicode_Check(con.qualname) ||
 		con.filename.IsNULL() || !PyUnicode_Check(con.filename) ||
@@ -567,13 +565,8 @@ func r_code_validate(ts *ThreadState, con *marshalCodeConstructor, static bool) 
 	// (intern_code_constants), raising SystemError for an item that is not
 	// a str; the validation below reads them as strs, so their check comes
 	// first. r_code_new interns them.
-	for _, t := range []Value{con.names, con.localsplusnames} {
-		for _, v := range asTuple(t).ObItem {
-			if v.IsNULL() || !PyUnicode_CheckExact(v) {
-				PyErr_SetString(ts, PyExc_SystemError, "non-string found in code slot")
-				return -1
-			}
-		}
+	if !con.names.allStrs(ts) {
+		return -1
 	}
 
 	if err := marshal_check_code(ts, con, kinds, static); err != nil {
@@ -675,7 +668,7 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 		nregs:                 len(kinds) + con.stacksize,
 		nargs: con.argcount + con.kwonlyargcount +
 			boolToInt(con.flags&CO_VARARGS != 0) + boolToInt(con.flags&CO_VARKEYWORDS != 0),
-		nnames:  PyTuple_GET_SIZE(asTuple(con.names)),
+		nnames:  con.names.n,
 		ncommon: len(ts.interp.commonConsts),
 	}
 	if con.stacksize > marshal_MAX_STACKSIZE {
@@ -744,8 +737,7 @@ func r_code_new(ts *ThreadState, con *marshalCodeConstructor) Value {
 		linetableEnc:    con.linetableEnc,
 		encoded:         true,
 		consts:          asTuple(con.consts),
-		names:           asTuple(con.names),
-		localsplusnames: asTuple(con.localsplusnames),
+		names:           con.names,
 		localspluskinds: con.localspluskinds,
 		argcount:        con.argcount,
 		posonlyargcount: con.posonlyargcount,

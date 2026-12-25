@@ -116,7 +116,7 @@ func import_release(ts *ThreadState) {
 	}
 	loads := func(i int, method string) bool {
 		return i >= 0 && i < len(code.code) && instrBaseOp(code, &code.code[i], i) == bytecode.OpLoadMethod &&
-			_PyUnicode_EqualToASCIIString(asStr(PyTuple_GET_ITEM(code.coNames, int(code.code[i].C))), method)
+			_PyUnicode_EqualToASCIIString(asStr(code.nameAt(int(code.code[i].C))), method)
 	}
 	// called counts the calls of a method that ts has made in the code.
 	called := func(method string) (n int) {
