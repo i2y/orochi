@@ -318,7 +318,7 @@ def down(n):
 			if co.coQualname.goString() != "down" {
 				return nil
 			}
-			for pc, in := range co.code {
+			for pc, in := range co.instructions() {
 				if in.Op == bytecode.OpJumpBackward {
 					header := int(in.A)
 					f.Loops = []AOTLoop{{Header: header, Back: []int{pc}, Enter: func(ts *ThreadState, frame *AOTFrame) int { return header }}}

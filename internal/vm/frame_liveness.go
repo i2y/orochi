@@ -343,9 +343,18 @@ func python_sweep_all_frames(ts *ThreadState) {
 // objects of finished expressions until their registers are written again.
 const maxLivenessWords = 1 << 21
 
+// livenessLen returns the number of the instructions of code. That of code that
+// has not run is counted in its encoding (ninstrs).
+func (code *PyCodeObject) livenessLen() int {
+	if n := len(code.code); n != 0 {
+		return n
+	}
+	return code.ninstrs()
+}
+
 // livenessTooLarge reports whether code is above maxLivenessWords.
 func (code *PyCodeObject) livenessTooLarge() bool {
-	return len(code.code)*((code.coNlocalsplus+code.coStacksize+63)/64) > maxLivenessWords
+	return code.livenessLen()*((code.coNlocalsplus+code.coStacksize+63)/64) > maxLivenessWords
 }
 
 // everyRegisterLive returns the liveness of code when every register counts as
@@ -355,7 +364,7 @@ func everyRegisterLive(code *PyCodeObject) [][]uint64 {
 	for i := range all {
 		all[i] = ^uint64(0)
 	}
-	return slices.Repeat([][]uint64{all}, len(code.code))
+	return slices.Repeat([][]uint64{all}, code.livenessLen())
 }
 
 // liveInRegisters is the per-instruction liveness of the code object's

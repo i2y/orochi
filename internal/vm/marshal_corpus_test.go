@@ -113,6 +113,7 @@ func marshalCorpus(t *testing.T, files []string, mayNotCompile func(path string)
 			continue
 		}
 		compiled++
+		decodeTestCode(asCode(cv))
 		for _, f := range marshalCorpusFailures(t, ts, asCode(cv)) {
 			failed++
 			t.Errorf("%s: %s", file, f)

@@ -113,7 +113,7 @@ func (co *PyCodeObject) storesParameters(names []*StrObject) bool {
 	if co.coArgcount != len(names)+1 || co.coKwonlyargcount != 0 || co.coFlags&others != 0 || co.coMonitoring != nil {
 		return false
 	}
-	code := slices.Clone(co.code)
+	code := slices.Clone(co.instructions()) // an __init__ that has not run is encoded
 	code = slices.DeleteFunc(code, func(in bytecode.Instr) bool { return in.Op == bytecode.OpNop })
 	if len(code) != len(names)+2 {
 		return false

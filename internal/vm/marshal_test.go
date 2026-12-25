@@ -891,7 +891,20 @@ func marshalTestCompile(t *testing.T, ts *ThreadState, src, filename string) *Py
 	if co.IsNULL() {
 		t.Fatalf("%s: %s", filename, formatExceptionForPanic(ts))
 	}
+	decodeTestCode(asCode(co))
 	return asCode(co)
+}
+
+// decodeTestCode decodes the instructions of the code objects of co, which the
+// compiler has made, for tests that read them, or change them, before the code
+// runs.
+func decodeTestCode(co *PyCodeObject) {
+	walkTestCodeObjects(co, func(co *PyCodeObject) {
+		if co.code == nil {
+			co.positions()
+			co.code, co.coInstrs, co.coLinetable = co.instructions(), "", ""
+		}
+	})
 }
 
 // marshalTestError returns the type and message of the exception being

@@ -66,7 +66,7 @@ func AOTTestFunctions(t testing.TB, src, filename string) map[string]AOTTestCode
 		}
 		fc := asCode(c)
 		if hash, ok := AOTCodeHash(fc); ok {
-			funcs[fc.coQualname.goString()] = AOTTestCode{Firstlineno: fc.coFirstlineno, Argcount: fc.coArgcount, Hash: hash, Code: fc.code}
+			funcs[fc.coQualname.goString()] = AOTTestCode{Firstlineno: fc.coFirstlineno, Argcount: fc.coArgcount, Hash: hash, Code: fc.instructions()}
 		}
 	}
 	return funcs

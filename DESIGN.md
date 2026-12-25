@@ -669,7 +669,10 @@ This section follows Ekuma's approach where Go and Python allow it.
   starts it again; nothing has run by then.
 - Specialization happens when a frame first runs a code object (`codeReady`), where CPython
   quickens a code object when it makes it: most of the code that the start-up unmarshals never
-  runs. pyc files hold generic instructions, and `bytecode.Specialize`
+  runs. Until then a code object that marshal read keeps the encoding of its instructions and
+  positions, and so does one that the compiler made for a function or a class of a module
+  (`encode_code`), so that a module takes the same memory whether it comes from its source or from
+  its pyc file. pyc files hold generic instructions, and `bytecode.Specialize`
   (`internal/bytecode/specialize.go`) rewrites them in place, without
   moving any index, through a table of rules that each have an inverse (constant-operand
   forms, fusion flags, move chains). The code units, marshal and code comparison see the generic

@@ -125,15 +125,44 @@ type marshalCodeConstructor struct {
 // generic inverse of its load-time specialized instructions, in orochi's
 // encoding.
 func marshal_code_bytes(co *PyCodeObject) Value {
+	if co.coInstrs != "" && marshal_shortest(co.coInstrs) {
+		return PyBytes_FromString(co.coInstrs)
+	}
 	instrs := genericInstructions(co)
-	buf := make([]byte, 0, 5*len(instrs))
-	for _, in := range instrs {
+	return PyBytes_FromString(string(marshal_encode_code(make([]byte, 0, 5*len(instrs)), instrs)))
+}
+
+// marshal_encode_code appends the encoding of the generic instructions instrs
+// to buf.
+func marshal_encode_code(buf []byte, instrs []bytecode.Instr) []byte {
+	for i := range instrs {
+		in := &instrs[i]
+		if a, b, c := zigzag(int64(in.A)), zigzag(int64(in.B)), zigzag(int64(in.C)); a|b|c < 0x80 {
+			buf = append(buf, byte(in.Op), in.Flags, byte(a), byte(b), byte(c))
+			continue
+		}
 		buf = append(buf, byte(in.Op), in.Flags)
 		buf = binary.AppendVarint(buf, int64(in.A))
 		buf = binary.AppendVarint(buf, int64(in.B))
 		buf = binary.AppendVarint(buf, int64(in.C))
 	}
-	return PyBytes_FromString(string(buf))
+	return buf
+}
+
+// zigzag returns the unsigned number that a varint holds for x.
+func zigzag(x int64) uint64 { return uint64(x<<1) ^ uint64(x>>63) }
+
+// marshal_shortest reports whether each number of data, which marshal has
+// read or the compiler encoded, takes as few bytes as it can, so that encoding
+// it again gives data: a longer one ends in a byte of 0. It can be false for an
+// operation or flags of 128 and more before a 0.
+func marshal_shortest(data string) bool {
+	for i := 1; i < len(data); i++ {
+		if data[i] == 0 && data[i-1] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }
 
 // marshal_linetable returns the linetable that marshal writes of co:
@@ -146,6 +175,9 @@ func marshal_code_bytes(co *PyCodeObject) Value {
 // file holds a position for each instruction.
 func marshal_linetable(co *PyCodeObject) Value {
 	p := co.coPositions.Load()
+	if p == nil && marshal_shortest(co.coLinetable) {
+		return PyBytes_FromString(co.coLinetable)
+	}
 	if p == nil {
 		r := marshalCodeReader{data: co.coLinetable}
 		buf := make([]byte, 0, len(co.coLinetable))
@@ -162,16 +194,28 @@ func marshal_linetable(co *PyCodeObject) Value {
 // marshal_positions returns positions in orochi's encoding, relative to
 // firstlineno.
 func marshal_positions(positions []bytecode.Position, firstlineno int) Value {
-	buf := make([]byte, 0, 4*len(positions))
+	return PyBytes_FromString(string(marshal_encode_positions(make([]byte, 0, 4*len(positions)), positions, firstlineno)))
+}
+
+// marshal_encode_positions appends the encoding of positions, relative to
+// firstlineno, to buf.
+func marshal_encode_positions(buf []byte, positions []bytecode.Position, firstlineno int) []byte {
 	prev := int64(firstlineno)
-	for _, p := range positions {
-		buf = binary.AppendVarint(buf, int64(p.Line)-prev)
-		buf = binary.AppendVarint(buf, int64(p.EndLine)-int64(p.Line))
-		buf = binary.AppendVarint(buf, int64(p.Col))
-		buf = binary.AppendVarint(buf, int64(p.EndCol)-int64(p.Col))
+	for i := range positions {
+		p := &positions[i]
+		line, end := int64(p.Line)-prev, int64(p.EndLine)-int64(p.Line)
+		col, width := int64(p.Col), int64(p.EndCol)-int64(p.Col)
 		prev = int64(p.Line)
+		if a, b, c, d := zigzag(line), zigzag(end), zigzag(col), zigzag(width); a|b|c|d < 0x80 {
+			buf = append(buf, byte(a), byte(b), byte(c), byte(d))
+			continue
+		}
+		buf = binary.AppendVarint(buf, line)
+		buf = binary.AppendVarint(buf, end)
+		buf = binary.AppendVarint(buf, col)
+		buf = binary.AppendVarint(buf, width)
 	}
-	return PyBytes_FromString(string(buf))
+	return buf
 }
 
 // marshal_exceptiontable returns the exceptiontable that marshal writes of

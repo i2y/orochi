@@ -29,15 +29,20 @@ func codePositionsWalk(co *PyCodeObject, f func(*PyCodeObject)) {
 // TestCodePositionsDecodedAtFirstNeed checks that a code object that
 // marshal reads keeps the encoding of its positions, in a copy of the
 // marshal data's bytes, and decodes them at their first need, to what the
-// compiler made, from any goroutine; and that a code object of the
-// compiler has them decoded from the start.
+// compiler made, from any goroutine; and that of the code objects of the
+// compiler the module has them decoded from the start, and its functions
+// and classes keep the encoding.
 func TestCodePositionsDecodedAtFirstNeed(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	src := "import sys\nx = (1 +\n     2)\ndef f(a):\n    if a:\n        return [i for i in range(a)]\n    return g(a)\nclass C:\n    def m(self):\n        return self\n"
-	co := marshalTestCompile(t, ts, src, "<positions>")
+	compiled := Py_CompileStringExFlags(ts, []byte(src), "<positions>", Py_file_input, nil, -1)
+	if compiled.IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	co := asCode(compiled)
 	codePositionsWalk(co, func(c *PyCodeObject) {
-		if c.coPositions.Load() == nil || c.coLinetable != "" {
-			t.Errorf("%s of the compiler: positions not decoded, or an encoding kept", c.coQualname.goString())
+		if decoded := c.coPositions.Load() != nil; decoded != (c == co) || decoded != (c.coLinetable == "") {
+			t.Errorf("%s of the compiler: positions decoded %v, encoding of %d bytes", c.coQualname.goString(), decoded, len(c.coLinetable))
 		}
 	})
 	data := marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION)

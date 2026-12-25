@@ -72,7 +72,7 @@ func init() {
 
 // aotWalk returns the walker of co.
 func aotWalk(co *PyCodeObject) *AOTFunc {
-	w := &aotWalker{instrs: slices.Clone(co.code)}
+	w := &aotWalker{instrs: slices.Clone(co.instructions())}
 	if co.coEntry == 1 {
 		w.first = 1
 	}

@@ -148,16 +148,17 @@ type PyCodeObject struct {
 	// that is a part of one (bytecode.Code.Positions), once they are
 	// decoded, and coLinetable their encoding (marshal_code.go's
 	// linetable), relative to coFirstlineno, for a code object that
-	// marshal read, which decodes them at their first need (positions):
-	// most of the code that an import loads never needs them. A code
-	// object that the compiler made has its positions decoded from the
-	// start, and no coLinetable.
+	// marshal read, or the compiler made for a constant of another one,
+	// which decodes them at their first need (positions): most of the code
+	// that an import loads never needs them. Other code of the compiler
+	// has its positions decoded from the start, and no coLinetable.
 	coPositions   atomic.Pointer[[]bytecode.Position]
 	coLinetable   string
 	coWeakreflist *weakrefList // to support weakrefs to code objects
 	// coInstrs is the encoding of the instructions (marshal_code.go), of
 	// which the code object that marshal read from the executable or from a
-	// file of bytecode decodes them when a frame first runs it: code is nil
+	// file of bytecode, or that the compiler made for a constant of another
+	// one, decodes them when a frame first runs it: code is nil
 	// until then. Most of what an import loads never runs. It is empty for
 	// other code objects, and does not change.
 	coInstrs string
@@ -979,7 +980,7 @@ func codeConst(ts *ThreadState, c *bytecode.Const, filename *StrObject, const_ca
 			}
 		}
 	case bytecode.ConstCode:
-		co := makecode(ts, c.Code, filename, const_cache)
+		co := makecode(ts, c.Code, filename, const_cache, true)
 		if co == nil {
 			return NULL
 		}
@@ -1124,7 +1125,7 @@ func _PyCode_FromBytecode(ts *ThreadState, c *bytecode.Code, filename *StrObject
 	if filename == nil {
 		filename = unicodeFromString(c.Filename)
 	}
-	return makecode(ts, c, filename, PyDict_New())
+	return makecode(ts, c, filename, PyDict_New(), false)
 }
 
 // makecode returns the code object of the code unit c, or nil with an
@@ -1132,8 +1133,9 @@ func _PyCode_FromBytecode(ts *ThreadState, c *bytecode.Code, filename *StrObject
 // the constants and the localsplus names of the code unit with the
 // constant cache const_cache and makes the code object with _PyCode_New.
 // orochi: the constants, which CPython's compiler has merged with the
-// cache as it added them, are merged as codeConst makes them.
-func makecode(ts *ThreadState, c *bytecode.Code, filename *StrObject, const_cache Value) *PyCodeObject {
+// cache as it added them, are merged as codeConst makes them. nested is
+// whether the code object is a constant of another one.
+func makecode(ts *ThreadState, c *bytecode.Code, filename *StrObject, const_cache Value, nested bool) *PyCodeObject {
 	consts := make([]Value, len(c.Consts))
 	for i := range c.Consts {
 		if consts[i] = codeConst(ts, &c.Consts[i], filename, const_cache); consts[i].IsNULL() {
@@ -1187,6 +1189,9 @@ func makecode(ts *ThreadState, c *bytecode.Code, filename *StrObject, const_cach
 		kwonlyargcount:  c.KwOnlyArgCount,
 		stacksize:       c.NRegs,
 		exceptiontable:  c.Handlers,
+		// Most functions of a program never run, and the positions of the
+		// others are seldom needed. The body of a module runs at once.
+		encode: nested,
 	})
 }
 
@@ -1268,6 +1273,10 @@ type _PyCodeConstructor struct {
 	// object decodes them at their first need, and linetable is nil.
 	linetableEnc string
 	encoded      bool
+	// orochi: encode is whether the code object is to keep the encodings of
+	// code and linetable, a third of their size, and to decode them at their
+	// first need, as one that marshal read.
+	encode bool
 
 	/* used by the code */
 	consts *TupleObject
@@ -1466,6 +1475,22 @@ func intern_code_constants(ts *ThreadState, con *_PyCodeConstructor) int {
 	return 0
 }
 
+// encode_code sets codeEnc and linetableEnc to the encodings of the
+// instructions and the positions of con, two parts of one string.
+func encode_code(con *_PyCodeConstructor) {
+	for _, p := range con.linetable {
+		if min(p.Line, p.EndLine, p.Col, p.EndCol) < -1 {
+			// Of an AST with such numbers: marshal does not read them.
+			return
+		}
+	}
+	var mem [1024]byte
+	buf := marshal_encode_code(mem[:0], con.code)
+	n := len(buf)
+	enc := string(marshal_encode_positions(buf, con.linetable, con.firstlineno))
+	con.codeEnc, con.linetableEnc, con.encoded = enc[:n], enc[n:], true
+}
+
 /* The caller is responsible for ensuring that the given data is valid. */
 
 // _PyCode_New returns the code object of con, or nil with an exception
@@ -1494,6 +1519,10 @@ func _PyCode_New(ts *ThreadState, con *_PyCodeConstructor) *PyCodeObject {
 		} else {
 			con.linetable = remove_column_info(con.linetable)
 		}
+	}
+
+	if con.encode {
+		encode_code(con)
 	}
 
 	co := &PyCodeObject{Object: Object{ObType: &PyCode_Type}}

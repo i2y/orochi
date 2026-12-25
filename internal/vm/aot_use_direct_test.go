@@ -42,10 +42,11 @@ func TestAOTUseDirect(t *testing.T) {
 			k := &AOTClosure{Path: "x", slot: slot, Globals: []*AOTGlobal{{Kind: AOTGlobalFunc, Path: "x", Name: "f", Func: f, slot: slot}}}
 			direct := 0 // the calls of f by compiled code
 			loop := func(co *PyCodeObject) []AOTLoop {
-				back := slices.IndexFunc(co.code, func(in bytecode.Instr) bool { return in.Op == bytecode.OpJumpBackward })
-				header := int(co.code[back].A)
-				next := co.code[header]
-				call := header + slices.IndexFunc(co.code[header:], func(in bytecode.Instr) bool { return in.Op == bytecode.OpCall })
+				code := co.instructions()
+				back := slices.IndexFunc(code, func(in bytecode.Instr) bool { return in.Op == bytecode.OpJumpBackward })
+				header := int(code[back].A)
+				next := code[header]
+				call := header + slices.IndexFunc(code[header:], func(in bytecode.Instr) bool { return in.Op == bytecode.OpCall })
 				return []AOTLoop{{Header: header, Back: []int{back}, Enter: func(ts *ThreadState, frame *AOTFrame) int {
 					regs := frame.localsplus
 					i, step, n, ok := AOTRangeIterFields(regs[next.B])

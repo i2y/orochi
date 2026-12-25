@@ -199,7 +199,7 @@ func BenchmarkAOTEntry(b *testing.B) {
 			aotRegistry.n.Add(1)
 			aotTestCode = func(co *PyCodeObject) *AOTFunc {
 				if co.coQualname.goString() == v.name1 {
-					code = co.code
+					code = co.instructions()
 					return &f
 				}
 				return nil
@@ -217,12 +217,13 @@ func BenchmarkAOTEntry(b *testing.B) {
 // instruction of the body as a generic operation, but with quick the calls of id
 // and isinstance without the frame. It adds the turns to *turns.
 func genericLoop(b *testing.B, co *PyCodeObject, turns *int64, quick bool) []AOTLoop {
-	back := len(co.code) - 1
-	for co.code[back].Op != bytecode.OpJumpBackward {
+	code := co.instructions()
+	back := len(code) - 1
+	for code[back].Op != bytecode.OpJumpBackward {
 		back--
 	}
-	header := int(co.code[back].A)
-	next := co.code[header]
+	header := int(code[back].A)
+	next := code[header]
 	if next.Op != bytecode.OpForIter {
 		b.Fatalf("the loop begins with %v", next.Op)
 	}
