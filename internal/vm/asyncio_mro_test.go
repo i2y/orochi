@@ -14,17 +14,18 @@ class Meta(type):
 def hide(cls): cls.hides = True; cls.__bases__ = cls.__bases__
 class Task(asyncio.Task, metaclass=Meta): pass
 class Future(asyncio.Future, metaclass=Meta): pass
+ended = []
 async def work(name):
     try:
         await asyncio.sleep(0); hide(Task); await asyncio.sleep(0)
         if name == 'raises': raise ValueError
         await asyncio.sleep(1e-6)
-    finally: print(name, 'ends')
+    finally: print(name, 'ends'); ended.append(name)
 async def main():
     loop = asyncio.get_running_loop(); loop.set_exception_handler(lambda loop, context: None)
     tasks = [Task(work(name), loop=loop) for name in ('returns', 'raises')]; futures = [Future(loop=loop) for i in range(2)]
     futures[0].set_exception(ValueError()); hide(Future)
-    await asyncio.sleep(0.01)
+    while len(ended) < 2: await asyncio.sleep(0)
     del tasks, futures; gc.collect(); await asyncio.sleep(0)
     print([c.__name__ for cls in (Task, Future) for c in cls.__mro__], len(asyncio.all_tasks()))
 asyncio.run(main())
