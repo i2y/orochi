@@ -7678,6 +7678,15 @@ func PyInit_posix(ts *ThreadState) Value {
 }
 
 func init() {
+	startNameTables = append(startNameTables, func(name func(string)) {
+		for _, def := range []*PyModuleDef{&posixmodule, &_PyIO_Module} {
+			def.functionNames(name)
+		}
+		for _, c := range all_ins_constants {
+			name(c.name)
+		}
+	})
+
 	// DirEntryType_slots and DirEntryType_spec.
 	DirEntry_Type = TypeObject{
 		TpName:      MODNAME + ".DirEntry",

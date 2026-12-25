@@ -35,8 +35,8 @@ import (
 // A startShare is what the interpreters made since it was published share of
 // the code of the start.
 type startShare struct {
-	// interned are the static strings (staticInterned) and the interned
-	// strs of the templates.
+	// interned are the static strings (staticInterned), the interned strs of
+	// the templates, and the names of startNameTables.
 	interned map[string]*StrObject
 	// templates are the templates of code objects, by their marshal data.
 	templates map[codeData]*codeTemplate
@@ -174,6 +174,11 @@ func newStartShare(old *startShare, wanted []string) *startShare {
 	}
 	interp.config.CodeDebugRanges = 1
 	ts := &ThreadState{interp: interp, cRecursionRemaining: defaultCRecursionLimit, pyRecursionRemaining: defaultRecursionLimit}
+	if old.templates == nil {
+		for _, table := range startNameTables {
+			table(func(name string) { PyUnicode_InternFromString(ts, name) })
+		}
+	}
 	for _, data := range wanted {
 		co := readTrusted(ts, data, true, r_object)
 		if co.IsNULL() || !PyCode_Check(co) {
@@ -198,6 +203,29 @@ func newStartShare(old *startShare, wanted []string) *startShare {
 		share.interned[key] = s
 	}
 	return share
+}
+
+// startNameTables call name with the names of the functions and the constants of
+// the built-in modules that every start makes, each of which is interned then.
+// They read the tables of this package and nothing of an interpreter: another
+// name that a start has interned can be one of its host's, and a program of the
+// next interpreter could ask for it (sys.intern(s) is s).
+var startNameTables []func(name func(string))
+
+func init() {
+	startNameTables = append(startNameTables, func(name func(string)) {
+		for _, def := range []*PyModuleDef{&builtinsmodule, &sysmodule, &imp_module, &thread_module, &weakrefmodule,
+			&marshalmodule, &timemodule, &codecsmodule} {
+			def.functionNames(name)
+		}
+	})
+}
+
+// functionNames calls name with the name of each function of def.
+func (def *PyModuleDef) functionNames(name func(string)) {
+	for i := range def.MMethods {
+		name(def.MMethods[i].MlName)
+	}
 }
 
 // addSpecialized makes the places of the specialized instructions of the code

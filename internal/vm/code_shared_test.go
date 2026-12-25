@@ -849,3 +849,57 @@ func TestStartCodeLimits(t *testing.T) {
 		}
 	})
 }
+
+// TestStartNames: the names of the functions and constants of the built-in
+// modules that every start makes are the same strs in the interpreters after the
+// first, each start has interned them, and no other name that an interpreter has
+// interned is shared.
+func TestStartNames(t *testing.T) {
+	inFreshProcess(t, func(t *testing.T) {
+		tables := make(map[string]bool)
+		for _, table := range startNameTables {
+			table(func(name string) { tables[name] = true })
+		}
+		if !tables["getrefcount"] || !tables["__import__"] || len(tables) < 200 {
+			t.Fatalf("the tables have %d names", len(tables))
+		}
+		const quaint = "quaint_name_of_a_module_of_the_host"
+		first := startWith(t, func(ts *ThreadState) { PyUnicode_InternFromString(ts, quaint) })
+		defer Py_FinalizeEx(first)
+		for name := range tables {
+			if internedLookup(first.interp, name) == nil {
+				t.Errorf("the start of the first interpreter has not interned %s", name)
+			}
+		}
+		second := startWith(t, func(ts *ThreadState) {})
+		defer Py_FinalizeEx(second)
+		third := startWith(t, func(ts *ThreadState) {})
+		defer Py_FinalizeEx(third)
+		for name := range tables {
+			s := internedLookup(second.interp, name)
+			if s == nil || s != internedLookup(third.interp, name) || s.hash == -1 {
+				t.Errorf("%s is not one str of two interpreters, with its hash", name)
+			}
+		}
+		code := make(map[string]bool)
+		for _, tmpl := range second.interp.startShare.templates {
+			for i := range tmpl.objects {
+				if c := tmpl.objects[i].code; c != nil {
+					eachObject(c.co.value(), map[*Object]bool{}, func(v Value) {
+						if PyUnicode_Check(v) {
+							code[PyUnicode_AsUTF8(asStr(v))] = true
+						}
+					})
+				}
+			}
+		}
+		for name := range second.interp.sharedInterned {
+			if staticInterned[name] == nil && !tables[name] && !code[name] {
+				t.Errorf("%q is shared, and is no name of the tables or of the code of the start", name)
+			}
+		}
+		if internedLookup(second.interp, quaint) != nil {
+			t.Error("the second interpreter has a name that only the first has interned")
+		}
+	})
+}
