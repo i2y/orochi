@@ -13,7 +13,7 @@
 // of that.
 //
 // So the goroutines that run the code of an embedded interpreter
-// (PyInterpreterState_EndOnFault) have debug.SetPanicOnFault set: the fault
+// (PyConfig.EndOnFault) have debug.SetPanicOnFault set: the fault
 // is then a panic, a runtime.Error with an address. It is not an exception
 // of Python: the code that was interrupted, Go code in the middle of a
 // change of an object as well as Python code, never goes on, and leaves
@@ -167,14 +167,6 @@ var (
 	sqliteThreadLeaves func(ts *ThreadState)
 )
 
-// PyInterpreterState_EndOnFault makes a fault of the code of the run of interp
-// end the run, not the process. The host calls it once, before a second thread
-// uses the run.
-func PyInterpreterState_EndOnFault(interp *Interpreter) {
-	interp.runtime.end.ch = make(chan struct{})
-	runsEnd.Store(true)
-}
-
 // runsEnd says that the process has had a run whose faults end the run and not the
 // process. The orochi command never has one.
 var runsEnd atomic.Bool
@@ -327,6 +319,44 @@ func run_guard(rt *_PyRuntimeState, f func()) {
 	run_guard_shared(f, func() *_PyRuntimeState { return rt })
 }
 
+// PyRuntime_Guard calls f, a part of the start of an interpreter that comes before its
+// first Run, and returns the mistake of orochi's that ended f, or nil. The run of
+// config, which can be nil, has ended then. A panic of the host's goes on.
+func PyRuntime_Guard(config *PyConfig, f func()) (fault *RunFault) {
+	set := debug.SetPanicOnFault(true)
+	defer debug.SetPanicOnFault(set)
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		var rt *_PyRuntimeState
+		if config != nil {
+			rt = config.runtime
+		}
+		if _, exit := r.(runExit); exit && rt != nil {
+			fault = rt.end.fault.Load() // of another goroutine of the run
+			return
+		}
+		if fault, _ = fault_of(r, set, 0); fault == nil {
+			panic_again(r)
+		}
+		if rt != nil {
+			run_end_by(rt, fault)
+		}
+	}()
+	f()
+	return nil
+}
+
+// PyInterpreterState_Guard is run_guard for the host's goroutine, for what comes
+// before the boundary of a Run.
+func PyInterpreterState_Guard(interp *Interpreter, f func()) { run_guard(interp.runtime, f) }
+
+// panic_again raises r, a panic that is not a mistake of orochi's, again. Its name
+// tells panic_origin so.
+func panic_again(r any) { panic(r) }
+
 // run_guard_shared is run_guard for what works for several runs, or does not keep
 // the one that it works for: whose is called after a mistake and returns the run that
 // it ends. When that is gone, whose returns nil, and the mistake is reported.
@@ -354,7 +384,7 @@ func run_guard_panicked(rt *_PyRuntimeState, r any, panicOnFault bool) {
 	f, _ := fault_of(r, panicOnFault, 0)
 	switch {
 	case f == nil:
-		panic(r)
+		panic_again(r)
 	case rt == nil:
 		report_fault(f)
 	default:
@@ -365,7 +395,7 @@ func run_guard_panicked(rt *_PyRuntimeState, r any, panicOnFault bool) {
 // run_fault_lost is run_guard_panicked for work that belongs to no run.
 func run_fault_lost(r any) {
 	if !runsEnd.Load() {
-		panic(r)
+		panic_again(r)
 	}
 	run_guard_panicked(nil, r, false)
 }
@@ -425,7 +455,7 @@ func (p *endParts) do(f func()) {
 
 func (p *endParts) finish() {
 	if p.other != nil {
-		panic(p.other)
+		panic_again(p.other)
 	}
 }
 
@@ -510,6 +540,26 @@ func PyThreadState_RunEnded(ts *ThreadState, r any) (ended bool, other any) {
 	return true, other
 }
 
+// PyThreadState_RunFailed is called with r, a panic that came out of the boundary of a
+// Run itself, before PyThreadState_RunEnded was called, in it or after it. For a mistake
+// of orochi's it ends the run, and ts, as PyThreadState_RunEnded does, and returns
+// true.
+func PyThreadState_RunFailed(ts *ThreadState, r any) bool {
+	rt := ts.interp.runtime
+	panicOnFault := ts.thread.panicOnFault
+	defer debug.SetPanicOnFault(panicOnFault)
+	p := endParts{rt: rt}
+	if _, exit := r.(runExit); !exit {
+		f, _ := fault_of(r, panicOnFault, 0)
+		if f == nil {
+			return false
+		}
+		p.do(func() { run_end_by(rt, f) })
+	}
+	p.do(func() { run_thread_gone(ts) })
+	return true
+}
+
 // panicOrigin is whose code a panic began in.
 type panicOrigin int8
 
@@ -553,8 +603,8 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 				continue
 			}
 			pkg, function := function_package(frame.Function)
-			if function == "panic_goes_on" {
-				return panicOfHost, frame // raised again (panic_waits)
+			if function == "panic_goes_on" || function == "panic_again" {
+				return panicOfHost, frame // raised again
 			}
 			if name, ok := strings.CutPrefix(pkg, orochiModule); ok && (name == "" || name[0] == '/') {
 				if name == "" {
@@ -955,14 +1005,33 @@ func (l *leftOpen) close(p *endParts) {
 // interpreter, which the calling goroutine no longer runs, as a memory fault
 // does, and gives back what it has of the process: for a start that failed
 // and a finalization that did not come to its end. No Python code runs any
-// more. The host has called PyInterpreterState_EndOnFault, and asks for no other
-// fault.
+// more. The host asks for no other fault.
 func PyRuntime_Abandon(ts *ThreadState) {
-	PyRuntime_Over(ts.interp)
+	ts.interp.runtime.end.over.Store(true)
 	p := endParts{rt: ts.interp.runtime}
 	p.do(func() { run_end(ts.interp.runtime) })
 	p.do(func() { run_thread_gone(ts) })
 	p.do(func() { PyRuntime_CloseEnded(ts) })
+	p.finish()
+}
+
+// PyRuntime_GiveUp is PyRuntime_Abandon for the run of config, whose start failed,
+// perhaps before it had a thread state or an interpreter.
+func PyRuntime_GiveUp(config *PyConfig) {
+	rt := config.runtime
+	if rt == nil {
+		return
+	}
+	if ts := rt.mainTstate; ts != nil {
+		PyRuntime_Abandon(ts)
+		return
+	}
+	rt.end.over.Store(true)
+	p := endParts{rt: rt}
+	p.do(func() { run_end(rt) })
+	for _, interp := range interps_of_ended_run(rt) {
+		p.do(func() { interp_ends(interpreterWeakPointer(interp)) })
+	}
 	p.finish()
 }
 

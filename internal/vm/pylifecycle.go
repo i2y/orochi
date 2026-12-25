@@ -335,6 +335,10 @@ func _PyRuntime_Initialize(config *PyConfig) (*_PyRuntimeState, PyStatus) {
 	if _PyStatus_EXCEPTION(status) {
 		return nil, status
 	}
+	if config.EndOnFault {
+		runtime.end.ch = make(chan struct{})
+		runsEnd.Store(true)
+	}
 	config.runtime = runtime
 	return runtime, _PyStatus_OK()
 }
@@ -862,6 +866,8 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	}
 	runtime.mainTstate = tstate
 	_PyThreadState_Bind(tstate)
+	// orochi: the goroutine is the host's (runtime_end.go), before a Run too.
+	tstate.thread.host = runtime.end.ch != nil
 	// orochi: the main thread is the one that makes the main interpreter
 	// (see _PyRuntimeState.mainThread), named as the process's main thread.
 	runtime.mainThread = PyThread_get_thread_ident(tstate)

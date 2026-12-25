@@ -57,7 +57,7 @@ func tryStartTestInterpreter(configure func(*Options)) (*testInterpreter, error)
 	}
 	interp, err := New(opts)
 	if err != nil {
-		return nil, fmt.Errorf("New: %v", err)
+		return nil, fmt.Errorf("New: %w", err)
 	}
 	it.Interpreter = interp
 	return it, nil

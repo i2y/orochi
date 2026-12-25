@@ -40,6 +40,13 @@ func newInterpreter() (*Interpreter, *ThreadState, error) {
 	return tstate.interp, tstate, nil
 }
 
+// endsOnFault makes a mistake in the run of interp, which no configuration started, end
+// the run, as PyConfig.EndOnFault does.
+func endsOnFault(interp *Interpreter) {
+	interp.runtime.end.ch = make(chan struct{})
+	runsEnd.Store(true)
+}
+
 // newTestThreadState returns the thread state of a new interpreter.
 func newTestThreadState(t testing.TB) *ThreadState {
 	t.Helper()

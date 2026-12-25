@@ -336,7 +336,7 @@ func TestOpenInterps(t *testing.T) {
 	// What the host does after a start that failed.
 	ts := newTestThreadState(t)
 	abandoned := interpreterWeakPointer(ts.interp)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	check("an interpreter whose start will fail", abandoned, true)
 	PyRuntime_Abandon(ts)
 	check("the interpreter whose start failed", abandoned, false)

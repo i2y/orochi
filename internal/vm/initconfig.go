@@ -751,6 +751,11 @@ type PyConfig struct {
 	// file whose lock another thread holds, is an exception.
 	Embedded int
 
+	// EndOnFault makes a mistake in orochi's own code, or a fault of mapped memory,
+	// end the run and not the process, from its first moment (runtime_end.go). It
+	// is orochi's, for a Go program that runs the interpreter.
+	EndOnFault bool
+
 	// EmbeddedProgram is the program of a binary that orochi-compile built
 	// (AOTMain), or nil: its files, rooted at the program's root, which a
 	// second importer of the embedded standard library's kind serves at

@@ -58,7 +58,7 @@ func within[T any](t *testing.T, what string, c <-chan T) (v T) {
 // mutex that all interpreters of the process take: the thread gives it back.
 func TestRunEndMutexOfProcess(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	PyEval_SaveThread(ts)
 	var mu sync.Mutex
 	mu.Lock()
@@ -85,7 +85,7 @@ func TestRunEndMutexOfProcess(t *testing.T) {
 // that makes a subinterpreter, and that ends with the run.
 func TestRunEndFinalization(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	if !interp_begin_making(ts) {
 		t.Fatal("interp_begin_making")
 	}
@@ -129,7 +129,7 @@ func TestRunEndGILs(t *testing.T) {
 // the run: the thread that holds the GIL meanwhile keeps it.
 func TestRunEndDeletedThread(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	rt := ts.interp.runtime
 	PyEval_SaveThread(ts)
 	ended := PyThreadState_New(ts.interp)
@@ -161,7 +161,7 @@ func sandboxedRun(t *testing.T) (*ThreadState, *Sandbox) {
 	t.Cleanup(sb.Release)
 	ts := newInitializedThreadState(t)
 	ts.interp.sandbox = sb
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	PyEval_SaveThread(ts)
 	return ts, sb
 }
@@ -264,7 +264,7 @@ func TestRunEndInterpreterBeingDeleted(t *testing.T) {
 // GIL, which its thread wants next: the thread closes the descriptor.
 func TestRunEndDescriptor(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	PyEval_SaveThread(ts)
 	var fds [2]int
 	if err := unix.Pipe(fds[:]); err != nil {
@@ -305,7 +305,7 @@ func TestRunEndPanics(t *testing.T) {
 	if ended, other := recoveredBy(ts, "mistake"); ended || other != "mistake" {
 		t.Errorf("in the command: %v, %v", ended, other)
 	}
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	for _, v := range []any{"mistake", "another"} {
 		if ended, other := recoveredBy(ts, v); !ended || other != nil {
 			t.Errorf("%v: %v, %v", v, ended, other)
@@ -322,7 +322,7 @@ func TestRunEndPanics(t *testing.T) {
 // so in a run that has ended.
 func TestRunEndPanicsHost(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	host := &GreenletPanic{Value: "mine", origin: panicOfHost}
 	sqlite := &GreenletPanic{Value: "in C", origin: panicOfSQLite}
 	for _, v := range []any{host, sqlite, &HostPanic{Value: "mine"}} {
@@ -397,7 +397,7 @@ func TestPanicOrigin(t *testing.T) {
 // SQLite goes on to its end, and the thread ends after it.
 func TestRunEndSQLiteMutex(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	PyEval_SaveThread(ts)
 	const mem = uintptr(sqlite3.SQLITE_MUTEX_STATIC_MEM) + 1
 	holder := libc.NewTLS()
@@ -441,7 +441,7 @@ func TestRunEndSQLiteMutex(t *testing.T) {
 // address is in memory that the run's code can have mapped.
 func TestRunEndFaultAddress(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	page := unix.Getpagesize()
 	data, err := unix.Mmap(-1, 0, 4*page, unix.PROT_NONE, unix.MAP_PRIVATE|unix.MAP_ANON)
 	if err != nil {
@@ -501,7 +501,7 @@ func TestRunEndFaultElsewhere(t *testing.T) {
 		return
 	}
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	data, err := unix.Mmap(-1, 0, unix.Getpagesize(), unix.PROT_NONE, unix.MAP_PRIVATE|unix.MAP_ANON)
 	if err != nil {
 		t.Fatal(err)
@@ -544,7 +544,7 @@ func TestRunEndCallOfThread(t *testing.T) {
 		},
 	} {
 		ts := newTestThreadState(t)
-		PyInterpreterState_EndOnFault(ts.interp)
+		endsOnFault(ts.interp)
 		PyEval_SaveThread(ts)
 		thread := PyThreadState_New(ts.interp)
 		cancel_at_end(thread)
@@ -637,7 +637,7 @@ func TestRunEndWaitingMutex(t *testing.T) {
 func TestRunEndMutexInherited(t *testing.T) {
 	ts := newTestThreadState(t)
 	rt := ts.interp.runtime
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	other := libc.NewTLS()
 	defer other.Close()
 	own := sqliteMutexAlloc(other, sqlite3.SQLITE_MUTEX_RECURSIVE)
@@ -726,7 +726,7 @@ func TestRunEndCompilationLeft(t *testing.T) {
 	value := func(tls *libc.TLS, ctx uintptr) { sqlite3.Xsqlite3_result_int(tls, ctx, 1) }
 	for _, finalizes := range []bool{false, true} { // whether the interpreter was finalized
 		ts := newTestThreadState(t)
-		PyInterpreterState_EndOnFault(ts.interp)
+		endsOnFault(ts.interp)
 		tls := sqliteThreadTLS(ts)
 		db := openSQLite(t, tls)
 		mutex := sqlite3.Xsqlite3_db_mutex(tls, db)

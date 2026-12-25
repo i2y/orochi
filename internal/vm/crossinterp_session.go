@@ -993,11 +993,13 @@ func _PyXI_NewInterpreter(save_tstate *ThreadState, config *PyInterpreterConfig,
 	if !interp_begin_making(save_tstate) { // orochi: interplife.go
 		return nil
 	}
-	_PyThreadState_Swap(runtime, save_tstate, nil)
-
 	var tstate *ThreadState
-	status := Py_NewInterpreterFromConfig(save_tstate, &tstate, config)
-	interp_end_making(runtime)
+	var status PyStatus
+	func() {
+		defer interp_end_making(runtime)
+		_PyThreadState_Swap(runtime, save_tstate, nil)
+		status = Py_NewInterpreterFromConfig(save_tstate, &tstate, config)
+	}()
 	if _PyStatus_EXCEPTION(status) {
 		// Since no new thread state was created, there is no exception
 		// to propagate; raise a fresh one after swapping back in the

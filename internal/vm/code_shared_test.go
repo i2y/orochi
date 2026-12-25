@@ -127,7 +127,7 @@ func TestStartCodeOfAFailedStart(t *testing.T) {
 		if _PyStatus_EXCEPTION(status) {
 			t.Fatal(status.ErrMsg)
 		}
-		PyInterpreterState_EndOnFault(ts.interp)
+		endsOnFault(ts.interp)
 		if len(ts.interp.startReads) == 0 {
 			t.Error("the interpreter has read no code")
 		}

@@ -45,7 +45,7 @@ func TestRunGuard(t *testing.T) {
 	if r := panicOf(func() { run_guard(rt, mistake) }); r == nil {
 		t.Error("the mistake did not go on in a run that does not end on a fault")
 	}
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	host := &HostPanic{Value: "mine"}
 	if r := panicOf(func() { run_guard(rt, func() { panic(host) }) }); r != any(host) {
 		t.Errorf("the panic of the host became %v", r)
@@ -93,7 +93,7 @@ func reported(t *testing.T, f func()) string {
 // about: the first one is written to os.Stderr, and nothing else happens.
 func TestRunGuardLost(t *testing.T) {
 	ts := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	rt := ts.interp.runtime
 	gone := func() *_PyRuntimeState { return nil }
 	for name, f := range map[string]func(){
@@ -128,7 +128,7 @@ func TestRunGuardLost(t *testing.T) {
 
 	// The host knows of the first mistake, and the second can come from it.
 	ts = newTestThreadState(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	run_guard(ts.interp.runtime, mistake)
 	if f := PyRuntime_Over(ts.interp); f == nil {
 		t.Error("the host is not told of the mistake")
@@ -245,7 +245,7 @@ func TestRunEndGILOfNoThreadState(t *testing.T) {
 		},
 	} {
 		ts := newTestThreadState(t)
-		PyInterpreterState_EndOnFault(ts.interp)
+		endsOnFault(ts.interp)
 		PyEval_SaveThread(ts)
 		within(t, name, endedRun(ts, f))
 		checkMistake(t, ts)
@@ -259,7 +259,7 @@ func TestRunEndGILOfNoThreadState(t *testing.T) {
 // between the two steps in which take_gil locks the GIL and says who has it.
 func TestRunEndGILTakenByAnother(t *testing.T) {
 	first := newTestThreadState(t)
-	PyInterpreterState_EndOnFault(first.interp)
+	endsOnFault(first.interp)
 	other := PyThreadState_New(first.interp)
 	other.thread = new(runThread)
 	PyEval_SaveThread(first)
@@ -341,7 +341,7 @@ func TestIntrCallPanics(t *testing.T) {
 // for the call with it.
 func TestCancelCallPanics(t *testing.T) {
 	ts, _ := newCancelTest(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	PyEval_SaveThread(ts)
 	all := cancelGivenUpAll.Load()
 	done := endedRun(ts, func(ts *ThreadState) {
@@ -365,7 +365,7 @@ func TestCancelCallPanics(t *testing.T) {
 // that the cancellation starts for it.
 func TestCancelGuard(t *testing.T) {
 	ts, cancel := newCancelTest(t)
-	PyInterpreterState_EndOnFault(ts.interp)
+	endsOnFault(ts.interp)
 	b := cancel_block(ts, unblocksWithMistake{})
 	cancel()
 	if !comesTrue(func() bool { return PyInterpreterState_HasEnded(ts.interp) }) {
@@ -385,7 +385,7 @@ func (unblocksWithMistake) unblock() { mistake() }
 func TestHostRunMistake(t *testing.T) {
 	for _, dropped := range []bool{false, true} {
 		ts := newTestThreadState(t)
-		PyInterpreterState_EndOnFault(ts.interp)
+		endsOnFault(ts.interp)
 		b := newTestHostBell(t)
 		b.home.runtime = weak.Make(ts.interp.runtime)
 		r := newTestHostRun(b)

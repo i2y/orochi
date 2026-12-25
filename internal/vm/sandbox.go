@@ -92,6 +92,12 @@ type Sandbox struct {
 func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
 	sb := &Sandbox{exec: cfg.Exec}
 	sb.fds.m = make(map[int]*sandboxFd)
+	made := false
+	defer func() {
+		if !made { // also after a panic
+			sb.files.close()
+		}
+	}()
 	for _, fd := range cfg.FDs {
 		if err := sbValidFd(fd); err != nil {
 			return nil, fmt.Errorf("orochi: sandbox descriptor %d: %w", fd, err)
@@ -102,11 +108,11 @@ func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
 		return nil, err
 	}
 	if err := sb.net.init(cfg.Net); err != nil {
-		sb.files.close()
 		return nil, err
 	}
 	sb.refs.Store(1)
 	sandboxLive.Add(1)
+	made = true
 	return sb, nil
 }
 

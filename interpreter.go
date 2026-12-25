@@ -180,6 +180,19 @@ func NewWithContext(ctx context.Context, opts Options) (*Interpreter, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	return start(func() (*Interpreter, error) { return open(ctx, opts) })
+}
+
+// start returns what open, which opens an interpreter, returns, or the error of the
+// mistake in orochi's own code that ended open.
+func start(open func() (*Interpreter, error)) (interp *Interpreter, err error) {
+	if f := vm.PyRuntime_Guard(nil, func() { interp, err = open() }); f != nil {
+		return nil, internalError(f)
+	}
+	return interp, err
+}
+
+func open(ctx context.Context, opts Options) (*Interpreter, error) {
 	if err := validateModules(opts.Modules); err != nil {
 		return nil, err
 	}
@@ -207,6 +220,12 @@ func NewWithContext(ctx context.Context, opts Options) (*Interpreter, error) {
 		sandbox:      sandbox,
 	}
 
+	started := false
+	defer func() {
+		if !started && sandbox != nil {
+			sandbox.Release()
+		}
+	}()
 	var config vm.PyConfig
 	vm.PyConfig_InitIsolatedConfig(&config)
 	vm.PyConfig_SetProcessHashSeed(&config)
@@ -247,30 +266,41 @@ func NewWithContext(ctx context.Context, opts Options) (*Interpreter, error) {
 	if err := interp.initialize(ctx, &config); err != nil {
 		return nil, err
 	}
+	started = true
 	return interp, nil
 }
 
 // newFromConfig opens an interpreter with a configuration that is not made
 // of Options (vm.PyConfig_Another).
 func newFromConfig(config *vm.PyConfig) (*Interpreter, error) {
-	interp := &Interpreter{active: make(map[uint64]*Thread), cancelGrace: cancelGrace(0), epilogueTime: epilogueTime}
-	if err := interp.initialize(context.Background(), config); err != nil {
-		return nil, err
-	}
-	return interp, nil
+	return start(func() (*Interpreter, error) {
+		interp := &Interpreter{active: make(map[uint64]*Thread), cancelGrace: cancelGrace(0), epilogueTime: epilogueTime}
+		if err := interp.initialize(context.Background(), config); err != nil {
+			return nil, err
+		}
+		return interp, nil
+	})
 }
 
 // initialize starts the interpreter with config, whose Python code the end of
-// ctx interrupts. When that fails, it ends the interpreter and releases the
+// ctx interrupts. When that fails, it ends the interpreter. The caller releases the
 // sandbox.
 func (i *Interpreter) initialize(ctx context.Context, config *vm.PyConfig) error {
+	ready := false
+	defer func() {
+		if !ready { // also after a panic
+			vm.PyRuntime_GiveUp(config)
+		}
+	}()
 	// The first part makes the interpreter, with code of orochi's own only.
 	config.InitMain = 0
-	ts, status := vm.Py_InitializeFromConfig(config)
+	config.EndOnFault = true
+	var ts *vm.ThreadState
+	var status vm.PyStatus
+	if f := vm.PyRuntime_Guard(config, func() { ts, status = vm.Py_InitializeFromConfig(config) }); f != nil {
+		return internalError(f)
+	}
 	if ts == nil {
-		if i.sandbox != nil {
-			i.sandbox.Release()
-		}
 		if status.Type == 0 {
 			return fmt.Errorf("orochi: interpreter initialization returned no thread state")
 		}
@@ -278,14 +308,6 @@ func (i *Interpreter) initialize(ctx context.Context, config *vm.PyConfig) error
 	}
 	i.vmInterp = vm.PyThreadState_GetInterpreter(ts)
 	i.mainTS = ts
-	vm.PyInterpreterState_EndOnFault(i.vmInterp)
-
-	ready := false
-	defer func() {
-		if !ready { // also when the Go code of the host panicked
-			i.abandon()
-		}
-	}()
 	err := i.guardRun(ts, func() error {
 		vm.PyThreadState_WatchContext(ts, ctx, i.cancelGrace)
 		vm.PyThreadState_QuietInterrupt(ts)
@@ -345,8 +367,8 @@ func startInterrupted(cause, err error) error {
 	return fmt.Errorf("orochi: interpreter start interrupted: %w: %s", cause, strings.TrimPrefix(err.Error(), "orochi: "))
 }
 
-// abandon ends an interpreter whose start failed or whose finalization did not
-// come to its end, without running Python code.
+// abandon ends an interpreter whose finalization did not come to its end, without
+// running Python code.
 func (i *Interpreter) abandon() {
 	vm.PyRuntime_Abandon(i.mainTS)
 	if i.sandbox != nil {
@@ -672,8 +694,12 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	}
 	defer i.leaveRun(gid, thread)
 
-	ts := vm.PyThreadState_New(i.vmInterp)
+	var ts *vm.ThreadState
+	vm.PyInterpreterState_Guard(i.vmInterp, func() { ts = vm.PyThreadState_New(i.vmInterp) })
 	if ts == nil {
+		if vm.PyInterpreterState_HasEnded(i.vmInterp) {
+			return i.endedError()
+		}
 		return fmt.Errorf("orochi: cannot create Python thread state")
 	}
 	thread.ts = ts
@@ -783,6 +809,10 @@ func (i *Interpreter) endedError() error {
 		return ErrInterpreterEnded
 	}
 	i.told.Store(true)
+	return internalError(f)
+}
+
+func internalError(f *vm.RunFault) error {
 	if f.Mapped {
 		return errMappedFileGone
 	}
@@ -794,6 +824,19 @@ func (i *Interpreter) endedError() error {
 // of fn or of another thread: guardRun then returns endedError. A panic of the
 // host's own Go code goes on in both cases.
 func (i *Interpreter) guardRun(ts *vm.ThreadState, fn func() error, done func()) (err error) {
+	goesOn := false // the panic of the host's
+	defer func() {
+		if goesOn {
+			return
+		}
+		// A mistake in what follows, outside of fn.
+		if r := recover(); r != nil {
+			if !vm.PyThreadState_RunFailed(ts, r) {
+				panic(r)
+			}
+			err = i.endedError()
+		}
+	}()
 	old := vm.PyThreadState_EnterRun(ts)
 	defer vm.PyThreadState_LeaveRun(ts, old)
 	defer func() {
@@ -804,6 +847,7 @@ func (i *Interpreter) guardRun(ts *vm.ThreadState, fn func() error, done func())
 				defer func() {
 					var other any
 					if ended, other = vm.PyThreadState_RunEnded(ts, recover()); other != nil {
+						goesOn = true
 						panic(other)
 					}
 				}()
@@ -813,6 +857,7 @@ func (i *Interpreter) guardRun(ts *vm.ThreadState, fn func() error, done func())
 			}()
 		}
 		if r != nil {
+			goesOn = true
 			panic(r)
 		}
 		if ended {
