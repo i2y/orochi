@@ -904,7 +904,7 @@ func kqueue_tracking_add_lock_held(state *_selectstate, self *kqueue_queue_Objec
 
 func kqueue_tracking_add(ts *ThreadState, state *_selectstate, self *kqueue_queue_Object) int {
 	var ret int
-	module := Py_TYPE(valueOf(self)).HtModule // PyType_GetModule(Py_TYPE(self))
+	module := Py_TYPE(valueOf(self)).HtModule.value() // PyType_GetModule(Py_TYPE(self))
 	if !state.kqueue_tracking_initialized {
 		kqueue_tracking_init(ts, module)
 	}

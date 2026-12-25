@@ -152,7 +152,7 @@ func gcTypeTraverse(s *gcReferentScanner, t *TypeObject) {
 	visitPointer(s, t.TpMro)
 	visitPointer(s, t.TpBases)
 	visitPointer(s, t.TpBase)
-	s.visit(t.HtModule)
+	s.visit(t.HtModule.value())
 }
 
 // gcTraverseInterpreterFrame is _PyFrame_Traverse. Fast locals, cells and

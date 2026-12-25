@@ -73,7 +73,7 @@ func PyType_FromModuleAndSpec(ts *ThreadState, module Value, spec *PyType_Spec, 
 
 	// The flags must be initialized early, before the GC traverses us
 	typ.TpFlags = spec.flags | Py_TPFLAGS_HEAPTYPE
-	typ.HtModule = module
+	typ.HtModule = valueRefOf(module)
 
 	// Set slots we have prepared
 	typ.TpBase = base

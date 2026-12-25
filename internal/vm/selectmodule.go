@@ -76,7 +76,7 @@ func get_select_state(module Value) *_selectstate {
 // _selectstate_by_type returns the state of the select module that defines
 // the heap type type_.
 func _selectstate_by_type(type_ *TypeObject) *_selectstate {
-	return get_select_state(type_.HtModule) // PyType_GetModule(type)
+	return get_select_state(type_.HtModule.value()) // PyType_GetModule(type)
 }
 
 /*[clinic input]

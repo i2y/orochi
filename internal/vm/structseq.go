@@ -803,7 +803,7 @@ func structseq_type_from_spec(ts *ThreadState, specName, specDoc string, specBas
 
 	// The flags must be initialized early, before the GC traverses us
 	typ.TpFlags = specFlags | Py_TPFLAGS_HEAPTYPE
-	typ.HtModule = NULL
+	typ.HtModule = valueRef{}
 
 	// Set slots we have prepared
 	typ.TpBase = base

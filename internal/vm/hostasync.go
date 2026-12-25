@@ -952,9 +952,9 @@ func (call *hostCall) wake(ts *ThreadState) int {
 // asyncio_future returns fut if it is a Future of _asyncio, and the state of that
 // module, or nil.
 func asyncio_future(ts *ThreadState, fut Value) (*asyncio_state, *FutureObj) {
-	if tp := Py_TYPE(fut); !tp.HtModule.IsNULL() && PyModule_Check(tp.HtModule) {
-		if def := asModule(tp.HtModule).mdDef; def != nil && def.MName == "_asyncio" {
-			if state := get_asyncio_state(ts, tp.HtModule); Future_CheckExact(state, fut) {
+	if tp := Py_TYPE(fut); !tp.HtModule.isNULL() && PyModule_Check(tp.HtModule.value()) {
+		if def := asModule(tp.HtModule.value()).mdDef; def != nil && def.MName == "_asyncio" {
+			if state := get_asyncio_state(ts, tp.HtModule.value()); Future_CheckExact(state, fut) {
 				return state, castFuture(fut)
 			}
 		}

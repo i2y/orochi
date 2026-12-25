@@ -153,54 +153,15 @@ type TypeSlots struct {
 // TypeObject is a type: CPython's PyTypeObject, with the method suites of
 // PyHeapTypeObject (orochi: every type has them once it is ready; C gives a
 // static type that lacks one its base's, which comes to the same).
+//
+// orochi: programs have thousands of classes, so the fields fill one of Go's size
+// classes, and what instructions read for each object is in the first 128 bytes.
 type TypeObject struct {
 	Object
 
-	TpName string // for printing, in the format "<module>.<name>"
-
-	// The sizes of CPython's instances, kept for solid_base, __basicsize__
-	// and __class__ assignment (layout says how Go lays instances out).
-	TpBasicsize int
-	TpItemsize  int
-
-	TpRepr           reprfunc
-	TpHash           hashfunc
-	TpCall           vectorcallfunc
-	TpStr            reprfunc
-	TpGetattro       getattrofunc
-	TpSetattro       setattrofunc
-	TpFlags          uint64
-	TpDoc            string
-	TpRichcompare    richcmpfunc
-	TpIter           getiterfunc
-	TpIternext       iternextfunc
-	TpMethods        []PyMethodDef
-	TpMembers        []PyMemberDef
-	TpGetset         []PyGetSetDef
-	TpBase           *TypeObject
-	TpDict           *DictObject
-	TpDictoffset     int
-	TpWeaklistoffset int
-	TpDescrGet       descrgetfunc
-	TpDescrSet       descrsetfunc
-	TpInit           initproc
-	TpNew            newfunc
-	TpBases          *TupleObject
-	TpMro            *TupleObject
-	// tpSubclasses are weak references to the subclasses of a heap type
-	// (those of a static type are the interpreter's: lookup_tp_subclasses).
-	tpSubclasses   []weak.Pointer[TypeObject]
-	tpWeaklist     *weakrefList // the weak references to a heap type (a static type's are the interpreter's)
-	TpFinalize     destructor
+	TpFlags        uint64
 	TpVersionTag   uint32
 	tpVersionsUsed uint16
-
-	// plainClassVersion is the version of a class at which the __class__ of its
-	// instances was found to be that of object, and plainCheckVersion the one of
-	// a metaclass at which the __instancecheck__ of its classes was that of
-	// type. Only heap types have them.
-	plainClassVersion uint32
-	plainCheckVersion uint32
 	// assumedPlain is set when a cache rests on a value of this type, in a class,
 	// staying without __get__ and __set__ (assumePlainValue).
 	assumedPlain bool
@@ -209,18 +170,50 @@ type TypeObject struct {
 	// __bases__ (type_set_bases).
 	listedEarly bool
 
-	// aotWatch is set for a heap type that compiled code depends on.
-	aotWatch *aotEnv
-	// fastIter tags the built-in iterator types whose next step FOR_ITER
-	// takes in evalFast (see fastIterKind).
-	fastIter     fastIterKind
-	TpVectorcall vectorcallfunc
+	TpGetattro getattrofunc
+	// layout is how the Go structs of instances of the type are laid out.
+	layout *layout
+	TpMro  *TupleObject
 
 	*TypeSlots
 
-	// layout is how the Go structs of instances of the type are laid out.
-	layout *layout
+	// init is the __init__ that a call of the class enters after it has made the
+	// object (initOfClass), or nil while that is not known, and methods are the other
+	// special methods in Python that instructions enter for the objects of the class,
+	// or nil while none is known. A class without a version tag has none.
+	methods *specialMethods
+	init    *PyFunctionObject
 
+	// shapeRoot is the empty instance-attribute shape of the type's instances.
+	shapeRoot *instanceShape
+
+	TpNew        newfunc
+	TpInit       initproc
+	TpDescrGet   descrgetfunc
+	TpDescrSet   descrsetfunc
+	TpCall       vectorcallfunc
+	TpVectorcall vectorcallfunc
+
+	TpSetattro    setattrofunc
+	TpHash        hashfunc
+	TpRichcompare richcmpfunc
+	TpIter        getiterfunc
+	TpIternext    iternextfunc
+	TpDict        *DictObject
+
+	// staticIndex is, for a static type that interpreters share, one more
+	// than the index of the type's dict in Interpreter.staticDicts, else 0
+	// (static_shared.go).
+	staticIndex int32
+	// fastIter tags the built-in iterator types whose next step FOR_ITER
+	// takes in evalFast (see fastIterKind).
+	fastIter fastIterKind
+	// iterNests is set on the iterators over iterators, which know their
+	// depth (iternest.go).
+	iterNests bool
+	// holdsExport says that memoryview_scan.value looks at the objects of this
+	// type.
+	holdsExport bool
 	// specSlots is set on a static type that stands for a heap type of
 	// PyType_FromSpec (see _PyType_IsHeapType). Its __flags__ are those of
 	// a heap type, its dict holds __module__, and a slot the spec sets
@@ -229,42 +222,53 @@ type TypeObject struct {
 	// inherits).
 	specSlots bool
 
-	// iterNests is set on the iterators over iterators, which know their
-	// depth (iternest.go).
-	iterNests bool
+	TpFinalize destructor
+	TpRepr     reprfunc
+	TpStr      reprfunc
+	TpBase     *TypeObject
+	TpBases    *TupleObject
 
-	// holdsExport says that memoryview_scan.value looks at the objects of this
-	// type.
-	holdsExport bool
+	// aotWatch is set for a heap type that compiled code depends on.
+	aotWatch *aotEnv
+	// plainClassVersion is the version of a class at which the __class__ of its
+	// instances was found to be that of object, and plainCheckVersion the one of
+	// a metaclass at which the __instancecheck__ of its classes was that of
+	// type. Only heap types have them.
+	plainClassVersion uint32
+	plainCheckVersion uint32
+
+	TpName string // for printing, in the format "<module>.<name>"
+
+	// The sizes of CPython's instances, kept for solid_base, __basicsize__
+	// and __class__ assignment (layout says how Go lays instances out).
+	TpBasicsize      int
+	TpItemsize       int
+	TpDictoffset     int
+	TpWeaklistoffset int
+
+	TpDoc     string
+	TpMethods []PyMethodDef
+	TpMembers []PyMemberDef
+	TpGetset  []PyGetSetDef
+
+	// tpSubclasses are weak references to the subclasses of a heap type
+	// (those of a static type are the interpreter's: lookup_tp_subclasses).
+	tpSubclasses []weak.Pointer[TypeObject]
+	tpWeaklist   *weakrefList // the weak references to a heap type (a static type's are the interpreter's)
 
 	// The fields that only the types of the test modules use
 	// (typeslots_testcapi.go).
 	typeTestcapi
 
-	// shapeRoot is the empty instance-attribute shape of the type's instances.
-	shapeRoot *instanceShape
-
-	// init is the __init__ that a call of the class enters after it has made the
-	// object (initOfClass), or nil while that is not known, and methods are the other
-	// special methods in Python that instructions enter for the objects of the class,
-	// or nil while none is known. A class without a version tag has none.
-	init    *PyFunctionObject
-	methods *specialMethods
-
 	// The fields of PyHeapTypeObject.
 	HtName     *StrObject // __name__
 	HtQualname *StrObject // __qualname__
 	HtSlots    *TupleObject
-	HtModule   Value
+	HtModule   valueRef
 
 	// structseq is, for a struct sequence type, the numbers of its fields
 	// (structseq.go), else nil.
 	structseq *structseqSizes
-
-	// staticIndex is, for a static type that interpreters share, one more
-	// than the index of the type's dict in Interpreter.staticDicts, else 0
-	// (static_shared.go).
-	staticIndex int32
 }
 
 // Type flags (Include/object.h).

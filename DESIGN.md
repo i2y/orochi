@@ -231,7 +231,10 @@ This section follows Ekuma's approach where Go and Python allow it.
   So an assignment to a base reaches a subclass only through the walk of `update_slot`, and an
   assignment to a subclass never reaches its base. The structs of the static types are package
   data, and shared for good once the static types are ready, so interpreters that run at the same
-  time only read them.
+  time only read them. The description of how instances are laid out (`layout`) is shared too: a
+  class that adds no `__slots__`, dict or weak references to its base has that of its base
+  (`classLayout`). The fields of `TypeObject` that calls, attribute look-ups and operators read come
+  first, in its first 128 bytes.
 - Fast paths for exact built-in types (Ekuma's "quiet" layer): an operation on an exact `int`,
   `float`, `str`, `list`, `dict`, ... runs Go code directly and never calls Python code; any
   other operand takes the full protocol (`__add__`/`__radd__` with the subclass rule,

@@ -252,6 +252,10 @@ type Interpreter struct {
 	// interp->types.builtins[i].tp_dict; static_shared.go).
 	staticDicts []*DictObject
 
+	// classLayouts are the layouts of classes that derive from a static type
+	// (classLayout).
+	classLayouts map[classLayoutKey]*layout
+
 	// slotNames are the interned strs of the names of slotdefs.
 	slotNames []*StrObject
 	// objreduce is object.__dict__['__reduce__'] in the interpreter

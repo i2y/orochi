@@ -143,7 +143,7 @@ func zoneinfo_get_state(ts *ThreadState, mod Value) *zoneinfo_state {
 }
 
 func zoneinfo_get_state_by_cls(ts *ThreadState, cls *TypeObject) *zoneinfo_state {
-	return zoneinfo_get_state(ts, cls.HtModule)
+	return zoneinfo_get_state(ts, cls.HtModule.value())
 }
 
 // zoneinfomodule is the definition of the _zoneinfo module (init fills it

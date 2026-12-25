@@ -498,16 +498,16 @@ func PyType_GetModuleByDef(ts *ThreadState, t *TypeObject, def *PyModuleDef) Val
 	hasDef := func(module Value) bool {
 		return !module.IsNULL() && PyModule_Check(module) && asModule(module).mdDef == def
 	}
-	if hasDef(t.HtModule) {
-		return t.HtModule
+	if hasDef(t.HtModule.value()) {
+		return t.HtModule.value()
 	}
 	if t.TpMro != nil {
 		// The first item in the MRO is the type itself, which we already
 		// checked above. We skip it in the loop.
 		for _, super := range t.TpMro.ObItem[1:] {
 			// Static types, which have no module, are skipped.
-			if PyType_Check(super) && hasDef(asType(super).HtModule) {
-				return asType(super).HtModule
+			if PyType_Check(super) && hasDef(asType(super).HtModule.value()) {
+				return asType(super).HtModule.value()
 			}
 		}
 	}
@@ -2567,7 +2567,7 @@ func type_new_alloc(ts *ThreadState, ctx *type_new_ctx) *TypeObject {
 	t.TpBases = ctx.bases
 	t.TpBase = ctx.base
 	t.HtName = ctx.name
-	t.HtModule = NULL
+	t.HtModule = valueRef{}
 	return t
 }
 
@@ -2780,7 +2780,7 @@ func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int
 	default:
 		l.weaklistOffset = 0
 	}
-	t.layout = &l
+	t.layout = classLayout(ts, ctx.base, &l)
 
 	dict := t.TpDict
 	if t.TpDictoffset != 0 {
@@ -2794,6 +2794,41 @@ func type_new_descriptors(ts *ThreadState, ctx *type_new_ctx, t *TypeObject) int
 		}
 	}
 	return 0
+}
+
+// classLayoutKey is what the layouts of the classes that derive from one static type
+// and have no named __slots__ differ in.
+type classLayoutKey struct {
+	base                       *layout
+	dictOffset, weaklistOffset uintptr
+	bare                       bool
+}
+
+// classLayout returns l, the layout of the instances of a new class with the base
+// base, or an equal one that other classes have: that of the base, or the one of
+// another class of the interpreter that derives from the same static type. Nothing
+// writes to a layout once a type has it.
+func classLayout(ts *ThreadState, base *TypeObject, l *layout) *layout {
+	b := base.layout
+	if l.dictOffset == b.dictOffset && l.weaklistOffset == b.weaklistOffset && l.extOffset == b.extOffset &&
+		l.nslots == b.nslots && l.extended == b.extended && l.bare == b.bare {
+		return b
+	}
+	var key classLayoutKey
+	if base.staticIndex != 0 && l.nslots == 0 {
+		key = classLayoutKey{b, l.dictOffset, l.weaklistOffset, l.bare}
+		if other := ts.interp.classLayouts[key]; other != nil {
+			return other
+		}
+	}
+	own := *l
+	if key.base != nil {
+		if ts.interp.classLayouts == nil {
+			ts.interp.classLayouts = make(map[classLayoutKey]*layout)
+		}
+		ts.interp.classLayouts[key] = &own
+	}
+	return &own
 }
 
 // MANAGED_WEAKREF_OFFSET is the tp_weaklistoffset of managed weak

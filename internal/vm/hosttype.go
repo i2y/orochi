@@ -214,7 +214,7 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 		flags |= Py_TPFLAGS_MAPPING
 	}
 	typ.TpFlags = flags | Py_TPFLAGS_HEAPTYPE
-	typ.HtModule = NULL
+	typ.HtModule = valueRef{}
 	typ.TpBase = base
 	typ.TpBases = bases
 	typ.HtQualname = htName

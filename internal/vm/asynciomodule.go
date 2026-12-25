@@ -195,10 +195,10 @@ func get_asyncio_state(ts *ThreadState, mod Value) *asyncio_state {
 // get_asyncio_state_by_cls returns the state of the module that defines
 // cls (CPython's get_asyncio_state_by_cls).
 func get_asyncio_state_by_cls(ts *ThreadState, cls *TypeObject) *asyncio_state {
-	if cls.HtModule.IsNULL() {
+	if cls.HtModule.isNULL() {
 		panic("orochi: an _asyncio type has no module")
 	}
-	return get_asyncio_state(ts, cls.HtModule)
+	return get_asyncio_state(ts, cls.HtModule.value())
 }
 
 // asyncioModuleOfType returns the _asyncio module of the first superclass
@@ -206,9 +206,9 @@ func get_asyncio_state_by_cls(ts *ThreadState, cls *TypeObject) *asyncio_state {
 // definition's name rather than the definition variable: a direct reference
 // to that variable would make Go's package initialization graph cyclic.
 func asyncioModuleOfType(tp *TypeObject) Value {
-	if !tp.HtModule.IsNULL() && PyModule_Check(tp.HtModule) {
-		if def := asModule(tp.HtModule).mdDef; def != nil && def.MName == "_asyncio" {
-			return tp.HtModule
+	if !tp.HtModule.isNULL() && PyModule_Check(tp.HtModule.value()) {
+		if def := asModule(tp.HtModule.value()).mdDef; def != nil && def.MName == "_asyncio" {
+			return tp.HtModule.value()
 		}
 	}
 	if tp.TpMro == nil {
@@ -220,9 +220,9 @@ func asyncioModuleOfType(tp *TypeObject) Value {
 			continue
 		}
 		super := asType(superv)
-		if !super.HtModule.IsNULL() && PyModule_Check(super.HtModule) {
-			if def := asModule(super.HtModule).mdDef; def != nil && def.MName == "_asyncio" {
-				return super.HtModule
+		if !super.HtModule.isNULL() && PyModule_Check(super.HtModule.value()) {
+			if def := asModule(super.HtModule.value()).mdDef; def != nil && def.MName == "_asyncio" {
+				return super.HtModule.value()
 			}
 		}
 	}

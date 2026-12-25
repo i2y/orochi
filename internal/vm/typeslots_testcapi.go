@@ -1105,7 +1105,7 @@ func type_from_slots_or_spec(ts *ThreadState,
 	typ := asType(res)
 	typ.TpFlags = flags | Py_TPFLAGS_HEAPTYPE
 
-	typ.HtModule = module
+	typ.HtModule = valueRefOf(module)
 
 	/* Set slots we have prepared */
 
@@ -1278,7 +1278,7 @@ func PyType_GetModule_DuringGC(typ *TypeObject) Value {
 	if !_PyType_HasFeature(typ, Py_TPFLAGS_HEAPTYPE) {
 		return NULL
 	}
-	return typ.HtModule
+	return typ.HtModule.value()
 }
 
 // PyType_GetModule returns the module of typ, or NULL with an exception.
@@ -1291,14 +1291,14 @@ func PyType_GetModule(ts *ThreadState, typ *TypeObject) Value {
 		return NULL
 	}
 
-	if typ.HtModule.IsNULL() {
+	if typ.HtModule.isNULL() {
 		PyErr_Format(ts,
 			PyExc_TypeError,
 			"PyType_GetModule: Type '%s' has no associated module",
 			typ.TpName)
 		return NULL
 	}
-	return typ.HtModule
+	return typ.HtModule.value()
 }
 
 // PyType_GetModuleState returns the state of the module of typ, or nil with an
@@ -1313,7 +1313,7 @@ func PyType_GetModuleState(ts *ThreadState, typ *TypeObject) any {
 
 // typeModuleHasToken reports whether the module of typ has the token token.
 func typeModuleHasToken(typ *TypeObject, token any) bool {
-	module := typ.HtModule
+	module := typ.HtModule.value()
 	// orochi: C casts a module of another type (a Py_tp_module slot can hold
 	// any object).
 	return !module.IsNULL() && PyModule_Check(module) && voidPtr(asModule(module).mdToken) == voidPtr(token)
@@ -1326,7 +1326,7 @@ func get_module_by_token_recursive(bases *TupleObject, token any) Value {
 			continue
 		}
 		if typeModuleHasToken(base, token) {
-			return base.HtModule
+			return base.HtModule.value()
 		}
 		module := get_module_by_token_recursive(lookup_tp_bases(base), token)
 		if !module.IsNULL() {
@@ -1346,7 +1346,7 @@ func PyType_GetModuleByToken_DuringGC(typ *TypeObject, token any) Value {
 		return NULL
 	}
 	if typeModuleHasToken(typ, token) {
-		return typ.HtModule
+		return typ.HtModule.value()
 	}
 
 	mro := lookup_tp_mro(typ)
@@ -1365,7 +1365,7 @@ func PyType_GetModuleByToken_DuringGC(typ *TypeObject, token any) Value {
 			continue
 		}
 		if typeModuleHasToken(super, token) {
-			return super.HtModule
+			return super.HtModule.value()
 		}
 	}
 	return NULL

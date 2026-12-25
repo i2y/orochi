@@ -31,7 +31,7 @@ func TestObjectSizes(t *testing.T) {
 		{"PyContext", unsafe.Sizeof(PyContext{}), 32},
 		{"PyDictKeysObject", unsafe.Sizeof(PyDictKeysObject{}), 32},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
-		{"TypeObject", unsafe.Sizeof(TypeObject{}) - unsafe.Sizeof(typeTestcapi{}), 480},
+		{"TypeObject", unsafe.Sizeof(TypeObject{}) - unsafe.Sizeof(typeTestcapi{}), 448},
 		{"TypeSlots", unsafe.Sizeof(TypeSlots{}), 448},
 	} {
 		if x.size > x.most {
@@ -41,6 +41,14 @@ func TestObjectSizes(t *testing.T) {
 	// What an ordinary call reads of a function is in the first 64 bytes.
 	if at := unsafe.Offsetof(PyFunctionObject{}.funcRare); at > 56 {
 		t.Errorf("funcRare is at %d", at)
+	}
+	// What an attribute look-up and an operator read of a type is there too, and what
+	// a call reads is in the first 128 bytes.
+	if at := max(unsafe.Offsetof(TypeObject{}.TypeSlots), unsafe.Offsetof(TypeObject{}.methods)); at > 56 {
+		t.Errorf("the suites or the methods of a type are at %d", at)
+	}
+	if at := unsafe.Offsetof(TypeObject{}.TpVectorcall); at > 120 {
+		t.Errorf("TpVectorcall is at %d", at)
 	}
 }
 
