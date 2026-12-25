@@ -26,12 +26,21 @@ func mappedMemory() int64 {
 }
 
 // setTestMemoryLimit sets the memory limit to headroom bytes over the
-// memory that the process maps after a collection, until the test ends,
-// and returns it.
+// memory that the process maps, until the test ends, and returns it. First
+// it collects what earlier tests have left, until five collections in a row
+// have freed nothing: an object with a finalizer keeps its memory until a
+// collection after the one that finds it.
 func setTestMemoryLimit(t *testing.T, headroom int64) int64 {
 	t.Helper()
 	goLimit := debug.SetMemoryLimit(-1)
-	debug.FreeOSMemory() // what earlier tests have left
+	used := int64(math.MaxInt64)
+	for same := 0; same < 5; same++ {
+		debug.FreeOSMemory()
+		waitGoFinalizers(t)
+		if now := mappedMemory(); now < used-1<<20 {
+			used, same = now, 0
+		}
+	}
 	limit := mappedMemory() + headroom
 	prev := SetMemoryLimit(limit)
 	t.Cleanup(func() {
