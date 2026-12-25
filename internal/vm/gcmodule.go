@@ -829,6 +829,13 @@ func _Py_RunGC(tstate *ThreadState) {
 		tstate.interp.fin.runQueueNative(tstate)
 		return
 	}
+	if tstate.interp.finalizing != 0 && selectsForExit(tstate) {
+		tstate.interp.fin.runQueueNative(tstate)
+		if idle_queued(tstate.interp) {
+			_Py_ScheduleGC(tstate) // for the first check after it
+		}
+		return
+	}
 	if !signalHandlersPending(tstate) {
 		if tstate.rawFile == 0 {
 			idle := tstate.interp.fin.idleWake.Swap(false)

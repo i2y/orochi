@@ -33,6 +33,12 @@
 // each such time at most. What waits is the callback: the memory of the dead
 // object is free already.
 //
+// At the exit of the program weakref.finalize goes through the dict of its objects to
+// find those to call (_select_for_exit), which takes longer when there are many. CPython
+// calls neither a callback nor a __del__ in its middle: each could change the dict, and
+// the exit function would end with a RuntimeError and call none. There all of them wait,
+// however long it takes (selectsForExit).
+//
 // While callbacks wait, the eval breaker is not set for them. They run at once
 // in gc.collect(), at the end of the interpreter and when all threads wait
 // (idlegc.go), and a cancelled Run drops them with the others that are queued.
@@ -137,6 +143,23 @@ func weakrefFrameLeft(ts *ThreadState) {
 	if waits {
 		_Py_ScheduleGC(ts)
 	}
+}
+
+// selectsForExit reports whether ts is in weakref.finalize._select_for_exit, or in a
+// function that it calls.
+func selectsForExit(ts *ThreadState) bool {
+	frame := ts.currentFrame
+	for range 4 {
+		if frame == nil {
+			return false
+		}
+		if !_PyFrame_IsIncomplete(frame) && _PyFrame_GetCode(frame).coName.goString() == "_select_for_exit" &&
+			globalsPackage(ts, frame.fGlobals) == "weakref" {
+			return true
+		}
+		frame = frame.previous
+	}
+	return false
 }
 
 // weakrefCallsWait reports whether callbacks of interp wait for their package.

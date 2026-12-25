@@ -2029,7 +2029,10 @@ func _Py_Finalize(runtime *_PyRuntimeState, caller *ThreadState) int {
 	// Block some operations.
 	tstate.interp.finalizing = 1
 
-	runPendingWeakrefCallbacks(tstate) // orochi: those that waited (weakrefwait.go)
+	// orochi: what has died before the exit is finalized before the exit functions run,
+	// also the callbacks that waited (weakrefwait.go).
+	runPendingFinalizers(tstate)
+	runPendingWeakrefCallbacks(tstate)
 	make_pre_finalization_calls(tstate, true /*subinterpreters*/)
 	hostasync_fini(tstate.interp) // orochi: hostasync.go
 	idle_stop(tstate)             // orochi: idlegc.go
@@ -2612,7 +2615,8 @@ func Py_EndInterpreter(tstate *ThreadState) {
 		interp.ending = true
 	})
 
-	runPendingWeakrefCallbacks(tstate) // orochi: as in _Py_Finalize
+	runPendingFinalizers(tstate) // orochi: as in _Py_Finalize
+	runPendingWeakrefCallbacks(tstate)
 	make_pre_finalization_calls(tstate, false /*subinterpreters*/)
 	hostasync_fini(interp) // orochi: hostasync.go
 	idle_stop(tstate)      // orochi: idlegc.go

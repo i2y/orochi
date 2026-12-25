@@ -1146,6 +1146,8 @@ How this differs from CPython:
   reference (`internal/vm/weakrefwait.go`): CPython calls it where the last reference goes, which
   is seldom in the middle of the library that it belongs to. It runs at the first check after the
   outermost of these functions has returned, or 100 ms later wherever the program is.
+  At the exit weakref goes through the dict of the `weakref.finalize` objects. No callback and no
+  `__del__` runs in the middle of that, however long it takes, as each could change the dict.
 - Go clears the weak pointers to an object when it queues the object's finalizer, where CPython
   clears the weak references of a non-cyclic object after `tp_finalize`. `finalizeObject`
   points the weak references back at the object before the finalizer runs, so it sees them
