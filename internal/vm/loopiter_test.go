@@ -520,8 +520,9 @@ func TestLoopIteratorInHandler(t *testing.T) {
 		call bool
 	}{{"call", true}, {"get", false}} {
 		module := marshalTestCompile(t, ts, `def f(n, out):
+    global t
     acc = 0
-    zz = 1
+    zz = u = 1
     try:
         t = range(n)
     except ValueError:

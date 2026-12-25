@@ -36,11 +36,11 @@ import (
 // callSoonFuncs are the functions that callSoonStock stands for, with the
 // hashes of their code. The first four are methods of the loop.
 var callSoonFuncs = [...]struct{ qualname, hash string }{
-	{"BaseEventLoop.call_soon", "e1c209474d6811861b38e97b132b58410fbe42c5efad65d3b60b9eb19bd1efc9"},
-	{"BaseEventLoop._call_soon", "69c0df95ceb5d415ce1853d44b3cb6891dd9f3bf1a0fec4859978f34fab062b5"},
+	{"BaseEventLoop.call_soon", "3b3e8927e37735859382c507aae06e4d19c41b7eac41b27826060d083636a110"},
+	{"BaseEventLoop._call_soon", "f848db95676060e087ae3763b5c814c423544f7b061e1afef6d3791dfe63eca7"},
 	{"BaseEventLoop._check_closed", "cae33ddcfc1bd758ee8f54ebc7853e326d619204f612e4c0d8e6be8dab4d99ff"},
 	{"BaseEventLoop.get_debug", "fcb0c83ee659d99b3ebf47c67bd3625993cd2c51445f23336979b57290f9d037"},
-	{"Handle.__init__", "da04f4ab8e30857a72aabac90c58d6f83f8d367836e1be97cb883094c58c9377"},
+	{"Handle.__init__", "82635e8f80edc265f3e955951a2477e7a68dd1fbfd90342a0b8e4e8812d25616"},
 }
 
 // asyncioHandle is an instance of asyncio.events.Handle, with its slots in the
