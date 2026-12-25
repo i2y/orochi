@@ -81,8 +81,8 @@ func shareLibraryCode() uint32 {
 // noteLibraryCode notes that the interpreter of ts has read the code object with
 // the marshal data data, which is part of the executable. What a start reads is
 // wanted at once, for every interpreter reads it, and the code of another module
-// when it is read for the second time: a module that one program alone imports
-// leaves nothing in the process.
+// when it is read for the second time, by whichever interpreter: a module that is
+// imported once leaves nothing in the process.
 //
 // Nothing but the code of the executable may come here: its names are among the
 // strs that later interpreters begin with, where a program could find them

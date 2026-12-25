@@ -1808,19 +1808,19 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   program; never files or a library of the host's) is read from marshal data once or twice per process.
   Then it becomes templates (`internal/vm/code_shared.go`), and all interpreters that are made
   later make their code objects from these: from what the first start has read (importlib, codecs,
-  the encodings, and what `site` imports) when the second interpreter is made, and from the code of any other
-  module after the second time that it is read. They share what no program can change: interned strs
-  (with the names of the functions and constants of the built-in modules that every start makes),
-  numbers, bytes, tuples and slices of such objects, the arrays of names, all with their hashes filled in, the encoded
-  instructions and positions, and the specialized instructions, of which each takes a copy when it
-  first runs the code. Code objects, frozensets, strs that are not interned and the tuples that hold
+  the encodings, and what `site` imports) when the second interpreter is made, and from the code of
+  any other module after the second time that it is read. They share what no program can change:
+  interned strs (with the names of the functions and constants of the built-in modules that every
+  start makes), numbers, bytes, tuples and slices of such objects, the arrays of names, all with
+  their hashes filled in, the encoded instructions and positions, and the specialized instructions,
+  of which each takes a copy when it first runs the code. Code objects, frozensets, strs that are not interned and the tuples that hold
   one of these are the interpreter's own. An interned str is the only one of its text in an
   interpreter, so the strs of the templates are among its interned ones from the beginning: the
   process has one table of shared strs, to which strs are only added (`internal/vm/interned.go`), and an
   interpreter sees those that were there when it was made, and uses the templates whose strs it
-  sees. The names in the modules of the executable that
-  two interpreters have imported are therefore interned in the later ones, which a program can see
-  (`sys.intern(s) is s`); no other name passes from one to another. The templates are made when the
+  sees. The names in a module of the executable that has been read twice, by two interpreters or by
+  one (`importlib.reload`), are therefore interned in the interpreters that are made later, which a
+  program can see (`sys.intern(s) is s`); no other name passes from one to another. The templates are made when the
   next interpreter is, which waits for them (1 ms for a plain start, 14 ms for `asyncio`, `unittest` and
   twelve others). Looking up a shared str or the place of the specialized instructions takes no lock.
   The marshal data of all templates is at most 4 MiB. The templates of a plain start take about
