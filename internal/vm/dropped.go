@@ -293,12 +293,14 @@ func collectDropped(ts *ThreadState, how collectHow, state func() dropState) boo
 		}
 		// Another thread runs the finalizer.
 		atMost := fs.waitForOthers(ts)
-		for wait := 20 * time.Microsecond; now == dropGone && fs.active > ts.finalizers && !atMost.over(); wait = min(2*wait, 2*time.Millisecond) {
+		ts.waitsForOthers = true
+		for wait := 20 * time.Microsecond; now == dropGone && fs.active > ts.finalizers && !fs.allWait(ts) && !atMost.over(); wait = min(2*wait, 2*time.Millisecond) {
 			save := PyEval_SaveThread(ts)
 			time.Sleep(wait)
 			PyEval_RestoreThread(save)
 			now = look()
 		}
+		ts.waitsForOthers = false
 		if now == dropGone {
 			ts.waitsInVain = min(ts.waitsInVain+1, 4)
 		}
@@ -415,6 +417,20 @@ func (fs *finalizerState) waitForOthers(ts *ThreadState) patience {
 	p := waitAtMost(500 * time.Millisecond >> ts.waitsInVain)
 	p.turns = patienceTurns - patienceTurns>>ts.waitsInVain
 	return p
+}
+
+// allWait reports whether ts runs a finalizer and waits for those of other threads,
+// which all wait too: each of them may have the finalizer that another one needs
+// among those that it runs next (runQueueNative), and none would go on. The first
+// that sees it does. A thread that runs no finalizer goes on waiting.
+func (fs *finalizerState) allWait(ts *ThreadState) bool {
+	all := ts.finalizing != nil
+	HEAD_LOCK(ts.interp)
+	for t := ts.interp.threads.head; t != nil && all; t = t.next {
+		all = t == ts || t.finalizing == nil || t.waitsForOthers
+	}
+	HEAD_UNLOCK(ts.interp)
+	return all
 }
 
 // finalizingElsewhere reports whether another thread runs the finalizer of an
