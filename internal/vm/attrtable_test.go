@@ -642,7 +642,8 @@ print(errors[:3])
 func TestAttrTableOfTwoNamesWithOneKey(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	obj := MakeInt(1)
-	real, imag := internedStr(ts, "real"), internedStr(ts, "imag")
+	name := func(s string) *StrObject { return internedStr(ts, s) }
+	real, imag := name("real"), name("imag")
 	for range attrTableMisses + 2 {
 		// The first load can be the one that gives the type its version.
 		if v := loadAttrByTable(ts, obj, real); v.IsNULL() {
