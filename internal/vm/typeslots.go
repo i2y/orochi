@@ -1121,7 +1121,13 @@ func slot_tp_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 	if typ.IsNULL() {
 		typ = Py_None
 	}
-	return vectorcallStack(ts, get, []Value{self, obj, typ}, nil)
+	// orochi: see property_descr_get, for class D: __get__ = zip; __iter__ = D().
+	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+	res := vectorcallStack(ts, get, []Value{self, obj, typ}, nil)
+	_Py_LeaveRecursiveCallTstate(ts)
+	return res
 }
 
 func slot_tp_descr_set(ts *ThreadState, self, target, value Value) int {
