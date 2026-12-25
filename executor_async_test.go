@@ -456,6 +456,36 @@ func TestExecutorAwaitReportsOnce(t *testing.T) {
 	})
 }
 
+// TestExecutorAwaitCloseCutOff: an interrupt in the middle of the close() of the event
+// loop leaves a loop that is half closed. The end of the Execute does the rest, and the
+// next one does not hear of it.
+func TestExecutorAwaitCloseCutOff(t *testing.T) {
+	e := newTestExecutor(t, ExecOptions{Limits: Limits{Timeout: time.Minute}})
+	checkStop(t, execute(t, e, `import asyncio, gc
+class Cut:
+    def __init__(self, part): self.part, self.cut = part, True
+    def __getattr__(self, name):
+        if name == 'close' and self.cut:
+            self.cut = False
+            raise KeyboardInterrupt
+        return getattr(self.part, name)`), StopFinished, "")
+	for _, name := range []string{"_ssock", "_csock", "_selector"} {
+		code := "await asyncio.sleep(0)\nloop = asyncio.get_running_loop()\nparts = loop._ssock, loop._csock, loop._selector\nloop." + name + " = Cut(loop." + name + ")"
+		if res := execute(t, e, code); res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
+			t.Errorf("%s: %s", name, resultJSON(res))
+		}
+		res := execute(t, e, "closed = loop.is_closed(), parts[0].fileno(), parts[1].fileno(), parts[2].get_map()\ndel loop, parts; gc.collect()\nclosed")
+		if res.Value != "(True, -1, -1, None)" || res.Stderr != "" {
+			t.Errorf("after an interrupt in the close() of %s: %s", name, resultJSON(res))
+		}
+	}
+	// One in the making of the two tasks that end the loop: nothing begins their coroutines.
+	execute(t, e, "await asyncio.sleep(0)\ndef call_soon(*args, **kwargs): raise KeyboardInterrupt\nasyncio.get_running_loop().call_soon = call_soon")
+	if res := execute(t, e, "gc.collect()"); strings.Contains(res.Stderr, "never awaited") {
+		t.Errorf("after an interrupt in the end of the loop: %s", resultJSON(res))
+	}
+}
+
 // TestExecutorAwaitLimits checks that the limits stop code that waits in the
 // event loop, and code that runs in it, as they stop other code, that no code
 // swallows the interrupt, and that the session goes on.
@@ -539,6 +569,20 @@ await asyncio.sleep(0)`
 				goesOn(short, code)
 			}
 		}
+		// It comes in the making of a task too, which nothing knows then.
+		making := `await asyncio.sleep(0)
+ends = [tools.now]
+def call_soon(*args, **kwargs):
+    while ends: ends.pop()()
+    while True: pass
+sleep = asyncio.sleep(0)
+asyncio.get_running_loop().call_soon = call_soon
+asyncio.create_task(sleep)`
+		if res, stop := i.execute(t, none, making, 0); res.Stop != stop || res.SessionLost || res.Exception == nil || !strings.Contains(res.Exception.Traceback, "in call_soon") {
+			t.Errorf("without a grace: %s\n%s\nwant %q", making, resultJSON(res), stop)
+		}
+		goesOn(none, making)
+		checkStop(t, execute(t, none, "sleep.close()"), StopFinished, "")
 		// What is left of an import of asyncio that was interrupted.
 		e = mk(t, ExecOptions{Limits: Limits{Timeout: time.Minute}})
 		execute(t, e, "import sys, asyncio\ndel sys.modules['asyncio'], asyncio")

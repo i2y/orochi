@@ -1800,8 +1800,14 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 	}
 
 	if task_call_step_soon(ts, state, self, NULL) != 0 {
-		// orochi: the task is pending, which its deallocator reports.
-		track_unscheduled_task(ts, self)
+		// orochi: the task is pending, which its deallocator reports, but not when
+		// the interrupt of the Run came in this call: the report would be in the
+		// output of later code, and that code knows nothing of the task.
+		if Is(ts.currentException, ts.cancelExc) {
+			self.TaskLogDestroyPending = false
+		} else {
+			track_unscheduled_task(ts, self)
+		}
 		return -1
 	}
 	register_task(ts, self)

@@ -104,6 +104,20 @@ def of_the_code(tb):
     return tb
 
 
+def close(loop):
+    """Close loop, also when an interrupt has cut off its close() before."""
+    try:
+        loop.close()
+    except Exception:
+        # It cannot begin again, as it has closed what it reads first.
+        base_events.BaseEventLoop.close(loop)
+        loop.close()
+    for name in ('_ssock', '_csock', '_selector'):
+        part = getattr(loop, name, None)
+        if part is not None:
+            part.close()
+
+
 class Loop:
     """The event loop of the code of one run."""
 
@@ -111,7 +125,7 @@ class Loop:
     exc = None  # the interrupt that ended the loop, which run() raises
     where = None  # the traceback of what waited when it came, after the end of the code
     waits = generators = ()
-    ending = None  # the last coroutine that finish() has made
+    endings = ()  # the coroutines that finish() has made
 
     def run(self, module, expr, namespace):
         self.loop = loop = asyncio.new_event_loop()
@@ -242,7 +256,8 @@ class Loop:
         if not asyncio.isfuture(work):
             # Made here, as after the grace each call is interrupted at its start:
             # nothing would await the coroutine that such a call gets.
-            self.ending = work = work(*args)
+            work = work(*args)
+            self.endings = (*self.endings, work)
         future = tasks.ensure_future(work, loop=self.loop)
         left = None
         while True:
@@ -298,10 +313,10 @@ class Loop:
             task._log_destroy_pending = False
         events._set_running_loop(None)
         events.set_event_loop(None)
-        loop.close()
+        close(loop)
         self.loop = None
-        # Nothing may have begun the last coroutine of finish().
-        for coro in (self.ending, *[task.get_coro() for task in left]):
+        # Nothing may have begun those of finish().
+        for coro in (*self.endings, *[task.get_coro() for task in left]):
             try:
                 coro.close()
             except BaseException:
