@@ -522,7 +522,9 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - Finalizers that wait to run when the interrupt is raised are dropped and do not run later: the
   `__del__` methods of objects that a collection has found dropped, their generators and the Python
   callbacks of weak references to them. This also holds for objects of other Runs of the same
-  interpreter. Files, sockets and other handles are still closed, with what was written to them.
+  interpreter. Files, sockets and other handles are still closed, with what was written to them,
+  except a connection of a subclass of `sqlite3.Connection` that has a `__del__`: that stays open,
+  with its locks, until the interpreter is closed.
   The callback of a `weakref.finalize` object stays registered and runs when the interpreter ends.
   A `WeakValueDictionary`, `WeakKeyDictionary` or `WeakSet` removes its dead entries with such
   callbacks, so after a cancelled Run it can keep some of them for as long as it lives.
