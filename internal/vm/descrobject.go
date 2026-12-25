@@ -1597,7 +1597,17 @@ func property_descr_get(ts *ThreadState, self, obj, typ Value) Value {
 		return NULL
 	}
 
-	return PyObject_CallOneArg(ts, gs.propGet, obj)
+	if PyFunction_Check(gs.propGet) {
+		return PyObject_CallOneArg(ts, gs.propGet, obj) // its frame counts
+	}
+	// orochi: the call of a type such as list counts nothing, and it can come
+	// back here: class A: __iter__ = property(list).
+	if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
+		return NULL
+	}
+	res := PyObject_CallOneArg(ts, gs.propGet, obj)
+	_Py_LeaveRecursiveCallTstate(ts)
+	return res
 }
 
 // property_descr_set is property.__set__ and, with value NULL,
