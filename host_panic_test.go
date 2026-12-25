@@ -305,6 +305,9 @@ check()
 			"async def one(): return 1\nassert loop.run_until_complete(one()) == 1"},
 		{"context", "import contextvars\nv = contextvars.ContextVar('v', default=0)\nctx = contextvars.copy_context()\ndef f(): v.set(1); contextvars.copy_context().run(host.panic)\nctx.run(f)",
 			"assert v.get() == 0; assert ctx.run(v.get) == 1"},
+		{"special methods", "class C:\n  def __getitem__(self, i): host.panic(); return i\n  def __len__(self): host.panic(); return 1\n  def __bool__(self): host.panic(); return True\n  @property\n  def p(self): host.panic(); return 1\n" +
+			"def f(c, k):\n  for i in range(40):\n    if i == 39: host.arm(k)\n    c.p; c[i]; len(c); a = 1 if c else 2\nhost.arm(0); k = globals().get('k', 0) % 4 + 1; f(C(), k)",
+			"c = C(); assert (c.p, c[7], len(c), bool(c)) == (1, 7, 1, True)"},
 		{"handler", "def f():\n  try: 1/0\n  except ZeroDivisionError: host.panic()\nf()", ""},
 		{"finalizer", "import gc\nclass D:\n  def __del__(self): host.panic()\nD(); gc.collect()", ""},
 		{"weakref callback", "import weakref, gc\nclass D: pass\nd = D(); w = weakref.ref(d, lambda w: host.panic()); del d; gc.collect()", ""},
