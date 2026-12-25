@@ -241,6 +241,9 @@ print([(lab(e.code), e.callcount) for e in p.getstats() if lab(e.code).endswith(
 `)
 }
 
+// TestLsprofSubinterpreter profiles in subinterpreters and in the main one. It shows
+// the entry of f only, as callbacks of weak references to the locks of the modules that
+// cProfile imports can run while the profiler is on.
 func TestLsprofSubinterpreter(t *testing.T) {
 	checkSameAsCPython(t, `
 import concurrent.interpreters as ci
@@ -250,7 +253,7 @@ import cProfile, _lsprof
 def f(n): return n and f(n - 1)
 p = cProfile.Profile()
 p.enable(); f(3); p.disable()
-print([(e.code.co_name, e.callcount, type(e) is _lsprof.profiler_entry) for e in p.getstats() if not isinstance(e.code, str)])
+print([(e.code.co_name, e.callcount, type(e) is _lsprof.profiler_entry) for e in p.getstats() if e.code is f.__code__])
 '''
 p = _lsprof.Profiler()
 p.enable()
