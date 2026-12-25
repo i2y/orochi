@@ -19,7 +19,7 @@ func generatorCallee(callable Value) bool {
 	}
 	fn := asFunction(callable)
 	flags := fn.funcCode.coFlags
-	return flags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 && flags&CO_OPTIMIZED != 0 && isFunc(fn.vectorcall, _PyFunction_Vectorcall)
+	return flags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 && flags&CO_OPTIMIZED != 0 && fn.plainVectorcall()
 }
 
 // callGenerator makes the call of the OpCallNative in at pc, whose
@@ -87,8 +87,8 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 		Object:       Object{ObType: t},
 		giFrame:      genFrame,
 		giCode:       code,
-		giName:       asStr(fn.funcName),
-		giQualname:   asStr(fn.funcQualname),
+		giName:       fn.funcName,
+		giQualname:   fn.funcQualname,
 		giFrameState: FRAME_CREATED,
 	}
 	// All of the frame is zero but for the slice of its registers. The pointers

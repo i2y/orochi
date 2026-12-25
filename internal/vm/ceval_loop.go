@@ -2508,7 +2508,7 @@ resume:
 				// has none (of its specializations, CALL_KW_NON_PY has).
 				if plainCall && ts.evalBreaker() &&
 					!(Py_IS_TYPE(callable, &PyFunction_Type) &&
-						isFunc(asFunction(callable).vectorcall, _PyFunction_Vectorcall)) {
+						asFunction(callable).plainVectorcall()) {
 					if storeAfterPeriodics(ts, pc, regs, in.A, res) != 0 {
 						goto fail
 					}
@@ -2698,7 +2698,7 @@ resume:
 					r++
 				}
 				if in.Flags&0x04 != 0 { // MAKE_FUNCTION_ANNOTATIONS
-					fn.funcAnnotations = regs[r]
+					fn.setAnnotations(regs[r])
 					r++
 				}
 				if in.Flags&0x08 != 0 { // MAKE_FUNCTION_CLOSURE
@@ -2707,7 +2707,7 @@ resume:
 				}
 				if in.Flags&0x10 != 0 { // MAKE_FUNCTION_ANNOTATE
 					attr := regs[r]
-					fn.funcAnnotate = attr
+					fn.setAnnotate(attr)
 				}
 				regs[in.A] = fv
 
@@ -3504,7 +3504,7 @@ func functionSetAttributes(ts *ThreadState, fv Value, regs []Value, in *bytecode
 		r++
 	}
 	if in.Flags&0x04 != 0 { // MAKE_FUNCTION_ANNOTATIONS
-		fn.funcAnnotations = regs[r]
+		fn.setAnnotations(regs[r])
 		r++
 	}
 	if in.Flags&0x08 != 0 { // MAKE_FUNCTION_CLOSURE
@@ -3512,7 +3512,7 @@ func functionSetAttributes(ts *ThreadState, fv Value, regs []Value, in *bytecode
 		r++
 	}
 	if in.Flags&0x10 != 0 { // MAKE_FUNCTION_ANNOTATE
-		fn.funcAnnotate = regs[r]
+		fn.setAnnotate(regs[r])
 	}
 	return 0
 }

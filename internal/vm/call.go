@@ -25,7 +25,7 @@ const _PY_FASTCALL_SMALL_STACK = 5
 func vectorcallStack(ts *ThreadState, callable Value, args []Value, kwnames *TupleObject) Value {
 	switch Py_TYPE(callable) {
 	case &PyFunction_Type:
-		if f := asFunction(callable); funcPtr(f.vectorcall) == funcPtr[vectorcallfunc](_PyFunction_Vectorcall) {
+		if f := asFunction(callable); f.plainVectorcall() {
 			if kwnames == nil {
 				if res, ok := callExact(ts, f, args); ok {
 					if !res.IsNULL() && PyErr_Occurred(ts) == nil {

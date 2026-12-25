@@ -21,18 +21,78 @@ type PyFunctionObject struct {
 	funcKwdefaults *DictObject   // nil or a dict
 	funcClosure    *TupleObject  // nil or a tuple of cell objects
 
-	// The rest is not read by an ordinary call.
-	funcName     Value
-	funcQualname Value
+	// funcRare are the fields that few functions have, or nil. A call reads
+	// whether it is nil.
+	funcRare *functionRare
 
-	funcDoc         Value        // The __doc__ attribute, can be anything
+	// The rest is not read by an ordinary call.
+
+	funcName        *StrObject
+	funcQualname    *StrObject
+	funcDoc         valueRef     // The __doc__ attribute, can be anything
+	funcModule      valueRef     // The __module__ attribute, can be anything
 	funcDict        *DictObject  // The __dict__ attribute, a dict or nil
 	funcWeakreflist *weakrefList // List of weak references
-	funcModule      Value        // The __module__ attribute, can be anything
-	funcAnnotations Value        // Annotations, a dict (or a tuple of pairs) or NULL
-	funcAnnotate    Value        // Callable to fill the annotations dictionary
-	funcTypeparams  Value        // Tuple of active type variables or NULL
-	vectorcall      vectorcallfunc
+}
+
+// functionRare are the fields of a function that most functions do not have.
+type functionRare struct {
+	annotations *Object        // Annotations, a dict (or a tuple of pairs) or nil
+	annotate    *Object        // Callable to fill the annotations dictionary, None or nil
+	typeparams  *TupleObject   // Tuple of active type variables or nil
+	vectorcall  vectorcallfunc // nil for _PyFunction_Vectorcall
+}
+
+// annotations returns func_annotations: a dict, a tuple of pairs or NULL.
+func (f *PyFunctionObject) annotations() Value {
+	if f.funcRare == nil {
+		return NULL
+	}
+	return Value{O: f.funcRare.annotations}
+}
+
+// annotate returns func_annotate: a callable, None or NULL.
+func (f *PyFunctionObject) annotate() Value {
+	if f.funcRare == nil {
+		return NULL
+	}
+	return Value{O: f.funcRare.annotate}
+}
+
+// typeparams returns func_typeparams: a tuple or nil.
+func (f *PyFunctionObject) typeparams() *TupleObject {
+	if f.funcRare == nil {
+		return nil
+	}
+	return f.funcRare.typeparams
+}
+
+// withRare returns the rare fields of f to set one.
+func (f *PyFunctionObject) withRare() *functionRare {
+	if f.funcRare == nil {
+		f.funcRare = new(functionRare)
+	}
+	return f.funcRare
+}
+
+// setAnnotations sets func_annotations.
+func (f *PyFunctionObject) setAnnotations(v Value) {
+	if f.funcRare != nil || !v.IsNULL() {
+		f.withRare().annotations = v.O
+	}
+}
+
+// setAnnotate sets func_annotate.
+func (f *PyFunctionObject) setAnnotate(v Value) {
+	if f.funcRare != nil || !v.IsNULL() {
+		f.withRare().annotate = v.O
+	}
+}
+
+// plainVectorcall reports whether the vectorcall slot of f is
+// _PyFunction_Vectorcall.
+func (f *PyFunctionObject) plainVectorcall() bool {
+	return f.funcRare == nil || f.funcRare.vectorcall == nil
 }
 
 // PyFunction_Type is the type of functions.
@@ -113,7 +173,7 @@ func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *Dict
 // qualname NULL takes the code's.
 func PyFunction_NewWithQualName(ts *ThreadState, code Value, globals *DictObject, qualname Value) Value {
 	codeObj := asCode(code)
-	name := codeObj.coName.value()
+	name := codeObj.coName
 	if qualname.IsNULL() {
 		qualname = codeObj.coQualname.value()
 	}
@@ -139,11 +199,10 @@ func PyFunction_NewWithQualName(ts *ThreadState, code Value, globals *DictObject
 		funcGlobals:  globals,
 		funcBuiltins: builtins,
 		funcName:     name,
-		funcQualname: qualname,
+		funcQualname: asStr(qualname),
 		funcCode:     codeObj,
-		funcDoc:      doc,
-		funcModule:   module,
-		vectorcall:   _PyFunction_Vectorcall,
+		funcDoc:      valueRef{doc.O}, // a str or None
+		funcModule:   valueRefOf(module),
 	}
 	return valueOf(op)
 }
@@ -171,15 +230,14 @@ func _PyFunction_FromConstructor(ts *ThreadState, constr *PyFrameConstructor) *P
 		Object:         Object{ObType: &PyFunction_Type},
 		funcGlobals:    constr.fcGlobals,
 		funcBuiltins:   constr.fcBuiltins,
-		funcName:       constr.fcName,
-		funcQualname:   constr.fcQualname,
+		funcName:       asStr(constr.fcName),
+		funcQualname:   asStr(constr.fcQualname),
 		funcCode:       constr.fcCode,
 		funcDefaults:   constr.fcDefaults,
 		funcKwdefaults: constr.fcKwdefaults,
 		funcClosure:    constr.fcClosure,
-		funcDoc:        Py_None,
-		funcModule:     module,
-		vectorcall:     _PyFunction_Vectorcall,
+		funcDoc:        valueRef{Py_None.O},
+		funcModule:     valueRefOf(module),
 	}
 }
 
@@ -212,7 +270,7 @@ func PyFunction_GetModule(ts *ThreadState, op Value) Value {
 		PyErr_BadInternalCall(ts)
 		return NULL
 	}
-	return asFunction(op).funcModule
+	return asFunction(op).funcModule.value()
 }
 
 // PyFunction_GetDefaults returns the defaults of the function op, or NULL.
@@ -317,11 +375,11 @@ func PyFunction_SetClosure(ts *ThreadState, op, closure Value) int {
 // calling __annotate__(1) when they are not computed yet (None when op has
 // neither).
 func func_get_annotation_dict(ts *ThreadState, op *PyFunctionObject) Value {
-	if op.funcAnnotations.IsNULL() {
-		if op.funcAnnotate.IsNULL() || !PyCallable_Check(op.funcAnnotate) {
+	if op.annotations().IsNULL() {
+		if op.annotate().IsNULL() || !PyCallable_Check(op.annotate()) {
 			return Py_None
 		}
-		annDict := PyObject_CallOneArg(ts, op.funcAnnotate, MakeInt(1))
+		annDict := PyObject_CallOneArg(ts, op.annotate(), MakeInt(1))
 		if annDict.IsNULL() {
 			return NULL
 		}
@@ -329,24 +387,24 @@ func func_get_annotation_dict(ts *ThreadState, op *PyFunctionObject) Value {
 			return PyErr_Format(ts, PyExc_TypeError, "__annotate__() must return a dict, not %T",
 				annDict)
 		}
-		if !op.funcAnnotations.IsNULL() {
+		if !op.annotations().IsNULL() {
 			// Annotations were set during the call, keep them.
-			return op.funcAnnotations
+			return op.annotations()
 		}
-		op.funcAnnotations = annDict
+		op.setAnnotations(annDict)
 		return annDict
 	}
-	if PyTuple_CheckExact(op.funcAnnotations) {
-		annTuple := asTuple(op.funcAnnotations)
+	if PyTuple_CheckExact(op.annotations()) {
+		annTuple := asTuple(op.annotations())
 		annDict := PyDict_New()
 		for i := 0; i < len(annTuple.ObItem); i += 2 {
 			if PyDict_SetItem(ts, annDict, annTuple.ObItem[i], annTuple.ObItem[i+1]) < 0 {
 				return NULL
 			}
 		}
-		op.funcAnnotations = annDict
+		op.setAnnotations(annDict)
 	}
-	return op.funcAnnotations
+	return op.annotations()
 }
 
 // PyFunction_GetAnnotations returns the annotations of the function op.
@@ -373,8 +431,8 @@ func PyFunction_SetAnnotations(ts *ThreadState, op, annotations Value) int {
 		return -1
 	}
 	fn := asFunction(op)
-	fn.funcAnnotations = annotations
-	fn.funcAnnotate = NULL
+	fn.setAnnotations(annotations)
+	fn.setAnnotate(NULL)
 	return 0
 }
 
@@ -426,7 +484,7 @@ func func_set_code(ts *ThreadState, self, value Value, closure any) int {
 
 // func_get_doc is function.__doc__: None when it was deleted.
 func func_get_doc(ts *ThreadState, self Value, closure any) Value {
-	doc := asFunction(self).funcDoc
+	doc := asFunction(self).funcDoc.value()
 	if doc.IsNULL() {
 		doc = Py_None
 	}
@@ -436,13 +494,13 @@ func func_get_doc(ts *ThreadState, self Value, closure any) Value {
 // func_set_doc sets function.__doc__: anything, or NULL to delete it.
 func func_set_doc(ts *ThreadState, self, value Value, closure any) int {
 	// Legal to del f.__doc__ or to set it to any object.
-	asFunction(self).funcDoc = value
+	asFunction(self).funcDoc = valueRefOf(value)
 	return 0
 }
 
 // func_get_module is function.__module__: None when it was deleted.
 func func_get_module(ts *ThreadState, self Value, closure any) Value {
-	module := asFunction(self).funcModule
+	module := asFunction(self).funcModule.value()
 	if module.IsNULL() {
 		module = Py_None
 	}
@@ -453,12 +511,14 @@ func func_get_module(ts *ThreadState, self Value, closure any) Value {
 // it.
 func func_set_module(ts *ThreadState, self, value Value, closure any) int {
 	// Legal to del f.__module__ or to set it to any object.
-	asFunction(self).funcModule = value
+	asFunction(self).funcModule = valueRefOf(value)
 	return 0
 }
 
 // func_get_name is function.__name__.
-func func_get_name(ts *ThreadState, self Value, closure any) Value { return asFunction(self).funcName }
+func func_get_name(ts *ThreadState, self Value, closure any) Value {
+	return asFunction(self).funcName.value()
+}
 
 // func_set_name sets function.__name__.
 func func_set_name(ts *ThreadState, self, value Value, closure any) int {
@@ -468,13 +528,13 @@ func func_set_name(ts *ThreadState, self, value Value, closure any) int {
 		PyErr_SetString(ts, PyExc_TypeError, "__name__ must be set to a string object")
 		return -1
 	}
-	asFunction(self).funcName = value
+	asFunction(self).funcName = asStr(value)
 	return 0
 }
 
 // func_get_qualname is function.__qualname__.
 func func_get_qualname(ts *ThreadState, self Value, closure any) Value {
-	return asFunction(self).funcQualname
+	return asFunction(self).funcQualname.value()
 }
 
 // func_set_qualname sets function.__qualname__.
@@ -485,7 +545,7 @@ func func_set_qualname(ts *ThreadState, self, value Value, closure any) int {
 		PyErr_SetString(ts, PyExc_TypeError, "__qualname__ must be set to a string object")
 		return -1
 	}
-	asFunction(self).funcQualname = value
+	asFunction(self).funcQualname = asStr(value)
 	return 0
 }
 
@@ -572,10 +632,10 @@ func func_set_kwdefaults(ts *ThreadState, self, value Value, closure any) int {
 // function___annotate___get is function.__annotate__.
 func function___annotate___get(ts *ThreadState, self Value, closure any) Value {
 	op := asFunction(self)
-	if op.funcAnnotate.IsNULL() {
+	if op.annotate().IsNULL() {
 		return Py_None
 	}
-	return op.funcAnnotate
+	return op.annotate()
 }
 
 // function___annotate___set sets function.__annotate__.
@@ -586,11 +646,11 @@ func function___annotate___set(ts *ThreadState, self, value Value, closure any) 
 		return -1
 	}
 	if Is(value, Py_None) {
-		op.funcAnnotate = value
+		op.setAnnotate(value)
 		return 0
 	} else if PyCallable_Check(value) {
-		op.funcAnnotate = value
-		op.funcAnnotations = NULL
+		op.setAnnotate(value)
+		op.setAnnotations(NULL)
 		return 0
 	}
 	PyErr_SetString(ts, PyExc_TypeError, "__annotate__ must be callable or None")
@@ -600,8 +660,8 @@ func function___annotate___set(ts *ThreadState, self, value Value, closure any) 
 // function___annotations___get is function.__annotations__.
 func function___annotations___get(ts *ThreadState, self Value, closure any) Value {
 	op := asFunction(self)
-	if op.funcAnnotations.IsNULL() && (op.funcAnnotate.IsNULL() || !PyCallable_Check(op.funcAnnotate)) {
-		op.funcAnnotations = PyDict_New()
+	if op.annotations().IsNULL() && (op.annotate().IsNULL() || !PyCallable_Check(op.annotate())) {
+		op.setAnnotations(PyDict_New())
 	}
 	return func_get_annotation_dict(ts, op)
 }
@@ -618,18 +678,18 @@ func function___annotations___set(ts *ThreadState, self, value Value, closure an
 		PyErr_SetString(ts, PyExc_TypeError, "__annotations__ must be set to a dict object")
 		return -1
 	}
-	op.funcAnnotations = value
-	op.funcAnnotate = NULL
+	op.setAnnotations(value)
+	op.setAnnotate(NULL)
 	return 0
 }
 
 // function___type_params___get is function.__type_params__.
 func function___type_params___get(ts *ThreadState, self Value, closure any) Value {
 	op := asFunction(self)
-	if op.funcTypeparams.IsNULL() {
-		return emptyTuple.value()
+	if t := op.typeparams(); t != nil {
+		return t.value()
 	}
-	return op.funcTypeparams
+	return emptyTuple.value()
 }
 
 // function___type_params___set sets function.__type_params__.
@@ -640,14 +700,14 @@ func function___type_params___set(ts *ThreadState, self, value Value, closure an
 		PyErr_SetString(ts, PyExc_TypeError, "__type_params__ must be set to a tuple")
 		return -1
 	}
-	asFunction(self).funcTypeparams = value
+	asFunction(self).withRare().typeparams = asTuple(value)
 	return 0
 }
 
 // _Py_set_function_type_params sets the type parameters of the function
 // fn.
 func _Py_set_function_type_params(ts *ThreadState, fn, typeParams Value) Value {
-	asFunction(fn).funcTypeparams = typeParams
+	asFunction(fn).withRare().typeparams = asTuple(typeParams)
 	return fn
 }
 
@@ -738,7 +798,7 @@ func func_new_impl(ts *ThreadState, t *TypeObject, code *PyCodeObject, globals *
 	}
 	f := asFunction(newfunc)
 	if !Is(name, Py_None) {
-		f.funcName = name
+		f.funcName = asStr(name)
 	}
 	if !Is(defaults, Py_None) {
 		f.funcDefaults = asTuple(defaults)
@@ -767,7 +827,10 @@ func func_descr_get(ts *ThreadState, fn, obj, t Value) Value {
 
 // func_vectorcall calls the function through its vectorcall slot.
 func func_vectorcall(ts *ThreadState, fn Value, args []Value, kwnames *TupleObject) Value {
-	return asFunction(fn).vectorcall(ts, fn, args, kwnames)
+	if f := asFunction(fn); !f.plainVectorcall() {
+		return f.funcRare.vectorcall(ts, fn, args, kwnames)
+	}
+	return _PyFunction_Vectorcall(ts, fn, args, kwnames)
 }
 
 // _PyFunction_VerifyStateless raises unless the function func is

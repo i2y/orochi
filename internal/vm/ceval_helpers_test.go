@@ -139,7 +139,7 @@ func testFunc(ts *ThreadState, name string, posonly, params, kwonly []string, va
 		coQualname:        internedStr(ts, name),
 	}
 	fn := &PyFunctionObject{Object: Object{ObType: &PyFunction_Type}, funcCode: co,
-		funcName: internedValue(ts, name), funcQualname: internedValue(ts, name)}
+		funcName: internedStr(ts, name), funcQualname: internedStr(ts, name)}
 	if defaults != nil {
 		fn.funcDefaults = _PyTuple_FromArray(defaults)
 	}

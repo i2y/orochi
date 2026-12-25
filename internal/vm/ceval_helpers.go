@@ -764,7 +764,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 	/* Check the number of positional arguments */
 	if argcount > co.coArgcount && co.coFlags&CO_VARARGS == 0 {
 		too_many_positional(ts, co, argcount, fn.funcDefaults, localsplus,
-			fn.funcQualname)
+			fn.funcQualname.value())
 		return -1
 	}
 
@@ -783,7 +783,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 		}
 		if missing != 0 {
 			missing_arguments(ts, co, missing, defcount, localsplus,
-				fn.funcQualname)
+				fn.funcQualname.value())
 			return -1
 		}
 		if n > m {
@@ -824,7 +824,7 @@ func initialize_locals(ts *ThreadState, fn *PyFunctionObject, localsplus []Value
 		}
 		if missing != 0 {
 			missing_arguments(ts, co, missing, -1, localsplus,
-				fn.funcQualname)
+				fn.funcQualname.value())
 			return -1
 		}
 	}
@@ -1116,7 +1116,7 @@ func PyEval_GetFuncName(fn Value) string {
 	if PyMethod_Check(fn) {
 		return PyEval_GetFuncName(PyMethod_GET_FUNCTION(fn))
 	} else if PyFunction_Check(fn) {
-		return PyUnicode_AsUTF8(asStr(asFunction(fn).funcName))
+		return PyUnicode_AsUTF8(asFunction(fn).funcName)
 	} else if PyCFunction_Check(fn) {
 		return cast[PyCFunctionObject](fn.O).mMl.MlName
 	} else {

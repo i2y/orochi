@@ -173,7 +173,7 @@ func aotCallObject(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc int,
 		if fn.funcCode.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) == 0 {
 			return aotCallFunction(ts, frame, pc, fn, args, kwnames), true
 		}
-		inline = isFunc(fn.vectorcall, _PyFunction_Vectorcall)
+		inline = fn.plainVectorcall()
 	case PyType_Check(callable) && isFunc(tp.TpCall, type_tp_call):
 		if res, ok := aotCallClass(ts, frame, code, pc, asType(callable), args, kwnames); ok {
 			return res, true

@@ -1524,7 +1524,7 @@ func testinternalcapi_set_vectorcall_nop(ts *ThreadState, self, fn Value) Value 
 		return NULL
 	}
 
-	asFunction(fn).vectorcall = testinternalcapi_vectorcall_nop
+	asFunction(fn).withRare().vectorcall = testinternalcapi_vectorcall_nop
 	return Py_None
 }
 

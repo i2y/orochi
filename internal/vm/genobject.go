@@ -1015,8 +1015,8 @@ func _Py_MakeCoro(ts *ThreadState, fn *PyFunctionObject, code *PyCodeObject, fra
 		Object:       Object{ObType: t},
 		giFrame:      frame,
 		giCode:       code,
-		giName:       asStr(fn.funcName),
-		giQualname:   asStr(fn.funcQualname),
+		giName:       fn.funcName,
+		giQualname:   fn.funcQualname,
 		giFrameState: FRAME_CREATED,
 	}
 	if originDepth := ts.coroutineOriginTrackingDepth; originDepth != 0 && t == &PyCoro_Type {

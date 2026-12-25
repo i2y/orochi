@@ -73,7 +73,7 @@ func TestAOTBindArgs(t *testing.T) {
 				kwnames = nil
 			}
 			what := func() string {
-				return fmt.Sprintf("%s%s with %s", asStr(fn.funcQualname).goString(), aotReprForTest(ts, PyObject_GetAttrString(ts, f, "__code__")), aotReprForTest(ts, call))
+				return fmt.Sprintf("%s%s with %s", fn.funcQualname.goString(), aotReprForTest(ts, PyObject_GetAttrString(ts, f, "__code__")), aotReprForTest(ts, call))
 			}
 			compared := len(get("compared"))
 			got := make([]Value, n)

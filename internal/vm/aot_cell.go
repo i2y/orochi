@@ -66,9 +66,9 @@ func AOTFunctionValue(f *PyFunctionObject) Value { return valueOf(f) }
 // function that computes the annotations.
 func AOTSetDefaults(f *PyFunctionObject, v Value)    { f.funcDefaults = asTuple(v) }
 func AOTSetKwDefaults(f *PyFunctionObject, v Value)  { f.funcKwdefaults = asDict(v) }
-func AOTSetAnnotations(f *PyFunctionObject, v Value) { f.funcAnnotations = v }
+func AOTSetAnnotations(f *PyFunctionObject, v Value) { f.setAnnotations(v) }
 func AOTSetClosure(f *PyFunctionObject, v Value)     { f.funcClosure = asTuple(v) }
-func AOTSetAnnotate(f *PyFunctionObject, v Value)    { f.funcAnnotate = v }
+func AOTSetAnnotate(f *PyFunctionObject, v Value)    { f.setAnnotate(v) }
 
 // AOTCalleeWith is AOTCallee for frameless code, whose names the caller, a
 // call of fn, has checked in its own globals: the function has to have them

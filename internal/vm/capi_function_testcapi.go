@@ -9,7 +9,7 @@
 package vm
 
 func testcapi_function_get_module_macro(ts *ThreadState, self Value, fn Value) Value {
-	return asFunction(fn).funcModule // PyFunction_GET_MODULE
+	return asFunction(fn).funcModule.value() // PyFunction_GET_MODULE
 }
 
 // testcapi_function_get returns the METH_O function name, which returns what

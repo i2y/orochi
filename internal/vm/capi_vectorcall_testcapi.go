@@ -82,7 +82,7 @@ func testcapi_override_vectorcall(ts *ThreadState, callable Value, args []Value,
 // testcapi_PyFunction_SetVectorcall is PyFunction_SetVectorcall: orochi has
 // no versions of functions to clear.
 func testcapi_PyFunction_SetVectorcall(fn *PyFunctionObject, vectorcall vectorcallfunc) {
-	fn.vectorcall = vectorcall
+	fn.withRare().vectorcall = vectorcall
 }
 
 func testcapi_function_setvectorcall(ts *ThreadState, self Value, fn Value) Value {
