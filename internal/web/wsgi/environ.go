@@ -2,7 +2,6 @@ package wsgi
 
 import (
 	"net"
-	"net/http"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -95,10 +94,8 @@ func (q *request) environ(ts *vm.ThreadState) vm.Value {
 
 	// These two are never empty (PEP 3333, "environ Variables").
 	host, port := "localhost", "80"
-	if addr, isAddr := r.Context().Value(http.LocalAddrContextKey).(net.Addr); isAddr {
-		if h, p, err := net.SplitHostPort(addr.String()); err == nil {
-			host, port = h, p
-		}
+	if h, p, err := net.SplitHostPort(q.addr); q.addr != "" && err == nil {
+		host, port = h, p
 	}
 	set(n.serverName, vm.PyUnicode_FromString(host))
 	set(n.serverPort, vm.PyUnicode_FromString(port))

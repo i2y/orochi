@@ -84,6 +84,14 @@ type call struct {
 	done chan struct{}
 }
 
+// run calls the function. A panic of the host's code goes on, in the thread of the host that
+// has called orochi.serve.run, and the server ends.
+func (c *call) run(ts *vm.ThreadState) {
+	defer close(c.done)
+	c.err = errors.New("the function has not returned")
+	c.err = c.fn(ts)
+}
+
 // errorAt is an error with the file or the address that it is about.
 type errorAt struct {
 	name    string
@@ -184,9 +192,7 @@ func (s *server) run(ts *vm.ThreadState) vm.Value {
 			}
 			return vm.Py_None
 		case vm.WaitAlso:
-			c := s.call
-			c.err = c.fn(ts)
-			close(c.done)
+			s.call.run(ts)
 		case vm.WaitInterrupted:
 			if vm.PyErr_CheckSignals(ts) != 0 {
 				exc = vm.PyErr_GetRaisedException(ts)

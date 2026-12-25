@@ -16,6 +16,10 @@ import (
 type bodyReader struct{ q *request }
 
 func (b bodyReader) Read(p []byte) (int, error) {
+	if !b.q.enter() {
+		return 0, errOver
+	}
+	defer b.q.leave()
 	n, err := b.q.r.Body.Read(p)
 	b.q.bodyRead += int64(n)
 	return n, err
@@ -27,7 +31,7 @@ func (q *request) readBody(ts *vm.ThreadState, read func(r *bufio.Reader) error)
 	save := vm.PyEval_SaveThread(ts)
 	q.io.Lock()
 	err := errOver
-	if !q.over {
+	if !q.isOver() {
 		if q.body == nil {
 			q.body = bufio.NewReader(bodyReader{q})
 		}

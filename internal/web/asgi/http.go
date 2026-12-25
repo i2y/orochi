@@ -94,10 +94,16 @@ type part struct {
 }
 
 // serveHTTP answers r in the worker base, which has one more request for it.
-func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Request) {
+func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Request, addr string, unix bool) {
+	posted := false // the loop ends the request in base
+	defer func() {
+		if !posted {
+			base.Release() // rw is the host's and has panicked
+		}
+	}()
 	w := base.Data.(*worker)
 	h := &httpSession{notify: make(chan struct{}, 1), length: -1}
-	h.init(w, h, r)
+	h.init(w, h, r, addr, unix)
 	h.room.L = &h.mu
 	if r.Body == nil || r.Body == http.NoBody || r.ContentLength == 0 {
 		h.bodyEOF = true
@@ -125,21 +131,35 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 		}
 	}
 	for {
+		posted = true
 		w.post(evStart, &h.session)
 		if !h.serve(rw) {
 			return
 		}
 		// Its interpreter ended before it took the request.
-		var err error
-		if base, err = a.pool.Acquire(r.Context()); err != nil {
-			a.unserved(rw, r)
-			h.leave()
-			h.endBody(rw, true)
+		if w = h.another(rw); w == nil {
 			return
 		}
-		w = base.Data.(*worker)
 		h.w = w
 	}
+}
+
+// another returns another worker for the request. When there is none, it has answered the
+// request and returns nil.
+func (h *httpSession) another(rw http.ResponseWriter) (w *worker) {
+	defer func() {
+		if w == nil { // also when the context, the host's, has panicked
+			h.leave()
+			h.endBody(rw, true)
+		}
+	}()
+	a := h.w.app
+	base, err := a.pool.Acquire(h.r.Context())
+	if err != nil {
+		a.unserved(rw, h.r)
+		return nil
+	}
+	return base.Data.(*worker)
 }
 
 // serve writes the response as its parts come, until its end, the client's
@@ -148,7 +168,7 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 // cut off: net/http would end it as if it were complete.
 func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 	var (
-		client = h.r.Context().Done()
+		client <-chan struct{}
 		dead   = h.w.base.Dead()
 		isDead bool
 		begun  bool
@@ -161,6 +181,7 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 			h.endBody(rw, whole)
 		}
 	}()
+	client = h.r.Context().Done() // the context can be the host's, and panic
 	for {
 		select {
 		case <-h.notify:
@@ -394,11 +415,16 @@ func (h *httpSession) readBody(w *worker, done chan<- struct{}) {
 	// goes on in the goroutine of the handler, where net/http takes it.
 	h.mu.Lock()
 	h.panicked, h.bodyErr = r, errBodyPanic
+	tell := h.receiveWaits
+	h.receiveWaits = false
 	h.mu.Unlock()
 	if r != nil {
 		h.tell() // otherwise serve waits for the end of the interpreter: it answers 500
 	}
-	h.w.post(evReceive, &h.session)
+	if tell {
+		// Its loop has set receiveWaits: serveHTTP changes h.w no more.
+		h.w.post(evReceive, &h.session)
+	}
 }
 
 var errBodyPanic = errors.New("the read of the body panicked")

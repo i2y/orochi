@@ -386,6 +386,27 @@ func PyInterpreterState_GuardHost(interp *Interpreter, f func()) (panicked any, 
 	return nil, nil
 }
 
+// PyRuntime_GuardHost is PyRuntime_GuardAll for a goroutine that the host has not started
+// and where nobody of the host's waits for f: it also returns a panic of the host's, with
+// the stack. One in the C code of SQLite goes on, and so does every panic in the orochi
+// command.
+func PyRuntime_GuardHost(f func()) (fault *RunFault, panicked any, stack []byte) {
+	defer func() {
+		if fault != nil || !runsEnd.Load() {
+			return
+		}
+		r := recover()
+		if r == nil {
+			return
+		}
+		if origin, _ := panic_origin(r); origin != panicOfHost {
+			panic_passes(r)
+		}
+		panicked, stack = r, debug.Stack()
+	}()
+	return PyRuntime_GuardAll(f), nil, nil
+}
+
 // PyRuntime_GuardAll calls f, which works for interpreters of the host but not in a run
 // of theirs, and returns the mistake of orochi's that ended f, or nil. A panic of the
 // host's goes on, and so does every panic in the orochi command.
@@ -402,6 +423,10 @@ func PyRuntime_GuardAll(f func()) (fault *RunFault) {
 // panic_again raises r, a panic that is not a mistake of orochi's, again. Its name
 // tells panic_origin so.
 func panic_again(r any) { panic(r) }
+
+// panic_passes raises r again, which the calling deferred function has recovered. Its name
+// tells panic_origin that the frames of the first panic, which follow, say whose it is.
+func panic_passes(r any) { panic(r) }
 
 // run_guard_shared is run_guard for what works for several runs, or does not keep
 // the one that it works for: whose is called after a mistake and returns the run that
@@ -718,6 +743,7 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 	}
 	var pcs [64]uintptr
 	panicked, first := false, false
+	ofRun := false // guardRun has raised the panic again: it was no mistake
 	_, mistake := r.(runtime.Error)
 	for skip := 1; ; skip += len(pcs) {
 		n := runtime.Callers(skip, pcs[:])
@@ -740,7 +766,7 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 			switch function {
 			case "panic_goes_on", "panic_again":
 				return panicOfHost, frame // raised again
-			case "PyThreadState_PanicPasses":
+			case "PyThreadState_PanicPasses", "panic_passes":
 				panicked = false // the panic that it has raised again is next
 				continue
 			}
@@ -753,11 +779,18 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 						panicked = false // the frames of the first panic follow
 						continue
 					}
+					if strings.Contains(function, "guardRun.") {
+						ofRun, panicked = true, false // the host's, or SQLite's
+						continue
+					}
 					// The package of the host panics with a text when the host uses it
-					// wrongly, and its guardRun raises the panics of the host again.
-					if !mistake || strings.Contains(function, "guardRun.") {
+					// wrongly.
+					if !mistake {
 						return panicOfHost, frame
 					}
+				}
+				if ofRun {
+					return panicOfHost, frame
 				}
 				return panicOfOrochi, frame
 			}

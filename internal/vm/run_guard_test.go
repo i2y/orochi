@@ -37,6 +37,24 @@ func checkMistake(t *testing.T, ts *ThreadState) {
 	}
 }
 
+// TestGuardHostMistake: a mistake of orochi's own in what PyThreadState_GuardHost calls ends
+// the run at once, and says where it was.
+func TestGuardHostMistake(t *testing.T) {
+	ts := newGuardedThreadState(t)
+	r := panicOf(func() { PyThreadState_GuardHost(ts, mistake) })
+	if _, exit := r.(runExit); !exit {
+		t.Errorf("PyThreadState_GuardHost panics with %v", r)
+	}
+	checkMistake(t, ts)
+	if n, depth := len(ts.hostMarks), ts.hostDepth; n != 0 || depth != 0 {
+		t.Errorf("%d marks, depth %d", n, depth)
+	}
+	// Of a boundary for work that belongs to no run, the caller gets it.
+	if fault, panicked, _ := PyRuntime_GuardHost(mistake); fault == nil || panicked != nil || !strings.HasPrefix(fault.Where, "vm.PyErr_Clear (") {
+		t.Errorf("PyRuntime_GuardHost: %+v, %v", fault, panicked)
+	}
+}
+
 // TestRunGuard checks what run_guard does for each kind of panic, in a run that ends
 // on a fault and in one that does not, as that of the orochi command.
 func TestRunGuard(t *testing.T) {

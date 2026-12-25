@@ -203,6 +203,43 @@ func PyThreadState_PanicPasses(ts *ThreadState, r any) {
 	panic(r)
 }
 
+// PyThreadState_GuardHost calls f, which runs Python code with ts, and returns the panic of
+// the host's Go code that ended f, with its stack: ts has then what it had before. A
+// mistake of orochi's ends the run, and the thread with it. In the orochi command it only
+// calls f.
+func PyThreadState_GuardHost(ts *ThreadState, f func()) (panicked any, stack []byte) {
+	if ts.interp.runtime.end.ch == nil {
+		f()
+		return nil, nil
+	}
+	PyThreadState_EnterHost(ts)
+	defer PyThreadState_LeaveHost(ts)
+	PyThreadState_HostCalls(ts)
+	defer func() {
+		r := recover()
+		if r == nil {
+			return
+		}
+		if _, exit := r.(runExit); !exit && ts.thread.panicked == nil {
+			fault, origin := run_fault_of(ts, r)
+			switch {
+			case fault != nil:
+				run_end_by(ts.interp.runtime, fault)
+				panic(runExit{})
+			case origin == panicOfHost:
+				stack = debug.Stack()
+				host_unwinds(ts, func() { host_panicked(ts, &ts.hostMarks[len(ts.hostMarks)-1]) })
+				PyThreadState_ExitEnded(ts) // by another thread, or in the unwinding
+				panicked = r
+				return
+			}
+		}
+		panic_passes(r)
+	}()
+	f()
+	return nil, nil
+}
+
 // host_unwinds calls f, which gives ts back what a mark has. A mistake there ends the run,
 // as ts can have a part of it only: the code of the host learns of its own panic, not of
 // this one.

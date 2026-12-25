@@ -1,6 +1,7 @@
 package wsgi
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,6 +66,46 @@ def app(environ, start_response):
 		if got := l.take(); strings.Count(got, "a new one starts") != 1 || !strings.HasPrefix(got, "wsgi: interpreter 0 ended: orochi: the interpreter has ended: an internal error in vm.") ||
 			!strings.Contains(got, "internal/vm.PyErr_Clear") || strings.Count(got, "[running]") != 1 {
 			t.Errorf("log: %s", got)
+		}
+	}
+}
+
+// TestInternalErrorOfThreads: the same where the application runs in the main thread, and
+// in another one that has nothing beside it.
+func TestInternalErrorOfThreads(t *testing.T) {
+	dir := t.TempDir()
+	app := `
+import _mistake
+served = 0
+def app(environ, start_response):
+    global served
+    served += 1
+    if environ['PATH_INFO'] == '/mistake': _mistake.pointer()
+    start_response('200 OK', [])
+    return [b'%d' % served]
+`
+	if err := os.WriteFile(filepath.Join(dir, "mistakes.py"), []byte(app), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, threads := range []int{1, 2} {
+		cfg, l := testConfig(t, "mistakes:app")
+		cfg.Options.Path = append(cfg.Options.Path, dir)
+		cfg.Threads = threads
+		_, srv := serve(t, cfg)
+		for range 2 {
+			for i, path := range []string{"/", "/mistake"} {
+				want, code := fmt.Sprint(i+1), 200
+				if path == "/mistake" {
+					want, code = "Internal Server Error", 500
+				}
+				if status, body := get(t, srv.URL+path); status != code || body != want {
+					t.Errorf("%d threads: %s: got %d %q", threads, path, status, body)
+				}
+			}
+			if got := l.take(); strings.Count(got, "a new one starts") != 1 || !strings.HasPrefix(got, "wsgi: interpreter 0 ended: orochi: the interpreter has ended: an internal error in vm.") ||
+				!strings.Contains(got, "internal/vm.PyErr_Clear") || strings.Count(got, "[running]") != 1 {
+				t.Errorf("%d threads: log: %s", threads, got)
+			}
 		}
 	}
 }

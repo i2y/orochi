@@ -1,7 +1,6 @@
 package asgi
 
 import (
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -56,9 +55,9 @@ func (s *session) commonScope(ts *vm.ThreadState, typ, versions, scheme vm.Value
 	}
 
 	server := vm.Py_None
-	if addr, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-		if server = web.Addr(addr.String()); vm.Is(server, vm.Py_None) && addr.Network() == "unix" {
-			server = vm.PyTuple_Pack(vm.PyUnicode_FromString(addr.String()), vm.Py_None)
+	if s.addr != "" {
+		if server = web.Addr(s.addr); vm.Is(server, vm.Py_None) && s.unix {
+			server = vm.PyTuple_Pack(vm.PyUnicode_FromString(s.addr), vm.Py_None)
 		}
 	}
 

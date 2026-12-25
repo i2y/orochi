@@ -51,6 +51,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.Threads == 0 {
 		cfg.Threads = 1
 	}
+	cfg.Logf = web.Logf(cfg.Logf)
 	a := &App{cfg: cfg}
 	pool, err := web.Start(ctx, web.Config{
 		Name:         "wsgi",
@@ -79,6 +80,7 @@ func (a *App) Shutdown(ctx context.Context) error { return a.pool.Shutdown(ctx) 
 // ServeHTTP answers a request with the application.
 func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	q := newRequest(rw, r)
+	duplex := r.Body == nil || r.Body == http.NoBody
 	for {
 		base, err := a.pool.Acquire(r.Context())
 		if err != nil {
@@ -89,6 +91,10 @@ func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		w := base.Data.(*worker)
 		q.w = w
+		if !duplex {
+			q.duplex(base)
+			duplex = true
+		}
 		w.post(q)
 		select {
 		case <-q.done:
@@ -99,15 +105,20 @@ func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 				if w.withdraw(q) {
 					continue // the interpreter ended before: another one can
 				}
-				if !q.detach() {
+				sent := q.detach()
+				if q.panicked.Load() != nil {
+					break
+				}
+				if !sent {
 					web.WriteError(rw, http.StatusInternalServerError)
 					return
 				}
 				panic(http.ErrAbortHandler)
 			}
 		}
-		if q.panicked != nil {
-			panic(q.panicked)
+		if p := q.panicked.Load(); p != nil {
+			q.end()
+			panic(p.value)
 		}
 		if q.cut {
 			panic(http.ErrAbortHandler)
@@ -201,10 +212,11 @@ func (w *worker) next(ts *vm.ThreadState) *request {
 			w.queue[0] = nil
 			w.queue = w.queue[1:]
 			w.running[q] = struct{}{}
-			if w.forced {
+			forced := w.forced
+			w.mu.Unlock()
+			if forced {
 				q.interrupt()
 			}
-			w.mu.Unlock()
 			return q
 		}
 		stopping := w.stopping
@@ -229,7 +241,7 @@ func (w *worker) run(ts *vm.ThreadState) vm.Value {
 			}
 			return vm.Py_None
 		}
-		ok := q.answer(ts)
+		ok := q.serve(ts)
 		w.mu.Lock()
 		delete(w.running, q)
 		w.mu.Unlock()

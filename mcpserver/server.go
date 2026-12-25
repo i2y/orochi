@@ -9,8 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"runtime/debug"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/i2y/orochi"
@@ -45,7 +47,8 @@ type Options struct {
 // a line. At EOF the calls already received finish in order; when ctx is
 // done they are cancelled. Serve closes the executor session before it
 // returns. A cancelled ctx is a normal shutdown and not returned as an
-// error.
+// error. A panic of a tool, of input, of output or of Logf cancels the calls
+// too, and goes on out of Serve when the session is closed.
 func Serve(ctx context.Context, input io.Reader, output io.Writer, opts Options) error {
 	if input == nil || output == nil {
 		return errors.New("mcpserver: input and output must not be nil")
@@ -64,9 +67,14 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, opts Options)
 		return err
 	}
 
-	go s.toolWorker()
+	go func() {
+		defer close(s.workerDone)
+		defer s.keepPanic()
+		s.toolWorker()
+	}()
 	readErr := make(chan error, 1)
 	go func() {
+		defer s.keepPanic()
 		readErr <- s.readLoop(input)
 	}()
 
@@ -123,7 +131,23 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, opts Options)
 	if err := s.exec.Close(); ret == nil && err != nil {
 		ret = err
 	}
+	if p := s.panicked.Load(); p != nil {
+		panic(*p)
+	}
 	return ret
+}
+
+// keepPanic is deferred by what Serve runs until the session is closed: a panic there, as of the input, the
+// output or a tool of the host, goes on in Serve, when the session is closed.
+func (s *server) keepPanic() {
+	r := recover()
+	if r == nil || !s.panicked.CompareAndSwap(nil, &r) {
+		return
+	}
+	stack := debug.Stack()
+	s.fatalOnce.Do(func() { s.fatal <- errors.New("mcpserver: a goroutine of the server panicked") })
+	defer func() { recover() }() // of logf, whose panic can be r
+	s.logf("panic: %v\n%s", r, stack)
 }
 
 type server struct {
@@ -154,6 +178,7 @@ type server struct {
 	workerDone chan struct{}
 	fatal      chan error
 	fatalOnce  sync.Once
+	panicked   atomic.Pointer[any] // see keepPanic
 }
 
 func newServer(ctx context.Context, out io.Writer, opts Options) (*server, error) {
@@ -542,6 +567,7 @@ func (s *server) drainWork() {
 // not EOF: the server's context, a signal in the command, or the loss of
 // the protocol output.
 func (s *server) cancelWork() {
+	defer s.keepPanic() // the end of a batch writes its answers
 	var queued []*job
 	s.mu.Lock()
 	if s.stopping {
@@ -570,7 +596,6 @@ func (s *server) cancelWork() {
 }
 
 func (s *server) toolWorker() {
-	defer close(s.workerDone)
 	for {
 		s.mu.Lock()
 		for len(s.queue) == 0 && !s.draining && !s.stopping {
@@ -604,15 +629,19 @@ func (s *server) toolWorker() {
 }
 
 func (s *server) writeRaw(message []byte) {
-	if message == nil {
+	if message == nil || s.panicked.Load() != nil { // the output can be what has panicked
 		return
 	}
-	s.writeMu.Lock()
-	_, err := s.out.Write(append(message, '\n'))
-	s.writeMu.Unlock()
-	if err != nil {
+	if err := s.write(append(message, '\n')); err != nil {
 		s.fatalOnce.Do(func() { s.fatal <- err })
 	}
+}
+
+func (s *server) write(line []byte) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	_, err := s.out.Write(line)
+	return err
 }
 
 type batchState struct {

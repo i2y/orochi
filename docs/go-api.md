@@ -1556,9 +1556,13 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 - **An interpreter that ends.** `SystemExit` or `KeyboardInterrupt` in a task of the application's
   own, `MemoryError` in the event loop itself, or a fault (see "Faults") ends the interpreter.
   Its requests fail as for an exception, and a new interpreter takes its place, after a delay that
-  grows from 100 ms to 10 s when it ends again soon.
-  `Config.Logf` gets a fault with its stack. A panic of a `ResponseWriter` or of a request body of
-  the program's own is no fault: it goes on out of `ServeHTTP`, where `net/http` recovers it.
+  grows from 100 ms to 10 s when it ends again soon. `Config.Logf` gets a fault with its stack.
+- **Panics of your own code.** A panic of the `ResponseWriter`, the body or the context of a request
+  goes on out of `ServeHTTP`, where `net/http` recovers it. With `wsgi`, so does the panic of a host
+  function or a `Writer` that the application calls while it answers the request. With `asgi`,
+  such a function runs in the event loop that all requests of the interpreter share: its panic ends
+  the interpreter as a fault does. A panic while an interpreter starts, as that of an `fs.FS`, is
+  an error of `New`. When `Config.Logf` panics, the text and the panic go to standard error.
 - **Websockets** (`asgi` only) come over HTTP/1.1. `WebSocketMaxSize` limits a message (16 MiB by
   default; a larger one ends the websocket with code 1009), and `WebSocketPing` is the time after
   which a silent client gets a ping (20 seconds by default). There is no compression.

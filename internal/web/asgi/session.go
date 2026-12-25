@@ -17,6 +17,8 @@ type session struct {
 	w     *worker
 	proto protocol
 	r     *http.Request
+	addr  string // the server's, and unix: see web.LocalAddr
+	unix  bool
 
 	// receive and send are the callables that the application gets.
 	receive, send channel
@@ -65,9 +67,9 @@ const (
 	stepWait // the call waits for the next event of its kind
 )
 
-func (s *session) init(w *worker, proto protocol, r *http.Request) {
+func (s *session) init(w *worker, proto protocol, r *http.Request, addr string, unix bool) {
 	s.ObType = &sessionType
-	s.w, s.proto, s.r = w, proto, r
+	s.w, s.proto, s.r, s.addr, s.unix = w, proto, r, addr, unix
 	s.receive = channel{Object: vm.Object{ObType: &receiveType}, s: s}
 	s.send = channel{Object: vm.Object{ObType: &sendType}, s: s}
 }

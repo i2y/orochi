@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -55,8 +57,8 @@ type Config struct {
 	Logf func(format string, args ...any)
 }
 
-// StackError is the error of an interpreter that ended by an internal error, with
-// the stack of its goroutine for the log.
+// StackError is the error of an interpreter that ended by an internal error, or by a
+// panic of the host's, with the stack of its goroutine for the log.
 type StackError struct {
 	Err   error
 	Stack []byte
@@ -192,7 +194,10 @@ func (p *Pool) slot(slot int, first chan<- error) {
 		}
 		// The log has the reason before the requests of w learn of its end.
 		switch {
-		case first != nil: // the caller of Start gets it
+		case first != nil: // the caller of Start gets it, without the stack
+			if stack := stackText(err); stack != "" {
+				p.cfg.Logf("%s: the interpreter ended while it started: %v%s", p.cfg.Name, err, stack)
+			}
 		case !closing:
 			if err == nil {
 				err = errors.New("it stopped serving")
@@ -262,12 +267,32 @@ func (p *Pool) run(w *Worker) error {
 }
 
 // guard calls f, a part of the work of the pool, and returns its error, or the mistake
-// of orochi's that ended it: that ends an interpreter, and not the program of the host.
+// of orochi's that ended it: that ends an interpreter, and not the program of the host. So
+// does a panic of the host's, in a function that the application calls, or in a Writer or
+// an fs.FS of the interpreter: the goroutine is the pool's, where the host cannot recover it.
 func guard(f func() error) (err error) {
-	if fault := vm.PyRuntime_GuardAll(func() { err = f() }); fault != nil {
-		err = &StackError{Err: fmt.Errorf("an internal error in %s: %v", fault.Where, fault.Value), Stack: fault.Stack}
+	fault, panicked, stack := vm.PyRuntime_GuardHost(func() { err = f() })
+	switch {
+	case fault != nil:
+		return &StackError{Err: fmt.Errorf("an internal error in %s: %v", fault.Where, fault.Value), Stack: fault.Stack}
+	case panicked != nil:
+		return &StackError{Err: fmt.Errorf("a panic of the program's own code: %v", panicked), Stack: stack}
 	}
 	return err
+}
+
+// Logf returns logf for the goroutines of a server. Nobody could recover a panic of the
+// host's logf there, and it would end the program: what was to be logged goes to standard
+// error then.
+func Logf(logf func(format string, args ...any)) func(format string, args ...any) {
+	return func(format string, args ...any) {
+		defer func() {
+			if r := recover(); r != nil {
+				fmt.Fprintf(os.Stderr, "%s\nThe Logf of the server panicked: %v\n%s", fmt.Sprintf(format, args...), r, debug.Stack())
+			}
+		}()
+		logf(format, args...)
+	}
 }
 
 // register adds w to the workers, unless the pool is closed.
@@ -371,6 +396,7 @@ func (p *Pool) Acquire(ctx context.Context) (*Worker, error) {
 	if w := p.tryAcquire(); w != nil {
 		return w, nil
 	}
+	done := ctx.Done() // it can be the host's, and panic: not when a worker is on its way
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -391,7 +417,7 @@ func (p *Pool) Acquire(ctx context.Context) (*Worker, error) {
 			return nil, ErrClosed
 		}
 		return w, nil
-	case <-ctx.Done():
+	case <-done:
 	}
 	p.mu.Lock()
 	for i, o := range p.waiting {

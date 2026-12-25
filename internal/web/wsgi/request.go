@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -20,27 +22,29 @@ import (
 // Python objects that the application gets: wsgi.input, start_response and
 // what that returns, write.
 type request struct {
-	w  *worker
-	r  *http.Request
-	rw http.ResponseWriter
+	w    *worker
+	r    *http.Request
+	rw   http.ResponseWriter
+	addr string // see web.LocalAddr
 
 	input inputObject
 	start callableObject
 	write callableObject
 
-	// done closes when the interpreter uses neither rw nor the body any
-	// more. Then cut says that the response is cut off.
+	// done tells ServeHTTP that the interpreter uses neither rw nor the body any
+	// more, or that interrupt could not end that. cut says that the response is cut off.
 	done chan struct{}
 	cut  bool
 
-	// panicked is what rw or a body of the host's has panicked with in a thread of the
-	// interpreter: that goes on in ServeHTTP, where net/http takes it. Under io.
-	panicked any
+	// panicked is the first panic of the host's code that the interpreter, or its end, has
+	// called for the request: it goes on in ServeHTTP, where net/http takes it.
+	panicked atomic.Pointer[hostPanic]
 
-	// io is held, without the GIL, while rw or the body is used. over ends
-	// that: the request has ended, or its interpreter.
+	// io is held, without the GIL, while rw or the body is used, and use says
+	// whether a call of them runs. useOver ends that: the request has ended, or its
+	// interpreter.
 	io       sync.Mutex
-	over     bool
+	use      atomic.Int32
 	sent     bool // the headers were sent
 	body     *bufio.Reader
 	bodyRead int64 // the bytes of the body that came
@@ -57,6 +61,71 @@ type request struct {
 	left vm.Value
 }
 
+type hostPanic struct{ value any }
+
+// The values of request.use.
+const (
+	useNone int32 = iota
+	useRuns
+	useOver
+)
+
+// enter begins a call of rw or the body, and leave ends it. After end, no call begins, also
+// when a thread that has io is between two of them: ServeHTTP can have returned.
+func (q *request) enter() bool { return q.use.CompareAndSwap(useNone, useRuns) }
+func (q *request) leave()      { q.use.CompareAndSwap(useRuns, useNone) }
+
+// end ends the use of rw and the body. It returns false when something else has.
+func (q *request) end() bool { return q.use.Swap(useOver) != useOver }
+
+func (q *request) isOver() bool { return q.use.Load() == useOver }
+
+// responseWriter is rw for the threads of the interpreter.
+type responseWriter request
+
+func (w *responseWriter) Header() http.Header {
+	q := (*request)(w)
+	if !q.enter() {
+		return http.Header{}
+	}
+	defer q.leave()
+	return q.rw.Header()
+}
+
+func (w *responseWriter) WriteHeader(status int) {
+	if q := (*request)(w); q.enter() {
+		defer q.leave()
+		q.rw.WriteHeader(status)
+	}
+}
+
+func (w *responseWriter) Write(b []byte) (int, error) {
+	q := (*request)(w)
+	if !q.enter() {
+		return 0, errOver
+	}
+	defer q.leave()
+	return q.rw.Write(b)
+}
+
+func (w *responseWriter) WriteString(s string) (int, error) {
+	q := (*request)(w)
+	if !q.enter() {
+		return 0, errOver
+	}
+	defer q.leave()
+	return io.WriteString(q.rw, s)
+}
+
+func (w *responseWriter) flush() error {
+	q := (*request)(w)
+	if !q.enter() {
+		return errOver
+	}
+	defer q.leave()
+	return http.NewResponseController(q.rw).Flush()
+}
+
 type inputObject struct {
 	vm.Object
 	q *request
@@ -68,7 +137,8 @@ type callableObject struct {
 }
 
 func newRequest(rw http.ResponseWriter, r *http.Request) *request {
-	q := &request{rw: rw, r: r, done: make(chan struct{}), length: -1}
+	q := &request{rw: rw, r: r, done: make(chan struct{}, 1), length: -1}
+	q.addr, _ = web.LocalAddr(r)
 	q.input = inputObject{vm.Object{ObType: &inputType}, q}
 	q.start = callableObject{vm.Object{ObType: &startResponseType}, q}
 	q.write = callableObject{vm.Object{ObType: &writeType}, q}
@@ -85,20 +155,50 @@ var (
 // guard calls f, which uses rw or the body, and returns its error, or errPanicked. The
 // caller holds q.io.
 func (q *request) guard(ts *vm.ThreadState, f func() error) error {
-	if q.panicked != nil {
+	if q.panicked.Load() != nil {
 		return errPanicked
 	}
 	err := errPanicked
 	r, stack := vm.PyInterpreterState_GuardHost(vm.PyThreadState_GetInterpreter(ts), func() { err = f() })
-	if q.panicked = r; r != nil && r != http.ErrAbortHandler {
-		q.w.log(fmt.Sprintf("The use of a request panicked: %v\n%s", r, stack))
+	if r != nil {
+		q.panics(r, "The use of a request panicked", stack)
 	}
 	return err
 }
 
+// panics keeps r, a panic of the host's code, for ServeHTTP. net/http does not see its
+// stack, so that goes to the log.
+func (q *request) panics(r any, what string, stack []byte) {
+	if q.panicked.CompareAndSwap(nil, &hostPanic{r}) && r != http.ErrAbortHandler {
+		q.w.log(fmt.Sprintf("%s: %v\n%s", what, r, stack))
+	}
+}
+
+// wake ends the wait of ServeHTTP.
+func (q *request) wake() {
+	select {
+	case q.done <- struct{}{}:
+	default:
+	}
+}
+
 // interrupt ends the reads and writes that wait for the client, now and
-// later.
+// later. A thread of the interpreter or the end of the App calls it, so the panic of a
+// ResponseWriter of the host's ends the request at once: ServeHTTP raises it, and net/http
+// closes the connection, which is what ends the reads and writes then.
 func (q *request) interrupt() {
+	if q.io.TryLock() { // else what is to be interrupted has it
+		defer q.io.Unlock()
+	}
+	if q.isOver() {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			q.panics(r, "The deadlines of a request panicked", debug.Stack())
+			q.wake()
+		}
+	}()
 	rc := http.NewResponseController(q.rw)
 	rc.SetReadDeadline(time.Now())
 	rc.SetWriteDeadline(time.Now())
@@ -110,10 +210,14 @@ func (q *request) interrupt() {
 func (q *request) detach() (sent bool) {
 	if !q.io.TryLock() {
 		q.interrupt()
+		if q.panicked.Load() != nil {
+			q.end() // the lock can stay taken until the connection ends
+			return true
+		}
 		q.io.Lock()
 	}
 	defer q.io.Unlock()
-	q.over = true
+	q.end()
 	return q.sent
 }
 
@@ -121,27 +225,52 @@ func (q *request) detach() (sent bool) {
 func (q *request) finish(ts *vm.ThreadState, cut bool) {
 	save := vm.PyEval_SaveThread(ts)
 	q.io.Lock()
-	if !q.over {
-		q.over = true
+	if !q.isOver() {
 		q.cut = cut
 		if cut {
 			// The client gets what there is, and then the end of the
 			// connection instead of the end of the response.
-			q.guard(ts, http.NewResponseController(q.rw).Flush)
+			q.guard(ts, (*responseWriter)(q).flush)
 		}
-		close(q.done)
+		if q.end() {
+			q.wake()
+		}
 	}
 	q.io.Unlock()
 	vm.PyEval_RestoreThread(save)
 }
 
+// duplex lets the application answer while it reads the body. ServeHTTP calls it, as rw can
+// be the host's and panic: base, which has one more request for q, is free again then.
+func (q *request) duplex(base *web.Worker) {
+	done := false
+	defer func() {
+		if !done {
+			base.Release()
+		}
+	}()
+	http.NewResponseController(q.rw).EnableFullDuplex()
+	done = true
+}
+
+// serve is answer for a request that can have ended already. The panic of a function of the
+// host's that the application calls goes on in ServeHTTP, and the thread goes on, too.
+func (q *request) serve(ts *vm.ThreadState) (ok bool) {
+	ok = true
+	if q.panicked.Load() == nil { // of interrupt
+		r, stack := vm.PyThreadState_GuardHost(ts, func() { ok = q.answer(ts) })
+		if r == nil {
+			return ok
+		}
+		q.panics(r, "A WSGI application called code that panicked", stack)
+	}
+	q.finish(ts, true)
+	return true
+}
+
 // answer calls the application and sends what it returns. It returns false
 // with an exception set that ends the thread.
 func (q *request) answer(ts *vm.ThreadState) bool {
-	if q.r.Body != nil && q.r.Body != http.NoBody {
-		// The application may answer while it reads the body.
-		http.NewResponseController(q.rw).EnableFullDuplex()
-	}
 	env := q.environ(ts)
 	if env.IsNULL() {
 		return q.failed(ts)
@@ -286,26 +415,28 @@ func (q *request) send(ts *vm.ThreadState, data string, flush bool) error {
 func (q *request) writeOut(ts *vm.ThreadState, data string, flush bool) error {
 	q.io.Lock()
 	defer q.io.Unlock()
-	if q.over {
+	if q.isOver() {
 		return errOver
 	}
 	return q.guard(ts, func() error { return q.writePart(data, flush) })
 }
 
 func (q *request) writePart(data string, flush bool) error {
+	rw := (*responseWriter)(q)
 	if !q.sent {
 		q.sent = true
-		web.SetHeaders(q.rw.Header(), q.headers)
-		web.CloseUnread(q.rw.Header(), q.r, q.bodyRead)
-		q.rw.WriteHeader(q.status)
+		header := rw.Header()
+		web.SetHeaders(header, q.headers)
+		web.CloseUnread(header, q.r, q.bodyRead)
+		rw.WriteHeader(q.status)
 	}
 	if data != "" {
-		if _, err := io.WriteString(q.rw, data); err != nil && !errors.Is(err, http.ErrBodyNotAllowed) {
+		if _, err := rw.WriteString(data); err != nil && !errors.Is(err, http.ErrBodyNotAllowed) {
 			return err
 		}
 	}
 	if flush {
-		if err := http.NewResponseController(q.rw).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		if err := rw.flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			return err
 		}
 	}
@@ -324,7 +455,7 @@ func (q *request) failed(ts *vm.ThreadState) bool {
 	save := vm.PyEval_SaveThread(ts)
 	q.io.Lock()
 	sent := q.sent
-	if !sent && !q.over {
+	if !sent && !q.isOver() {
 		status := http.StatusInternalServerError
 		if q.bodyErr != nil {
 			// The application could not read the body: the client's fault.
@@ -336,7 +467,7 @@ func (q *request) failed(ts *vm.ThreadState) bool {
 		}
 		q.sent = true
 		q.guard(ts, func() error {
-			web.WriteError(q.rw, status)
+			web.WriteError((*responseWriter)(q), status)
 			return nil
 		})
 	}

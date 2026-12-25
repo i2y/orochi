@@ -37,6 +37,33 @@ func TestPanicOriginSQLite(t *testing.T) {
 	}
 }
 
+// TestGuardHostSQLite: a boundary that keeps the panics of the host's leaves one of SQLite's
+// C code what it is, for the next one too.
+func TestGuardHostSQLite(t *testing.T) {
+	ts := newGuardedThreadState(t)
+	tls := libc.NewTLS()
+	defer tls.Close()
+	panics := func() { sqlite3.Xsqlite3_value_int(tls, 0) }
+	for name, f := range map[string]func(){
+		"thread": func() { PyThreadState_GuardHost(ts, panics) },
+		"all":    func() { PyRuntime_GuardHost(panics) },
+		"both":   func() { PyRuntime_GuardHost(func() { PyThreadState_GuardHost(ts, panics) }) },
+	} {
+		func() {
+			defer func() {
+				r := recover()
+				if origin, frame := panic_origin(r); r == nil || origin != panicOfSQLite {
+					t.Errorf("%s: %v, origin %d, by %s", name, r, origin, frame.Function)
+				}
+			}()
+			f()
+		}()
+	}
+	if PyInterpreterState_HasEnded(ts.interp) {
+		t.Error("the run has ended")
+	}
+}
+
 // TestSQLiteMistakeRaisedAgain makes a mistake in a function of orochi that SQLite calls
 // where it recovers panics and raises them again: the run ends, and another one can use
 // the database.

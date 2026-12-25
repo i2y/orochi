@@ -72,6 +72,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	if cfg.WebSocketPing == 0 {
 		cfg.WebSocketPing = 20 * time.Second
 	}
+	cfg.Logf = web.Logf(cfg.Logf)
 	cfg.LingerTime = cmp.Or(cfg.LingerTime, lingerTime)
 	cfg.HurriedTime = cmp.Or(cfg.HurriedTime, hurriedTime)
 	cfg.WriteTime = cmp.Or(cfg.WriteTime, writeTime)
@@ -110,14 +111,15 @@ func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 		a.count(1)
 		defer a.count(-1)
 	}
+	addr, unix := web.LocalAddr(r)
 	w, err := a.pool.Acquire(r.Context())
 	switch {
 	case err != nil:
 		a.unserved(rw, r)
 	case socket:
-		a.serveWebSocket(w, rw, r)
+		a.serveWebSocket(w, rw, r, addr, unix)
 	default:
-		a.serveHTTP(w, rw, r)
+		a.serveHTTP(w, rw, r, addr, unix)
 	}
 }
 

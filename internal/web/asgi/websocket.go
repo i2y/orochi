@@ -4,9 +4,11 @@ import (
 	"bufio"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"runtime/debug"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -108,9 +110,9 @@ const (
 
 // serveWebSocket answers the handshake r in the worker base, which has one
 // more request for it.
-func (a *App) serveWebSocket(base *web.Worker, rw http.ResponseWriter, r *http.Request) {
+func (a *App) serveWebSocket(base *web.Worker, rw http.ResponseWriter, r *http.Request, addr string, unix bool) {
 	h := &wsSession{notify: make(chan struct{}, 1), accept: acceptKey(r.Header["Sec-Websocket-Key"])}
-	h.init(base.Data.(*worker), h, r)
+	h.init(base.Data.(*worker), h, r, addr, unix)
 	h.room.L = &h.mu
 	for {
 		h.w.post(evStart, &h.session)
@@ -258,6 +260,12 @@ func (h *wsSession) upgrade(rw http.ResponseWriter, p *wsPart, parts []wsPart) {
 	defer func() {
 		// live.finish has waited for the reader, unless run has panicked. The panic of a
 		// connection of the host's goes on here, where net/http takes it.
+		if p := live.panicked.Load(); p != nil {
+			if p.value != http.ErrAbortHandler {
+				h.w.log(fmt.Sprintf("The deadline of a connection panicked: %v\n%s", p.value, p.stack))
+			}
+			panic(p.value)
+		}
 		select {
 		case <-w.done:
 			if w.panicked != nil {
@@ -282,6 +290,14 @@ type liveConn struct {
 	hurries  chan struct{} // closes when hurried is set
 
 	hurriedTime, writeTime time.Duration // of the Config
+
+	// panicked is what the connection, one of the host's, has panicked with in hurry.
+	panicked atomic.Pointer[hostPanic]
+}
+
+type hostPanic struct {
+	value any
+	stack []byte
 }
 
 func (c *liveConn) Read(b []byte) (int, error) {
@@ -310,11 +326,17 @@ func (c *liveConn) Write(b []byte) (n int, err error) {
 	}
 }
 
-// hurry says that the server shuts down: the client has less time.
+// hurry says that the server shuts down: the client has less time. The App calls it for all
+// connections: a panic of one, of the host's, goes on in the goroutine of its handler.
 func (c *liveConn) hurry() {
 	if !c.hurried.Swap(true) {
-		close(c.hurries)
+		defer close(c.hurries)
 	}
+	defer func() {
+		if r := recover(); r != nil {
+			c.panicked.CompareAndSwap(nil, &hostPanic{r, debug.Stack()})
+		}
+	}()
 	c.SetWriteDeadline(time.Now().Add(c.hurriedTime))
 }
 
@@ -419,6 +441,9 @@ func (w *wsWriter) run(parts []wsPart) {
 			w.peerClosed = errors.As(w.end, &peer)
 		case <-hurries:
 			hurries = nil
+			if w.live.panicked.Load() != nil {
+				return // with live.finish, which closes the connection
+			}
 			if w.closeSent {
 				timer.Reset(w.live.hurriedTime)
 			}

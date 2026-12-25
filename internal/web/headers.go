@@ -159,3 +159,13 @@ func Addr(addr string) vm.Value {
 	}
 	return vm.PyTuple_Pack(vm.PyUnicode_FromString(host), vm.PyLong_FromLong(int64(n)))
 }
+
+// LocalAddr returns the address of the server that r came to, or "", and whether it is that
+// of a Unix socket. The handler calls it: the context and the address can be the host's, and
+// their panic is to go out of ServeHTTP.
+func LocalAddr(r *http.Request) (addr string, unix bool) {
+	if a, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		return a.String(), a.Network() == "unix"
+	}
+	return "", false
+}
