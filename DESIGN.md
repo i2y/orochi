@@ -28,8 +28,10 @@ and interpreters, each with its own GIL, run in parallel on goroutines.
   can run without end are counted, the same in every run of a program, and past the budget the
   Run is cancelled as by its `ctx`. Memory is bounded for the process, not for each interpreter:
   past the limit of `SetMemoryLimit`, Python code raises `MemoryError` (internal/vm/memlimit.go).
-  There is no budget of stack depth yet. Only the recursion limit bounds stack depth
-  (`RecursionError`).
+  There is no budget of stack depth. The recursion limit bounds the depth of Python calls, and a
+  count of nested calls in Go with a look at the size of the goroutine's stack bounds the rest
+  (`RecursionError`). What follows a list that a program can make as long as it likes (a chain of
+  `yield from`, of classes, of queues that hold a queue) is a loop.
 - **Speed of the CPython interpreter or better** on ordinary code, without a JIT.
 
 Non-goals: CPython's C API and C extension modules; running the bytecode of CPython
