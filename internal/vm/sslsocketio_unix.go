@@ -269,53 +269,67 @@ func sslRaiseSocketGone(ts *ThreadState, closed bool, kind sslOpKind) {
 // handlers ran (PEP 475). errno is that of a failed send, 0 if none, and
 // -1 if a signal handler raised an exception.
 func (e *sslEngine) flushOutput(ts *ThreadState, sock *PySocketSockObject, writer bool) (writeBlocked, deferred bool, errno int) {
-flush:
 	for sslBIOLen(e.transport.outbio) != 0 {
 		if !writer && (e.writersActive.Load() > 0 || e.writeOutstanding()) {
 			return false, true, 0
 		}
-		if !e.sendMu.TryLock() {
-			if !writer {
-				return false, true, 0
-			}
-			// The other thread sends for as long as the peer does not
-			// read: the cancellation of the Run of ts interrupts the
-			// wait (cancel.go).
-			var wait eintr
-			wait.cancel, wait.stage, wait.pre = cancel_wait(ts)
-			save := PyEval_SaveThread(ts)
-			locked := cancel_lock(ts, wait, &e.sendMu)
-			PyEval_RestoreThread(save)
-			if !locked {
-				PyErr_CheckSignals(ts)
+		writeBlocked, deferred, errno = e.sendOutput(ts, sock, writer)
+		if errno == int(unix.EINTR) {
+			// The handlers run without sendMu, which one that uses this
+			// socket waits for.
+			if PyErr_CheckSignals(ts) != 0 {
 				return false, false, -1
 			}
+			continue
 		}
-		for sslBIOLen(e.transport.outbio) != 0 {
-			data := sslBIOPeek(e.transport.outbio, 16384)
-			n, err := sslRawSend(ts, sock, data)
-			sslBIODiscard(e.transport.outbio, max(n, 0))
-			if n > 0 {
-				continue
-			}
+		if writeBlocked || deferred || errno != 0 {
+			return writeBlocked, deferred, errno
+		}
+	}
+	return false, false, 0
+}
+
+// sendOutput is flushOutput for what is in the outgoing BIO now, up to the
+// signal that interrupts a send(): errno is EINTR then.
+func (e *sslEngine) sendOutput(ts *ThreadState, sock *PySocketSockObject, writer bool) (writeBlocked, deferred bool, errno int) {
+	locked := e.sendMu.TryLock()
+	defer func() {
+		// Also when the thread ends, in the wait or in the send(), which
+		// give the GIL up (runtime_end.go): others wait for sendMu.
+		if locked {
 			e.sendMu.Unlock()
-			if n < 0 && err == int(unix.EINTR) {
-				// The handlers run without sendMu, which one that
-				// uses this socket waits for.
-				if PyErr_CheckSignals(ts) != 0 {
-					return false, false, -1
-				}
-				continue flush
-			}
-			if n < 0 && !sslErrnoIsWouldBlock(err) {
-				if err == 0 {
-					err = int(unix.EIO)
-				}
-				return false, false, err
-			}
-			return true, false, 0
 		}
-		e.sendMu.Unlock()
+	}()
+	if !locked {
+		if !writer {
+			return false, true, 0
+		}
+		// The other thread sends for as long as the peer does not
+		// read: the cancellation of the Run of ts interrupts the
+		// wait (cancel.go).
+		var wait eintr
+		wait.cancel, wait.stage, wait.pre = cancel_wait(ts)
+		save := PyEval_SaveThread(ts)
+		locked = cancel_lock(ts, wait, &e.sendMu)
+		PyEval_RestoreThread(save)
+		if !locked {
+			PyErr_CheckSignals(ts)
+			return false, false, -1
+		}
+	}
+	for sslBIOLen(e.transport.outbio) != 0 {
+		data := sslBIOPeek(e.transport.outbio, 16384)
+		n, err := sslRawSend(ts, sock, data)
+		sslBIODiscard(e.transport.outbio, max(n, 0))
+		switch {
+		case n > 0:
+		case n == 0 || sslErrnoIsWouldBlock(err):
+			return true, false, 0
+		case err == 0:
+			return false, false, int(unix.EIO)
+		default:
+			return false, false, err
+		}
 	}
 	return false, false, 0
 }

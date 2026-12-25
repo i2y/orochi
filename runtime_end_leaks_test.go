@@ -291,3 +291,40 @@ def meanwhile(use):
 		})
 	}
 }
+
+// TestCloseTLSOutput ends an interpreter while one thread sends the output of a TLS
+// connection, whose peer does not read, and another one waits until it has sent it:
+// the wait, which is that of a goroutine of its own, ends with the interpreter.
+func TestCloseTLSOutput(t *testing.T) {
+	certs, err := filepath.Abs(filepath.Join("third_party", "cpython-src", "Lib", "test", "certdata"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waits := func() int { return strings.Count(goroutineStacks(), "vm.cancel_lock.func1(") }
+	for _, end := range []string{"pass", "import _mistake; _mistake.pointer()"} {
+		it := startTestInterpreter(t, noSandbox)
+		mustExec(t, it, `
+import select, socket, ssl, threading, time
+a, b = socket.socketpair()
+server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); server.load_cert_chain(`+pyStr(filepath.Join(certs, "keycert.pem"))+`)
+client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT); client.check_hostname = False; client.verify_mode = ssl.CERT_NONE
+peer = []
+thread = threading.Thread(target=lambda: peer.append(server.wrap_socket(b, server_side=True)))
+thread.start()
+c = client.wrap_socket(a); thread.join()
+threading.Thread(target=c.sendall, args=(bytes(1 << 24),), daemon=True).start()
+while select.select([], [c], [], 0)[1]: time.sleep(0.001)
+threading.Thread(target=c.unwrap, daemon=True).start()
+`)
+		if !comesTrue(func() bool { return waits() == 1 }) {
+			t.Fatalf("no thread waits for the one that sends\n%s", goroutineStacks())
+		}
+		if err := it.Exec(context.Background(), end); (err != nil) != (end != "pass") {
+			t.Errorf("%s: %v", end, err)
+		}
+		closeSoon(t, it)
+		if !comesTrue(func() bool { return waits() == 0 }) {
+			t.Fatalf("after %s and Close a goroutine still waits\n%s", end, goroutineStacks())
+		}
+	}
+}
