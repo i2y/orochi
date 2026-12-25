@@ -901,11 +901,11 @@ eval:
 					}
 					dk := asDict(container).maKeys
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
-						indices, ents := dk.dkIndices8, dk.dkEntries
-						mask := uint(len(indices) - 1)
+						indices, ents := dk.dkIndices, dk.dkEntries
+						mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
 						i, perturb := uint(key.N)&mask, uint(key.N)
 						for {
-							ix := int(indices[i])
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
 								ep := &ents[ix]
 								if ep.meKey.O == smallIntObject {
@@ -978,11 +978,11 @@ eval:
 				}
 				dk := asDict(container).maKeys
 				if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
-					indices, ents := dk.dkIndices8, dk.dkEntries
-					mask := uint(len(indices) - 1)
+					indices, ents := dk.dkIndices, dk.dkEntries
+					mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
 					i, perturb := uint(ks.hash)&mask, uint(ks.hash)
 					for {
-						ix := int(indices[i])
+						ix := int(*(*int8)(unsafe.Add(indices, i)))
 						if ix >= 0 {
 							ep := &ents[ix]
 							if ep.meKey.O == key.O {
@@ -1056,11 +1056,11 @@ eval:
 				dk := mp.maKeys
 				if key.O == smallIntObject {
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
-						indices, ents := dk.dkIndices8, dk.dkEntries
-						mask := uint(len(indices) - 1)
+						indices, ents := dk.dkIndices, dk.dkEntries
+						mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
 						i, perturb := uint(key.N)&mask, uint(key.N)
 						for {
-							ix := int(indices[i])
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
 								ep := &ents[ix]
 								if ep.meKey.O == smallIntObject {
@@ -1086,7 +1086,7 @@ eval:
 						// loops have no registers left for the lengths. The
 						// slots are 1<<dkLog2Size, and an index that is not
 						// negative is that of an entry.
-						indices, ents := unsafe.Pointer(unsafe.SliceData(dk.dkIndices8)), unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
+						indices, ents := dk.dkIndices, unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
 						mask := uint(1)<<dk.dkLog2Size - 1
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
 						for {
@@ -1191,11 +1191,11 @@ eval:
 				dk := mp.maKeys
 				if key.O == smallIntObject {
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
-						indices, ents := dk.dkIndices8, dk.dkEntries
-						mask := uint(len(indices) - 1)
+						indices, ents := dk.dkIndices, dk.dkEntries
+						mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
 						i, perturb := uint(key.N)&mask, uint(key.N)
 						for {
-							ix := int(indices[i])
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
 								ep := &ents[ix]
 								if ep.meKey.O == smallIntObject {
@@ -1221,7 +1221,7 @@ eval:
 						// loops have no registers left for the lengths. The
 						// slots are 1<<dkLog2Size, and an index that is not
 						// negative is that of an entry.
-						indices, ents := unsafe.Pointer(unsafe.SliceData(dk.dkIndices8)), unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
+						indices, ents := dk.dkIndices, unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
 						mask := uint(1)<<dk.dkLog2Size - 1
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
 						for {
@@ -1276,11 +1276,11 @@ eval:
 				dk := asDict(container).maKeys
 				if key.O == smallIntObject {
 					if dk.dkKind == DICT_KEYS_GENERAL && dk.dkLog2Size < 8 && key.N < _PyHASH_MODULUS {
-						indices, ents := dk.dkIndices8, dk.dkEntries
-						mask := uint(len(indices) - 1)
+						indices, ents := dk.dkIndices, dk.dkEntries
+						mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
 						i, perturb := uint(key.N)&mask, uint(key.N)
 						for {
-							ix := int(indices[i])
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
 								ep := &ents[ix]
 								if ep.meKey.O == smallIntObject {
@@ -1303,11 +1303,11 @@ eval:
 					}
 				} else if key.O.ObType == &PyUnicode_Type {
 					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 && ks.hash != -1 {
-						indices, ents := dk.dkIndices8, dk.dkEntries
-						mask := uint(len(indices) - 1)
+						indices, ents := dk.dkIndices, dk.dkEntries
+						mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
 						for {
-							ix := int(indices[i])
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
 								ep := &ents[ix]
 								if ep.meKey.O == key.O {
@@ -3225,11 +3225,11 @@ eval:
 				// another one, is the driver's.
 				if name := asStr(code.coNames.ObItem[in.C]); name.hash != -1 {
 					if dk := probeDict.maKeys; dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
-						indices, ents := dk.dkIndices8, dk.dkEntries
-						mask := uint(len(indices) - 1)
+						indices, ents := dk.dkIndices, dk.dkEntries
+						mask := uint(1)<<(dk.dkLog2Size&63) - 1 // the slots are 1<<dkLog2Size
 						i, perturb := uint(name.hash)&mask, uint(name.hash)
 						for {
-							ix := int(indices[i])
+							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix == DKIX_EMPTY {
 								isMeth, hit = 1, true
 								break
@@ -3738,7 +3738,7 @@ eval:
 				return frame, pc + 1, regs
 			}
 			ep := &dk.dkEntries[n]
-			dk.dkIndices8[slot] = int8(n)
+			*(*int8)(unsafe.Add(dk.dkIndices, slot)) = int8(n)
 			ep.meKey = tableKey{N: hash, O: key.O}
 			ep.meValue = value
 			dk.dkUsable--

@@ -29,6 +29,7 @@ func TestObjectSizes(t *testing.T) {
 		{"frameExtras", unsafe.Sizeof(frameExtras{}), 40},
 		{"TupleObject", unsafe.Sizeof(TupleObject{}), 40},
 		{"PyContext", unsafe.Sizeof(PyContext{}), 32},
+		{"PyDictKeysObject", unsafe.Sizeof(PyDictKeysObject{}), 56},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
 	} {
 		if x.size > x.most {
@@ -469,5 +470,37 @@ out = []
 t = threading.Thread(target=work, args=(out,)); t.start(); t.join()
 work(out)
 for x in out: print(x)
+`)
+}
+
+// TestDictIndexWidths compares with CPython dicts whose tables have indices of one,
+// two and four bytes, on both sides of each border: what they hold after they grew,
+// after keys were deleted and put back, and in a copy.
+func TestDictIndexWidths(t *testing.T) {
+	checkSameAsCPython(t, `
+class Same:
+    def __init__(self, n): self.n = n
+    def __hash__(self): return self.n % 7
+    def __eq__(self, other): return isinstance(other, Same) and self.n == other.n
+def get(d, k):
+    try: return d[k]
+    except KeyError: return None
+def check(kind, n):
+    make = {'str': lambda i: 'k%d' % i, 'int': lambda i: i * 3, 'big': lambda i: (i << 64) + 1,
+            'tuple': lambda i: (i, str(i)), 'same': Same}[kind]
+    d = {}
+    for i in range(n): d[make(i)] = i
+    sums = [len(d), sum(d.values()), sum(get(d, make(i)) == i for i in range(n))]
+    sums.append(sum(make(i) in d for i in range(n, n + 50)))
+    for i in range(0, n, 3): del d[make(i)]
+    c = d.copy()
+    for i in range(0, n, 6): d[make(i)] = -i
+    sums += [len(d), sum(d.values()), len(c), sum(c.values()), sum(make(i) in c for i in range(n))]
+    sums += [d == c, list(d.values())[:4], list(d.values())[-4:], d.popitem()[1], len(d | c)]
+    print(kind, n, sums)
+for kind in ('str', 'int', 'big', 'tuple'):
+    for n in (0, 1, 5, 6, 10, 11, 21, 22, 42, 43, 85, 86, 170, 171, 1000, 21845, 21846, 43690, 43691, 90000):
+        check(kind, n)
+for n in (5, 6, 85, 86, 200): check('same', n)
 `)
 }

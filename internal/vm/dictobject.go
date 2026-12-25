@@ -386,20 +386,40 @@ type PyDictKeysObject struct {
 	   - 8 bytes otherwise (int64_t*)
 
 	   Dynamically sized, SIZEOF_VOID_P is minimum. */
-	dkIndices8       []int8
-	*dictWideIndices // nil for a table with int8 indices
+	// orochi: the address of the first index. The indices are 1<<dkLog2Size, of the
+	// width that dkLog2Size gives (indicesOf), and hold no pointers.
+	dkIndices unsafe.Pointer
 
 	/* "PyDictKeyEntry or PyDictUnicodeEntry dk_entries[USABLE_FRACTION(DK_SIZE(dk))];" */
 	dkEntries []PyDictKeyEntry
 }
 
-// dictWideIndices are the indices of a table of 256 slots or more, one of the
-// three. They are apart from PyDictKeysObject because nearly all tables are
-// smaller, those of instances and keyword arguments for example.
-type dictWideIndices struct {
-	dkIndices16 []int16
-	dkIndices32 []int32
-	dkIndices64 []int64
+// indicesOf returns the indices of dk as a slice. T is int8 for a dkLog2Size of
+// less than 8, int16 for one of less than 16, int64 for one of 32 or more, and
+// int32 for the others.
+func indicesOf[T int8 | int16 | int32 | int64](dk *PyDictKeysObject) []T {
+	return unsafe.Slice((*T)(dk.dkIndices), 1<<dk.dkLog2Size)
+}
+
+// indexAt returns the address of index i of the indices at the address indices. i
+// has gone through the mask of the table (DK_MASK): nothing checks it here.
+func indexAt[T int8 | int16 | int32 | int64](indices unsafe.Pointer, i uint) *T {
+	return (*T)(unsafe.Add(indices, uintptr(i)*unsafe.Sizeof(T(0))))
+}
+
+// makeIndices returns the address of n indices, all of them DKIX_EMPTY.
+func makeIndices[T int8 | int16 | int32 | int64](n int) unsafe.Pointer {
+	indices := make([]T, n)
+	for i := range indices {
+		indices[i] = DKIX_EMPTY
+	}
+	return unsafe.Pointer(&indices[0])
+}
+
+// cloneIndices returns the address of a copy of the indices of dk.
+func cloneIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject) unsafe.Pointer {
+	indices := append([]T(nil), indicesOf[T](dk)...)
+	return unsafe.Pointer(&indices[0])
 }
 
 // The sizes of CPython's structures on a 64-bit build, which __sizeof__
@@ -596,18 +616,21 @@ func unicode_get_hash(o Value) Py_hash_t {
 func DK_MASK(dk *PyDictKeysObject) uint { return uint(DK_SIZE(dk) - 1) }
 
 /* lookup indices.  returns DKIX_EMPTY, DKIX_DUMMY, or ix >=0 */
+// orochi: i has gone through DK_MASK, nothing checks it here and in
+// dictkeys_set_index. The accesses are written out, so that Go puts both
+// functions in place.
 func dictkeys_get_index(keys *PyDictKeysObject, i uint) int {
 	log2size := DK_LOG_SIZE(keys)
 	var ix int
 
 	if log2size < 8 {
-		ix = int(keys.dkIndices8[i])
+		ix = int(*(*int8)(unsafe.Add(keys.dkIndices, i)))
 	} else if log2size < 16 {
-		ix = int(keys.dkIndices16[i])
+		ix = int(*(*int16)(unsafe.Add(keys.dkIndices, i*2)))
 	} else if log2size >= 32 {
-		ix = int(keys.dkIndices64[i])
+		ix = int(*(*int64)(unsafe.Add(keys.dkIndices, i*8)))
 	} else {
-		ix = int(keys.dkIndices32[i])
+		ix = int(*(*int32)(unsafe.Add(keys.dkIndices, i*4)))
 	}
 	return ix
 }
@@ -617,13 +640,13 @@ func dictkeys_set_index(keys *PyDictKeysObject, i uint, ix int) {
 	log2size := DK_LOG_SIZE(keys)
 
 	if log2size < 8 {
-		keys.dkIndices8[i] = int8(ix)
+		*(*int8)(unsafe.Add(keys.dkIndices, i)) = int8(ix)
 	} else if log2size < 16 {
-		keys.dkIndices16[i] = int16(ix)
+		*(*int16)(unsafe.Add(keys.dkIndices, i*2)) = int16(ix)
 	} else if log2size >= 32 {
-		keys.dkIndices64[i] = int64(ix)
+		*(*int64)(unsafe.Add(keys.dkIndices, i*8)) = int64(ix)
 	} else {
-		keys.dkIndices32[i] = int32(ix)
+		*(*int32)(unsafe.Add(keys.dkIndices, i*4)) = int32(ix)
 	}
 }
 
@@ -679,8 +702,8 @@ var empty_keys_struct = PyDictKeysObject{
 	dkKind:           DICT_KEYS_UNICODE, /* dk_kind */
 	dkUsable:         0,                 /* dk_usable (immutable) */
 	dkNentries:       0,                 /* dk_nentries */
-	dkIndices8: []int8{DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY,
-		DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY}, /* dk_indices */
+	dkIndices: unsafe.Pointer(&[8]int8{DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY,
+		DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY}), /* dk_indices */
 }
 
 // Py_EMPTY_KEYS is the keys of every empty dict that never had a key, or
@@ -724,15 +747,15 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	case 3:
 		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: emptyIndices8}
 		dk = &w.PyDictKeysObject
-		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	case 4:
 		w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: emptyIndices16}
 		dk = &w.PyDictKeysObject
-		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	case 5:
 		w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: emptyIndices32}
 		dk = &w.PyDictKeysObject
-		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	default:
 		dk = &PyDictKeysObject{}
 	}
@@ -747,28 +770,16 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	dk.dkUsable = usable
 	// memset(&dk->dk_indices[0], 0xff, ((size_t)1 << log2_bytes));
 	size := 1 << log2_size
-	if dk.dkIndices8 != nil {
+	if dk.dkIndices != nil {
 		// The table was made with emptyIndices.
 	} else if log2_size < 8 {
-		dk.dkIndices8 = make([]int8, size)
-		for i := range dk.dkIndices8 {
-			dk.dkIndices8[i] = DKIX_EMPTY
-		}
+		dk.dkIndices = makeIndices[int8](size)
 	} else if log2_size < 16 {
-		dk.dictWideIndices = &dictWideIndices{dkIndices16: make([]int16, size)}
-		for i := range dk.dkIndices16 {
-			dk.dkIndices16[i] = DKIX_EMPTY
-		}
+		dk.dkIndices = makeIndices[int16](size)
 	} else if log2_size >= 32 {
-		dk.dictWideIndices = &dictWideIndices{dkIndices64: make([]int64, size)}
-		for i := range dk.dkIndices64 {
-			dk.dkIndices64[i] = DKIX_EMPTY
-		}
+		dk.dkIndices = makeIndices[int64](size)
 	} else {
-		dk.dictWideIndices = &dictWideIndices{dkIndices32: make([]int32, size)}
-		for i := range dk.dkIndices32 {
-			dk.dkIndices32[i] = DKIX_EMPTY
-		}
+		dk.dkIndices = makeIndices[int32](size)
 	}
 	// memset(&dk->dk_indices[(size_t)1 << log2_bytes], 0, entry_size * usable);
 	if dk.dkEntries == nil {
@@ -789,15 +800,15 @@ func new_keys_room(n int, unicode bool) *PyDictKeysObject {
 	case 1:
 		w := &dictKeysWith[[8]int8, [1]PyDictKeyEntry]{indices: emptyIndices8}
 		dk = &w.PyDictKeysObject
-		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	case 2:
 		w := &dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: emptyIndices8}
 		dk = &w.PyDictKeysObject
-		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	case 3:
 		w := &dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: emptyIndices8}
 		dk = &w.PyDictKeysObject
-		dk.dkIndices8, dk.dkEntries = w.indices[:], w.entries[:]
+		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	default:
 		return new_keys_object(PyDict_LOG_MINSIZE, unicode)
 	}
@@ -837,17 +848,17 @@ func cloneSmallKeys(okeys *PyDictKeysObject, room int) *PyDictKeysObject {
 	var keys *PyDictKeysObject
 	switch room {
 	case 1, 2:
-		w := &dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8)}
+		w := &dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices)}
 		keys = &w.PyDictKeysObject
-		keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+		keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	case 3:
-		w := &dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8)}
+		w := &dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices)}
 		keys = &w.PyDictKeysObject
-		keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+		keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	default:
-		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8)}
+		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices)}
 		keys = &w.PyDictKeysObject
-		keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+		keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 	}
 	for i := range okeys.dkEntries[:okeys.dkNentries] {
 		keys.dkEntries[i] = okeys.dkEntries[i]
@@ -922,21 +933,21 @@ func clone_combined_dict_keys(orig *DictObject) *PyDictKeysObject {
 	if dictHasSmallRoom(okeys) {
 		return cloneSmallKeys(okeys, USABLE_FRACTION(PyDict_MINSIZE))
 	}
-	if len(okeys.dkIndices8) == 1<<okeys.dkLog2Size && len(okeys.dkEntries) == USABLE_FRACTION(1<<okeys.dkLog2Size) {
+	if len(okeys.dkEntries) == USABLE_FRACTION(1<<okeys.dkLog2Size) {
 		var keys *PyDictKeysObject
 		switch okeys.dkLog2Size {
 		case 3:
-			w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: [8]int8(okeys.dkIndices8), entries: [5]PyDictKeyEntry(okeys.dkEntries)}
+			w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices), entries: [5]PyDictKeyEntry(okeys.dkEntries)}
 			keys = &w.PyDictKeysObject
-			keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+			keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 		case 4:
-			w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: [16]int8(okeys.dkIndices8), entries: [10]PyDictKeyEntry(okeys.dkEntries)}
+			w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: *(*[16]int8)(okeys.dkIndices), entries: [10]PyDictKeyEntry(okeys.dkEntries)}
 			keys = &w.PyDictKeysObject
-			keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+			keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 		case 5:
-			w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: [32]int8(okeys.dkIndices8), entries: [21]PyDictKeyEntry(okeys.dkEntries)}
+			w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: *(*[32]int8)(okeys.dkIndices), entries: [21]PyDictKeyEntry(okeys.dkEntries)}
 			keys = &w.PyDictKeysObject
-			keys.dkIndices8, keys.dkEntries = w.indices[:], w.entries[:]
+			keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
 		}
 		if keys != nil {
 			keys.dkLog2Size = okeys.dkLog2Size
@@ -950,13 +961,15 @@ func clone_combined_dict_keys(orig *DictObject) *PyDictKeysObject {
 	// memcpy(keys, orig->ma_keys, keys_size);
 	keys := new(PyDictKeysObject)
 	*keys = *orig.maKeys
-	keys.dkIndices8 = append([]int8(nil), orig.maKeys.dkIndices8...)
-	if wide := orig.maKeys.dictWideIndices; wide != nil {
-		keys.dictWideIndices = &dictWideIndices{
-			dkIndices16: append([]int16(nil), wide.dkIndices16...),
-			dkIndices32: append([]int32(nil), wide.dkIndices32...),
-			dkIndices64: append([]int64(nil), wide.dkIndices64...),
-		}
+	switch log2 := okeys.dkLog2Size; {
+	case log2 < 8:
+		keys.dkIndices = cloneIndices[int8](okeys)
+	case log2 < 16:
+		keys.dkIndices = cloneIndices[int16](okeys)
+	case log2 >= 32:
+		keys.dkIndices = cloneIndices[int64](okeys)
+	default:
+		keys.dkIndices = cloneIndices[int32](okeys)
 	}
 	keys.dkEntries = append([]PyDictKeyEntry(nil), orig.maKeys.dkEntries...)
 	return keys
@@ -980,7 +993,9 @@ func lookdict_index(k *PyDictKeysObject, hash Py_hash_t, index int) int {
 			return int(i)
 		}
 		if ix == DKIX_EMPTY {
-			return DKIX_EMPTY
+			// orochi: both callers write to the slot (C asserts that there is
+			// one), and dictkeys_set_index checks nothing.
+			panic("lookdict_index: the entry has no slot")
 		}
 		perturb >>= PERTURB_SHIFT
 		i = mask & (i*5 + perturb + 1)

@@ -19,18 +19,18 @@ const dictProbeSlow = DKIX_ERROR
 func dictProbe(dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
 	switch log2 := dk.dkLog2Size; {
 	case log2 < 8:
-		return dictProbeIndices(dk.dkIndices8, dk, key, hash)
+		return dictProbeIndices[int8](dk, key, hash)
 	case log2 < 16:
-		return dictProbeIndices(dk.dkIndices16, dk, key, hash)
+		return dictProbeIndices[int16](dk, key, hash)
 	case log2 >= 32:
-		return dictProbeIndices(dk.dkIndices64, dk, key, hash)
+		return dictProbeIndices[int64](dk, key, hash)
 	}
-	return dictProbeIndices(dk.dkIndices32, dk, key, hash)
+	return dictProbeIndices[int32](dk, key, hash)
 }
 
-func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
-	ents := dk.dkEntries
-	mask := uint(len(indices) - 1)
+func dictProbeIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
+	indices, ents := dk.dkIndices, dk.dkEntries
+	mask := DK_MASK(dk)
 	perturb := uint(hash)
 	i := uint(hash) & mask
 	if dk.dkKind != DICT_KEYS_GENERAL {
@@ -40,7 +40,7 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKey
 		}
 		ks := asStr(key)
 		for {
-			ix := int(indices[i])
+			ix := int(*indexAt[T](indices, i))
 			if ix >= 0 {
 				epKey := ents[ix].meKey
 				if epKey.O == key.O {
@@ -58,7 +58,7 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKey
 	}
 	if key.O == smallIntObject {
 		for {
-			ix := int(indices[i])
+			ix := int(*indexAt[T](indices, i))
 			if ix >= 0 {
 				ep := &ents[ix]
 				if ep.meKey.O == smallIntObject {
@@ -77,7 +77,7 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](indices []T, dk *PyDictKey
 	}
 	ks := asStr(key)
 	for {
-		ix := int(indices[i])
+		ix := int(*indexAt[T](indices, i))
 		if ix >= 0 {
 			ep := &ents[ix]
 			if ep.meKey.O == key.O {
@@ -116,23 +116,24 @@ func dictGetQuiet(d *DictObject, name *StrObject) (value Value, sure bool) {
 func dictProbeObject(dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
 	switch log2 := dk.dkLog2Size; {
 	case log2 < 8:
-		return dictProbeObjectIndices(dk.dkIndices8, dk.dkEntries, key, hash)
+		return dictProbeObjectIndices[int8](dk, key, hash)
 	case log2 < 16:
-		return dictProbeObjectIndices(dk.dkIndices16, dk.dkEntries, key, hash)
+		return dictProbeObjectIndices[int16](dk, key, hash)
 	case log2 >= 32:
-		return dictProbeObjectIndices(dk.dkIndices64, dk.dkEntries, key, hash)
+		return dictProbeObjectIndices[int64](dk, key, hash)
 	}
-	return dictProbeObjectIndices(dk.dkIndices32, dk.dkEntries, key, hash)
+	return dictProbeObjectIndices[int32](dk, key, hash)
 }
 
-func dictProbeObjectIndices[T int8 | int16 | int32 | int64](indices []T, ents []PyDictKeyEntry, key Value, hash Py_hash_t) int {
+func dictProbeObjectIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject, key Value, hash Py_hash_t) int {
+	indices, ents := dk.dkIndices, dk.dkEntries
 	small, float := smallIntObject, floatObject
 	inValue := key.O == small || key.O == float // so that N is part of the key
-	mask := uint(len(indices) - 1)
+	mask := DK_MASK(dk)
 	perturb := uint(hash)
 	i := uint(hash) & mask
 	for {
-		ix := int(indices[i])
+		ix := int(*indexAt[T](indices, i))
 		if ix >= 0 {
 			// The key itself is found whatever its hash is now.
 			k := &ents[ix].meKey
@@ -189,19 +190,19 @@ func dictSetFast(mp *DictObject, key, value Value) bool {
 	}
 	switch log2 := dk.dkLog2Size; {
 	case log2 < 8:
-		return dictSetIndices(dk.dkIndices8, mp, dk, key, hash, value)
+		return dictSetIndices[int8](mp, dk, key, hash, value)
 	case log2 < 16:
-		return dictSetIndices(dk.dkIndices16, mp, dk, key, hash, value)
+		return dictSetIndices[int16](mp, dk, key, hash, value)
 	case log2 >= 32:
-		return dictSetIndices(dk.dkIndices64, mp, dk, key, hash, value)
+		return dictSetIndices[int64](mp, dk, key, hash, value)
 	}
-	return dictSetIndices(dk.dkIndices32, mp, dk, key, hash, value)
+	return dictSetIndices[int32](mp, dk, key, hash, value)
 }
 
-func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject, dk *PyDictKeysObject, key Value, hash Py_hash_t, value Value) bool {
-	ents := dk.dkEntries
+func dictSetIndices[T int8 | int16 | int32 | int64](mp *DictObject, dk *PyDictKeysObject, key Value, hash Py_hash_t, value Value) bool {
+	indices, ents := dk.dkIndices, dk.dkEntries
 	general := dk.dkKind == DICT_KEYS_GENERAL
-	mask := uint(len(indices) - 1)
+	mask := DK_MASK(dk)
 	perturb := uint(hash)
 	i := uint(hash) & mask
 	slot := -1 // the first slot that is not in use, where a new key goes
@@ -211,7 +212,7 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 		ks = asStr(key)
 	}
 	for {
-		ix := int(indices[i])
+		ix := int(*indexAt[T](indices, i))
 		if ix >= 0 {
 			ep := &ents[ix]
 			found := false
@@ -264,7 +265,7 @@ func dictSetIndices[T int8 | int16 | int32 | int64](indices []T, mp *DictObject,
 	if dk.dkUsable <= 0 || n >= len(ents) {
 		return false
 	}
-	indices[slot] = T(n)
+	*indexAt[T](indices, uint(slot)) = T(n)
 	ep := &ents[n]
 	if general {
 		ep.meKey = newTableKey(key, hash)
@@ -315,7 +316,7 @@ func dictFromStrs(keys, values []Value, step, n int) *DictObject {
 	} else {
 		dk = new_keys_object(log2, true)
 	}
-	indices, ents := dk.dkIndices8, dk.dkEntries
+	indices, ents := indicesOf[int8](dk), dk.dkEntries
 	mask := uint(len(indices) - 1)
 	used := 0
 next:

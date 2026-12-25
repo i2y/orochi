@@ -1428,7 +1428,7 @@ func TestDictCAPI(t *testing.T) {
 	PyDict_Clear(a)
 	check("Clear", PyDict_GET_SIZE(asDict(a)) == 0 && asDict(a).maKeys == Py_EMPTY_KEYS)
 	check("Clear empty keys untouched", Py_EMPTY_KEYS.dkNentries == 0 && Py_EMPTY_KEYS.dkUsable == 0 &&
-		slices.Equal(Py_EMPTY_KEYS.dkIndices8, []int8{-1, -1, -1, -1, -1, -1, -1, -1}))
+		*(*[8]int8)(Py_EMPTY_KEYS.dkIndices) == [8]int8{-1, -1, -1, -1, -1, -1, -1, -1})
 }
 
 // TestDictLookupSameHash checks the probes of str keys past entries of the
