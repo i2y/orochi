@@ -420,7 +420,7 @@ func (t *Thread) setException(typeObject vm.Value, msg string) {
 	if exc.IsNULL() {
 		return
 	}
-	vm.PyErr_SetRaisedException(t.ts, exc)
+	vm.PyErr_SetObject(t.ts, vm.Py_TYPE(exc), exc)
 }
 
 // Main returns the interpreter's __main__ module. The module always

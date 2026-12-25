@@ -984,3 +984,5 @@ func TestChildEnvironment(t *testing.T) {
 		t.Errorf("%s", resultJSON(res))
 	}
 }
+
+func TestChildToolErrorAtTheEnd(t *testing.T) { checkToolErrorAtTheEnd(t, newChildExecutor) }

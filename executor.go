@@ -107,6 +107,7 @@ type Tool struct {
 	// str. An error is raised in the code as the module's ToolError, with
 	// the error's text. ctx is the context of the Execute: Call should
 	// return when it is done, as the interpreter cannot interrupt Go code.
+	// The code is then interrupted at the call, also when Call returns an error.
 	// Call runs without the GIL, so the code's other threads run meanwhile,
 	// and calls from several of the code's threads may run at once.
 	Call func(ctx context.Context, args string) (string, error)
@@ -1300,7 +1301,7 @@ func (e *Executor) callTool(t *Thread, tool *Tool, args Args) (Object, error) {
 	})
 	x.toolCallsMade.Add(1)
 	if callErr != nil {
-		return Object{}, e.newToolError(t, callErr.Error())
+		return Object{}, e.callError(t, callErr)
 	}
 	x.addResult(len(out))
 	text := t.NewStr(out)
@@ -1358,6 +1359,16 @@ func (e *Executor) toolArgs(t *Thread, tool *Tool, args Args) (string, error) {
 		return "", err
 	}
 	return t.Str(text)
+}
+
+// callError returns the exception of a call of a tool that failed with err:
+// ToolError, or the interrupt when the Execute's time is up or it was cancelled
+// (Thread.interrupt).
+func (e *Executor) callError(t *Thread, err error) error {
+	if interrupt := t.interrupt(); interrupt != nil {
+		return interrupt
+	}
+	return e.newToolError(t, err.Error())
 }
 
 // newToolError returns the module's ToolError with the message msg.

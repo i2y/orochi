@@ -186,7 +186,9 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
 - `FuncOf(name, goFunc)` converts by reflection, as Ramune's `Register[F]` does: `func(a, b int)
   int` becomes `add(a, b)`.
 - A Go `error` returned from a host function is raised as `RuntimeError`, unless it is an
-  `*orochi.Exception`, which is raised as itself.
+  `*orochi.Exception`, which is raised as itself. Once the `ctx` of the Run is done, the interrupt
+  of the Run is raised instead of the `RuntimeError`, so a function that waits can return
+  `ctx.Err()`: see "Cancellation and budgets".
 - Host modules import like built-in modules (`PyImport_AppendInittab`).
 - `Class` gives Python code Go values without converting them, as Ramune's `Bind` does: see
   "Go values as Python objects: Class".
@@ -384,6 +386,11 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
 - The interrupt cannot be swallowed. Its handlers run: `except` clauses, `finally` blocks and
   `__exit__` methods, with the calls, loops and waits they make. A handler that ends without
   raising raises it again where it ends, and so does an exception raised while it was handled.
+- When a host function, an attribute or method of a `Class`, or a tool of the Executor returns a Go
+  error and `ctx` is done, the interrupt is raised at the call, and not the `RuntimeError` or the
+  `ToolError` of the error: Go code that waits can watch `Thread.Context()` and return its error,
+  and the Run still ends as an interrupted one. In the handlers of the interrupt the error is raised
+  as always.
 - While the code holds the import lock (`_imp.acquire_lock()`, which the import system takes for a
   moment to find the lock of a module), the interrupt waits until the code releases it. Raised
   before the `try` statement that releases the lock, it would leave the lock held, and every later
@@ -993,15 +1000,16 @@ The options (`ExecOptions`):
   cannot encode is the code's `TypeError`), and the result comes back as `json.loads` reads it, or
   as a `str` when it is not JSON. An error of `Call` is raised as the module's `ToolError`, with
   the error's text. `Call` runs without the GIL, with the `ctx` of the Execute, which the limits
-  end: it should return then, as Go code cannot be interrupted. A tool can be called only while an
-  Execute runs; a thread that calls it between Executes gets `ToolError`. `MaxConcurrent` limits
-  the calls of a tool at once. `Mutating` and `Keys` keep conflicting calls apart: `Keys` names,
-  from the call's JSON arguments, the state that the call touches, and a call of a mutating tool
-  runs alone among the calls that share a key with it, while the calls of tools that are not
-  mutating share keys, as reads do (a nil `Keys` is every key; an error of `Keys` is the code's
-  `ToolError`, and the tool is not called). The calls wait in the order that the code made them,
-  so that a stream of reads does not starve a write. A call that waits when the Execute ends is
-  not made: the code gets `ToolError`, and the `Result` stops as the end of the Execute says. Both
+  end: it should return then, as Go code cannot be interrupted, and the code gets the interrupt of
+  the limit instead of a `ToolError`. A tool can be called only while an Execute runs; a thread that
+  calls it between Executes gets `ToolError`. `MaxConcurrent` limits the calls of a tool at once.
+  `Mutating` and `Keys` keep conflicting calls apart: `Keys` names, from the call's JSON arguments,
+  the state that the call touches, and a call of a mutating tool runs alone among the calls that
+  share a key with it, while the calls of tools that are not mutating share keys, as reads do (a nil
+  `Keys` is every key; an error of `Keys` is the code's `ToolError`, and the tool is not called).
+  The calls wait in the order that the code made them, so that a stream of reads does not starve a
+  write. A call that waits when the Execute ends is not made: the interrupt is raised there (in a
+  thread of the code, `ToolError`), and the `Result` stops as the end of the Execute says. Both
   backends have the same limits, applied in the host.
 - **The limits of each Execute** (`Limits`; a zero field is its default): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step

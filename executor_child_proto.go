@@ -32,7 +32,8 @@ import (
 //	                than the earlier ones of the process), Tool and Args (the
 //	                JSON object of the arguments).
 //	tool_result     host to child, answers tool_call: Call and Out, or Failed
-//	                with Error, the text of the tool's error.
+//	                with Error, the text of the tool's error, and Ended when the
+//	                Execute was over in the host by then.
 //	tool_cancel     child to host: the code stopped waiting for the call Call.
 //	                The host still answers it with a tool_result (at once, for a
 //	                call that waited for the gate of the Executor and did not
@@ -109,6 +110,8 @@ type childMsg struct {
 	Tool bstr  `json:"tool,omitempty"`
 	Args bstr  `json:"args,omitempty"`
 	Out  bstr  `json:"out,omitempty"`
+	// Ended says, in tool_result, that the Execute was over in the host.
+	Ended bool `json:"ended,omitempty"`
 }
 
 // childInit is the options of the child's Executor. It has neither the

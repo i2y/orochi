@@ -32,8 +32,8 @@ const (
 	// has ended, which a subprocess of its code may hold open.
 	childWaitDelay = time.Second
 	// childCancelReply is the time that the child waits for the host's
-	// answer to a tool call that its code stopped waiting for (see
-	// childServer.callTool).
+	// answer to a tool call that its code stopped waiting for, and for its own
+	// Execute to be over when the host's was (see childServer.callTool).
 	childCancelReply = time.Second
 )
 
@@ -412,7 +412,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 		}
 	}
 	if refusal != "" {
-		s.send(&childMsg{Type: "tool_result", Call: m.Call, Failed: true, Error: bstr(refusal)})
+		s.send(&childMsg{Type: "tool_result", Call: m.Call, Failed: true, Error: bstr(refusal), Ended: x != nil && x.ctx.Err() != nil})
 		return true
 	}
 	s.toolWG.Add(1)
@@ -426,7 +426,7 @@ func (s *childSession) toolCall(m *childMsg) bool {
 		reply := &childMsg{Type: "tool_result", Call: m.Call}
 		switch {
 		case err != nil:
-			reply.Failed, reply.Error = true, bstr(err.Error())
+			reply.Failed, reply.Error, reply.Ended = true, bstr(err.Error()), x.ctx.Err() != nil
 		case len(out)/3*4+1024 > s.cfg.lineCap:
 			reply.Failed = true
 			reply.Error = bstr(fmt.Sprintf("the result of tool %s is %d bytes, more than the child process takes in a message", tool.Name, len(out)))

@@ -400,7 +400,8 @@ func cancelGrace(d time.Duration) time.Duration {
 // then returns an error that wraps ctx.Err() and the Python exception
 // (errors.Is(err, context.DeadlineExceeded), errors.As(err, &exc)), even
 // when fn returned nil. Go code that fn or a host function runs is not
-// interrupted; it can watch Thread.Context. Threads that the Python code
+// interrupted. A host function can watch Thread.Context and return its error:
+// the Python code is interrupted at the call. Threads that the Python code
 // started keep running. See docs/go-api.md, "Cancellation and budgets".
 //
 // Run formats the tracebacks of the Python exceptions in the error that it
