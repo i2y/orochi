@@ -300,7 +300,7 @@ P [] []
 func TestPrivateFields(t *testing.T) {
 	for typ, names := range gcPrivateFields {
 		for _, name := range names {
-			if f, ok := typ.FieldByName(name); !ok || f.Type != gcReflectValueType && f.Type != reflect.TypeOf((*DictObject)(nil)) {
+			if f, ok := typ.FieldByName(name); !ok || f.Type != gcReflectValueType && f.Type != gcReflectRefType && f.Type != reflect.TypeOf((*DictObject)(nil)) {
 				t.Errorf("%v.%s is a %v", typ, name, f.Type)
 			}
 		}

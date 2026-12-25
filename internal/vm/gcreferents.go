@@ -479,6 +479,7 @@ func (s *gcReferentScanner) visitStaticHeapType(obj Value, typ *TypeObject) {
 var (
 	gcReflectObjectType = reflect.TypeOf(Object{})
 	gcReflectValueType  = reflect.TypeOf(Value{})
+	gcReflectRefType    = reflect.TypeOf(valueRef{})
 )
 
 // gcReflectFollow are the structs, other than those of Python objects, that
@@ -600,7 +601,7 @@ func (s *gcTreeScan) scan(v reflect.Value) {
 	t := v.Type()
 	switch v.Kind() {
 	case reflect.Struct:
-		if t == gcReflectValueType {
+		if t == gcReflectValueType || t == gcReflectRefType {
 			s.visit(reflectedValue(v))
 			return
 		}
@@ -659,8 +660,11 @@ func pythonObjectPointer(t reflect.Type, ptr unsafe.Pointer) (Value, bool) {
 	return NULL, false
 }
 
-// reflectedValue returns the Value that v is.
+// reflectedValue returns the Value that v, a Value or a valueRef, is.
 func reflectedValue(v reflect.Value) Value {
+	if v.Type() == gcReflectRefType {
+		return valueRef{(*Object)(v.Field(0).UnsafePointer())}.value()
+	}
 	of := v.FieldByName("O")
 	var o *Object
 	if !of.IsNil() {
@@ -675,7 +679,7 @@ func (s *gcReferentScanner) reflectScan(v reflect.Value) {
 		return
 	}
 	t := v.Type()
-	if t == gcReflectValueType {
+	if t == gcReflectValueType || t == gcReflectRefType {
 		s.visit(reflectedValue(v))
 		return
 	}

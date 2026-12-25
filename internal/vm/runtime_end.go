@@ -1357,7 +1357,7 @@ func run_release_objects(p *endParts, ts *ThreadState) {
 				if o == nil {
 					continue
 				}
-				for coro := castTask(objectValue(o)).TaskCoro; !coro.IsNULL() && (PyCoro_CheckExact(coro) || PyGen_CheckExact(coro)); {
+				for coro := castTask(objectValue(o)).TaskCoro.value(); !coro.IsNULL() && (PyCoro_CheckExact(coro) || PyGen_CheckExact(coro)); {
 					runtime.SetFinalizer(coro.O, nil)
 					coro = _PyGen_yf(_PyGen_CAST(coro))
 				}

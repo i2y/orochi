@@ -692,7 +692,7 @@ func taskRunning(running []Value, task *TaskObj) bool {
 			return true
 		}
 	}
-	coro := task.TaskCoro
+	coro := task.TaskCoro.value()
 	return !coro.IsNULL() && (PyCoro_CheckExact(coro) || PyGen_CheckExact(coro)) &&
 		_PyGen_CAST(coro).giFrameState == FRAME_EXECUTING
 }
@@ -703,7 +703,7 @@ func (fs *finalizerState) demoteTask(ts *ThreadState, state *asyncio_state, node
 	if taskRunning(running, task) {
 		return
 	}
-	fs.settleCoroutines(ts, task.TaskCoro)
+	fs.settleCoroutines(ts, task.TaskCoro.value())
 	node.takeReport(state, task)
 	node.task = weak.Make(node.young)
 	node.young = nil
@@ -812,9 +812,9 @@ func (node *asyncioTaskNode) takeOwnReport(state *asyncio_state, task *TaskObj) 
 	}
 	r := node.report
 	*r = taskReport{seq: node.seq, typ: reportType(t, state.TaskType), name: task.TaskName,
-		cancelsRequested: task.TaskNumCancelsRequested, sourceTb: task.FutSourceTb, loop: weak.Make(task.FutLoop.O)}
-	r.coro.take(task.TaskCoro)
-	waiter := task.TaskFutWaiter
+		cancelsRequested: int(task.TaskNumCancelsRequested), sourceTb: task.FutSourceTb.value(), loop: weak.Make(task.FutLoop.value().O)}
+	r.coro.take(task.TaskCoro.value())
+	waiter := task.TaskFutWaiter.value()
 	if waiter.IsNULL() {
 		return nil, nil
 	}
@@ -826,7 +826,7 @@ func (node *asyncioTaskNode) takeOwnReport(state *asyncio_state, task *TaskObj) 
 	if fut.FutState != STATE_PENDING {
 		return nil, nil
 	}
-	r.waiterSourceTb = fut.FutSourceTb
+	r.waiterSourceTb = fut.FutSourceTb.value()
 	if !Task_Check(state, waiter) {
 		r.waiterType = reportType(Py_TYPE(waiter), state.FutureType)
 		return nil, nil
@@ -857,17 +857,17 @@ func (r *taskReport) standIn(ts *ThreadState, state *asyncio_state, depth int, c
 		return nil
 	}
 	task := castTask(obj)
-	task.FutLoop = loopOrStandIn(ts, r.loop)
-	if task.FutLoop.IsNULL() {
+	task.FutLoop = valueRefOf(loopOrStandIn(ts, r.loop))
+	if task.FutLoop.isNULL() {
 		return nil
 	}
 	task.FutIsTask = true
-	task.FutSourceTb = r.sourceTb
+	task.FutSourceTb = valueRefOf(r.sourceTb)
 	task.TaskName = r.name
-	task.TaskNumCancelsRequested = r.cancelsRequested
+	task.TaskNumCancelsRequested = int32(r.cancelsRequested)
 	coro := r.coro
 	coro.finished = coro.finished || closed
-	task.TaskCoro = coro.standIn(ts)
+	task.TaskCoro = valueRefOf(coro.standIn(ts))
 	if r.waiterType == nil {
 		return task
 	}
@@ -884,12 +884,12 @@ func (r *taskReport) standIn(ts *ThreadState, state *asyncio_state, depth int, c
 			return nil
 		}
 		waiter = castFuture(w)
-		waiter.FutLoop = task.FutLoop
-		waiter.FutSourceTb = r.waiterSourceTb
+		waiter.FutLoop = valueRefOf(task.FutLoop.value())
+		waiter.FutSourceTb = valueRefOf(r.waiterSourceTb)
 	}
-	waiter.FutCallback0 = PyCFunction_NewEx(&TaskWakeupDef, obj, NULL)
-	waiter.FutContext0 = Py_None
-	task.TaskFutWaiter = valueOf(waiter)
+	waiter.FutCallback0 = valueRefOf(PyCFunction_NewEx(&TaskWakeupDef, obj, NULL))
+	waiter.FutContext0 = valueRefOf(Py_None)
+	task.TaskFutWaiter = valueRefOf(valueOf(waiter))
 	return task
 }
 
@@ -988,18 +988,18 @@ type futureReport struct {
 
 func takeFutureReport(ts *ThreadState, state *asyncio_state, fut *FutureObj) *futureReport {
 	t := Py_TYPE(valueOf(fut))
-	r := &futureReport{typeName: _PyType_Name(t), sourceTb: fut.FutSourceTb,
-		loop: weak.Make(fut.FutLoop.O), original: weak.Make(fut.FutException.O)}
+	r := &futureReport{typeName: _PyType_Name(t), sourceTb: fut.FutSourceTb.value(),
+		loop: weak.Make(fut.FutLoop.value().O), original: weak.Make(fut.FutException.value().O)}
 	if Task_Check(state, valueOf(fut)) {
 		task := castTask(valueOf(fut))
 		r.typ = reportType(t, state.TaskType)
 		r.name = task.TaskName
-		r.coro.take(task.TaskCoro)
+		r.coro.take(task.TaskCoro.value())
 	} else {
 		r.typ = reportType(t, state.FutureType)
 	}
 	c := excCopier{done: map[*Object]Value{}, globals: map[*DictObject]*DictObject{}}
-	r.exception = c.copy(ts, fut.FutException)
+	r.exception = c.copy(ts, fut.FutException.value())
 	if r.exception.IsNULL() {
 		PyErr_Clear(ts)
 		return nil
@@ -1015,23 +1015,23 @@ func (r *futureReport) report(ts *ThreadState) {
 		return
 	}
 	fut := castFuture(obj)
-	fut.FutLoop = loopOrStandIn(ts, r.loop)
-	if fut.FutLoop.IsNULL() {
+	fut.FutLoop = valueRefOf(loopOrStandIn(ts, r.loop))
+	if fut.FutLoop.isNULL() {
 		PyErr_Clear(ts)
 		return
 	}
 	fut.FutState = STATE_FINISHED
-	fut.FutException = r.exception
+	fut.FutException = valueRefOf(r.exception)
 	if o := r.original.Value(); o != nil {
-		fut.FutException = objectValue(o)
+		fut.FutException = valueRefOf(objectValue(o))
 	}
-	fut.FutSourceTb = r.sourceTb
+	fut.FutSourceTb = valueRefOf(r.sourceTb)
 	fut.FutLogTb = true
 	if !r.name.IsNULL() {
 		task := castTask(obj)
 		task.FutIsTask = true
 		task.TaskName = r.name
-		task.TaskCoro = r.coro.standIn(ts)
+		task.TaskCoro = valueRefOf(r.coro.standIn(ts))
 	}
 	future_report_exception(ts, fut, r.typeName)
 }

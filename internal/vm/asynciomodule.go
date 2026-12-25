@@ -39,17 +39,17 @@ const (
 // dict and the managed weak references as fields of the Go struct).
 type FutureObj struct {
 	Object
-	FutLoop           Value
-	FutCallback0      Value
-	FutContext0       Value
-	FutCallbacks      Value
-	FutException      Value
-	FutExceptionTb    Value
-	FutResult         Value
-	FutSourceTb       Value
-	FutCancelMsg      Value
-	FutCancelledExc   Value
-	FutAwaitedBy      Value
+	FutLoop           valueRef
+	FutCallback0      valueRef
+	FutContext0       valueRef
+	FutCallbacks      valueRef
+	FutException      valueRef
+	FutExceptionTb    valueRef
+	FutResult         valueRef
+	FutSourceTb       valueRef
+	FutCancelMsg      valueRef
+	FutCancelledExc   valueRef
+	FutAwaitedBy      valueRef
 	FutState          fut_state
 	FutIsTask         bool
 	FutAwaitedByIsSet bool
@@ -72,11 +72,11 @@ type TaskObj struct {
 
 	TaskMustCancel          bool
 	TaskLogDestroyPending   bool
-	TaskNumCancelsRequested int
-	TaskFutWaiter           Value
-	TaskCoro                Value
+	TaskNumCancelsRequested int32
+	TaskFutWaiter           valueRef
+	TaskCoro                valueRef
 	TaskName                Value
-	TaskContext             Value
+	TaskContext             valueRef
 
 	// TaskNode is the registration node of the task (orochi: CPython
 	// embeds the node itself; see the header).
@@ -338,14 +338,14 @@ func asyncioTaskNodeRelease(ts *ThreadState, node *asyncioTaskNode) {
 /* ----- helpers of Future and Task */
 
 func clear_task_coro(task *TaskObj) {
-	task.TaskCoro = NULL // Py_CLEAR
+	task.TaskCoro = valueRef{} // Py_CLEAR
 }
 
 func set_task_coro(task *TaskObj, coro Value) {
 	if coro.IsNULL() {
 		panic("orochi: set_task_coro: NULL coroutine")
 	}
-	task.TaskCoro = coro // Py_XSETREF
+	task.TaskCoro = valueRefOf(coro) // Py_XSETREF
 }
 
 func _is_coroutine(ts *ThreadState, state *asyncio_state, coro Value) int {
@@ -379,7 +379,7 @@ func is_coroutine(ts *ThreadState, state *asyncio_state, coro Value) int {
 // get_future_loop is asyncio.futures._get_loop.
 func get_future_loop(ts *ThreadState, state *asyncio_state, fut Value) Value {
 	if Future_CheckExact(state, fut) || Task_CheckExact(state, fut) {
-		return castFuture(fut).FutLoop
+		return castFuture(fut).FutLoop.value()
 	}
 	var getloop Value
 	if PyObject_GetOptionalAttr(ts, fut, state.idGetLoop, &getloop) < 0 {
@@ -428,7 +428,7 @@ func call_soon(ts *ThreadState, state *asyncio_state, loop, function, arg, ctx V
 	return 0
 }
 
-func future_is_alive(fut *FutureObj) bool { return !fut.FutLoop.IsNULL() }
+func future_is_alive(fut *FutureObj) bool { return !fut.FutLoop.isNULL() }
 
 func future_ensure_alive(ts *ThreadState, fut *FutureObj) int {
 	if !future_is_alive(fut) {
@@ -493,31 +493,31 @@ func future_schedule_callbacks(ts *ThreadState, state *asyncio_state, fut *Futur
 		unregister_task(ts, castTask(valueOf(fut)))
 	}
 
-	if !fut.FutCallback0.IsNULL() {
-		callback0 := fut.FutCallback0
-		fut.FutCallback0 = NULL
-		context0 := fut.FutContext0
-		fut.FutContext0 = NULL
+	if !fut.FutCallback0.isNULL() {
+		callback0 := fut.FutCallback0.value()
+		fut.FutCallback0 = valueRef{}
+		context0 := fut.FutContext0.value()
+		fut.FutContext0 = valueRef{}
 
-		ret := call_soon(ts, state, fut.FutLoop, callback0, valueOf(fut), context0)
+		ret := call_soon(ts, state, fut.FutLoop.value(), callback0, valueOf(fut), context0)
 		if ret != 0 {
-			fut.FutCallbacks = NULL
+			fut.FutCallbacks = valueRef{}
 			return ret
 		}
 	}
 
-	if fut.FutCallbacks.IsNULL() {
+	if fut.FutCallbacks.isNULL() {
 		return 0
 	}
 
-	callbacks := fut.FutCallbacks
-	fut.FutCallbacks = NULL
+	callbacks := fut.FutCallbacks.value()
+	fut.FutCallbacks = valueRef{}
 	items := asList(callbacks).ObItem
 	for _, cbTup := range items {
 		tup := asTuple(cbTup)
 		cb := tup.ObItem[0]
 		ctx := tup.ObItem[1]
-		if call_soon(ts, state, fut.FutLoop, cb, valueOf(fut), ctx) != 0 {
+		if call_soon(ts, state, fut.FutLoop.value(), cb, valueOf(fut), ctx) != 0 {
 			return -1
 		}
 	}
@@ -525,22 +525,22 @@ func future_schedule_callbacks(ts *ThreadState, state *asyncio_state, fut *Futur
 }
 
 func future_init(ts *ThreadState, fut *FutureObj, loop Value) int {
-	if !fut.FutLoop.IsNULL() {
+	if !fut.FutLoop.isNULL() {
 		PyErr_Format(ts, PyExc_RuntimeError, "%T object is already initialized", valueOf(fut))
 		return -1
 	}
 
-	fut.FutLoop = NULL
-	fut.FutCallback0 = NULL
-	fut.FutContext0 = NULL
-	fut.FutCallbacks = NULL
-	fut.FutResult = NULL
-	fut.FutException = NULL
-	fut.FutExceptionTb = NULL
-	fut.FutSourceTb = NULL
-	fut.FutCancelMsg = NULL
-	fut.FutCancelledExc = NULL
-	fut.FutAwaitedBy = NULL
+	fut.FutLoop = valueRef{}
+	fut.FutCallback0 = valueRef{}
+	fut.FutContext0 = valueRef{}
+	fut.FutCallbacks = valueRef{}
+	fut.FutResult = valueRef{}
+	fut.FutException = valueRef{}
+	fut.FutExceptionTb = valueRef{}
+	fut.FutSourceTb = valueRef{}
+	fut.FutCancelMsg = valueRef{}
+	fut.FutCancelledExc = valueRef{}
+	fut.FutAwaitedBy = valueRef{}
 
 	fut.FutState = STATE_PENDING
 	fut.FutLogTb = false
@@ -555,9 +555,9 @@ func future_init(ts *ThreadState, fut *FutureObj, loop Value) int {
 			return -1
 		}
 	}
-	fut.FutLoop = loop
+	fut.FutLoop = valueRefOf(loop)
 
-	res := PyObject_CallMethodNoArgs(ts, fut.FutLoop, state.idGetDebug)
+	res := PyObject_CallMethodNoArgs(ts, fut.FutLoop.value(), state.idGetDebug)
 	if res.IsNULL() {
 		return -1
 	}
@@ -566,8 +566,8 @@ func future_init(ts *ThreadState, fut *FutureObj, loop Value) int {
 		return -1
 	}
 	if isTrue != 0 && !_Py_IsInterpreterFinalizing(ts.interp) {
-		fut.FutSourceTb = PyObject_CallNoArgs(ts, state.tracebackExtractStack)
-		if fut.FutSourceTb.IsNULL() {
+		fut.FutSourceTb = valueRefOf(PyObject_CallNoArgs(ts, state.tracebackExtractStack))
+		if fut.FutSourceTb.isNULL() {
 			return -1
 		}
 	}
@@ -575,12 +575,12 @@ func future_init(ts *ThreadState, fut *FutureObj, loop Value) int {
 }
 
 func future_awaited_by_add(ts *ThreadState, state *asyncio_state, fut *FutureObj, thing Value) int {
-	if fut.FutAwaitedBy.IsNULL() {
-		fut.FutAwaitedBy = thing
+	if fut.FutAwaitedBy.isNULL() {
+		fut.FutAwaitedBy = valueRefOf(thing)
 		return 0
 	}
 	if fut.FutAwaitedByIsSet {
-		return PySet_Add(ts, fut.FutAwaitedBy, thing)
+		return PySet_Add(ts, fut.FutAwaitedBy.value(), thing)
 	}
 	set := PySet_New(ts, NULL)
 	if set.IsNULL() {
@@ -589,24 +589,24 @@ func future_awaited_by_add(ts *ThreadState, state *asyncio_state, fut *FutureObj
 	if PySet_Add(ts, set, thing) < 0 {
 		return -1
 	}
-	if PySet_Add(ts, set, fut.FutAwaitedBy) < 0 {
+	if PySet_Add(ts, set, fut.FutAwaitedBy.value()) < 0 {
 		return -1
 	}
-	fut.FutAwaitedBy = set
+	fut.FutAwaitedBy = valueRefOf(set)
 	fut.FutAwaitedByIsSet = true
 	return 0
 }
 
 func future_awaited_by_discard(ts *ThreadState, state *asyncio_state, fut *FutureObj, thing Value) int {
-	if fut.FutAwaitedBy.IsNULL() {
+	if fut.FutAwaitedBy.isNULL() {
 		return 0
 	}
-	if Is(fut.FutAwaitedBy, thing) {
-		fut.FutAwaitedBy = NULL
+	if Is(fut.FutAwaitedBy.value(), thing) {
+		fut.FutAwaitedBy = valueRef{}
 		return 0
 	}
 	if fut.FutAwaitedByIsSet {
-		if PySet_Discard(ts, fut.FutAwaitedBy, thing) < 0 {
+		if PySet_Discard(ts, fut.FutAwaitedBy.value(), thing) < 0 {
 			return -1
 		}
 	}
@@ -621,7 +621,7 @@ func future_set_result(ts *ThreadState, state *asyncio_state, fut *FutureObj, re
 		PyErr_SetString(ts, asType(state.asyncioInvalidStateError), "invalid state")
 		return NULL
 	}
-	fut.FutResult = res
+	fut.FutResult = valueRefOf(res)
 	fut.FutState = STATE_FINISHED
 	if future_schedule_callbacks(ts, state, fut) == -1 {
 		return NULL
@@ -663,8 +663,8 @@ func future_set_exception(ts *ThreadState, state *asyncio_state, fut *FutureObj,
 		excVal = err
 	}
 
-	fut.FutException = excVal
-	fut.FutExceptionTb = PyException_GetTraceback(excVal)
+	fut.FutException = valueRefOf(excVal)
+	fut.FutExceptionTb = valueRefOf(PyException_GetTraceback(excVal))
 	fut.FutState = STATE_FINISHED
 
 	if future_schedule_callbacks(ts, state, fut) == -1 {
@@ -675,12 +675,12 @@ func future_set_exception(ts *ThreadState, state *asyncio_state, fut *FutureObj,
 }
 
 func create_cancelled_error(ts *ThreadState, state *asyncio_state, fut *FutureObj) Value {
-	if !fut.FutCancelledExc.IsNULL() {
-		exc := fut.FutCancelledExc
-		fut.FutCancelledExc = NULL
+	if !fut.FutCancelledExc.isNULL() {
+		exc := fut.FutCancelledExc.value()
+		fut.FutCancelledExc = valueRef{}
 		return exc
 	}
-	msg := fut.FutCancelMsg
+	msg := fut.FutCancelMsg.value()
 	if msg.IsNULL() || Is(msg, Py_None) {
 		return PyObject_CallNoArgs(ts, state.asyncioCancelledError)
 	}
@@ -707,19 +707,19 @@ func future_get_result(ts *ThreadState, state *asyncio_state, fut *FutureObj, re
 		return -1
 	}
 	futureExceptionRetrieved(ts, fut)
-	if !fut.FutException.IsNULL() {
-		tb := fut.FutExceptionTb
+	if !fut.FutException.isNULL() {
+		tb := fut.FutExceptionTb.value()
 		if tb.IsNULL() {
 			tb = Py_None
 		}
-		if PyException_SetTraceback(ts, fut.FutException, tb) < 0 {
+		if PyException_SetTraceback(ts, fut.FutException.value(), tb) < 0 {
 			return -1
 		}
-		*result = fut.FutException
-		fut.FutExceptionTb = NULL
+		*result = fut.FutException.value()
+		fut.FutExceptionTb = valueRef{}
 		return 1
 	}
-	*result = fut.FutResult
+	*result = fut.FutResult.value()
 	return 0
 }
 
@@ -729,22 +729,22 @@ func future_add_done_callback(ts *ThreadState, state *asyncio_state, fut *Future
 		return NULL
 	}
 	if fut.FutState != STATE_PENDING {
-		if call_soon(ts, state, fut.FutLoop, arg, valueOf(fut), ctx) != 0 {
+		if call_soon(ts, state, fut.FutLoop.value(), arg, valueOf(fut), ctx) != 0 {
 			return NULL
 		}
 	} else {
-		if fut.FutCallbacks.IsNULL() && fut.FutCallback0.IsNULL() {
-			fut.FutCallback0 = arg
-			fut.FutContext0 = ctx
+		if fut.FutCallbacks.isNULL() && fut.FutCallback0.isNULL() {
+			fut.FutCallback0 = valueRefOf(arg)
+			fut.FutContext0 = valueRefOf(ctx)
 		} else {
 			tup := PyTuple_Pack(arg, ctx)
-			if !fut.FutCallbacks.IsNULL() {
-				if PyList_Append(ts, fut.FutCallbacks, tup) < 0 {
+			if !fut.FutCallbacks.isNULL() {
+				if PyList_Append(ts, fut.FutCallbacks.value(), tup) < 0 {
 					return NULL
 				}
 			} else {
-				fut.FutCallbacks = PyList_New(1).value()
-				PyList_SET_ITEM(asList(fut.FutCallbacks), 0, tup)
+				fut.FutCallbacks = valueRefOf(PyList_New(1).value())
+				PyList_SET_ITEM(asList(fut.FutCallbacks.value()), 0, tup)
 			}
 		}
 	}
@@ -757,7 +757,7 @@ func future_cancel(ts *ThreadState, state *asyncio_state, fut *FutureObj, msg Va
 		return Py_False
 	}
 	fut.FutState = STATE_CANCELLED
-	fut.FutCancelMsg = msg
+	fut.FutCancelMsg = valueRefOf(msg)
 	if f := fut.FutOnCancel; f != nil { // orochi: hostasync.go
 		fut.FutOnCancel = nil
 		f()
@@ -899,9 +899,9 @@ func _asyncio_Future_exception_impl(ts *ThreadState, self *FutureObj, cls *TypeO
 		PyErr_SetString(ts, asType(state.asyncioInvalidStateError), "Exception is not set.")
 		return NULL
 	}
-	if !self.FutException.IsNULL() {
+	if !self.FutException.isNULL() {
 		futureExceptionRetrieved(ts, self)
-		return self.FutException
+		return self.FutException.value()
 	}
 	return Py_None
 }
@@ -1023,34 +1023,34 @@ func _asyncio_Future_remove_done_callback_impl(ts *ThreadState, self *FutureObj,
 		return NULL
 	}
 	clearedCallback0 := 0
-	if !self.FutCallback0.IsNULL() {
-		cmp := PyObject_RichCompareBool(ts, self.FutCallback0, fn, Py_EQ)
+	if !self.FutCallback0.isNULL() {
+		cmp := PyObject_RichCompareBool(ts, self.FutCallback0.value(), fn, Py_EQ)
 		if cmp == -1 {
 			return NULL
 		}
 		if cmp == 1 {
-			self.FutCallback0 = NULL
-			self.FutContext0 = NULL
+			self.FutCallback0 = valueRef{}
+			self.FutContext0 = valueRef{}
 			clearedCallback0 = 1
 		}
 	}
-	if self.FutCallbacks.IsNULL() {
+	if self.FutCallbacks.isNULL() {
 		return PyLong_FromSsize_t(clearedCallback0)
 	}
 
-	len0 := PyList_GET_SIZE(asList(self.FutCallbacks))
+	len0 := PyList_GET_SIZE(asList(self.FutCallbacks.value()))
 	if len0 == 0 {
-		self.FutCallbacks = NULL
+		self.FutCallbacks = valueRef{}
 		return PyLong_FromSsize_t(clearedCallback0)
 	}
 	if len0 == 1 {
-		cbTup := PyList_GET_ITEM(asList(self.FutCallbacks), 0)
+		cbTup := PyList_GET_ITEM(asList(self.FutCallbacks.value()), 0)
 		cmp := PyObject_RichCompareBool(ts, asTuple(cbTup).ObItem[0], fn, Py_EQ)
 		if cmp == -1 {
 			return NULL
 		}
 		if cmp == 1 {
-			self.FutCallbacks = NULL
+			self.FutCallbacks = valueRef{}
 			return PyLong_FromSsize_t(1 + clearedCallback0)
 		}
 		return PyLong_FromSsize_t(clearedCallback0)
@@ -1058,8 +1058,8 @@ func _asyncio_Future_remove_done_callback_impl(ts *ThreadState, self *FutureObj,
 
 	newlist := PyList_New(len0)
 	j := 0
-	for i := 0; !self.FutCallbacks.IsNULL() && i < PyList_GET_SIZE(asList(self.FutCallbacks)); i++ {
-		item := PyList_GET_ITEM(asList(self.FutCallbacks), i)
+	for i := 0; !self.FutCallbacks.isNULL() && i < PyList_GET_SIZE(asList(self.FutCallbacks.value())); i++ {
+		item := PyList_GET_ITEM(asList(self.FutCallbacks.value()), i)
 		ret := PyObject_RichCompareBool(ts, asTuple(item).ObItem[0], fn, Py_EQ)
 		if ret == 0 {
 			if j < len0 {
@@ -1074,17 +1074,17 @@ func _asyncio_Future_remove_done_callback_impl(ts *ThreadState, self *FutureObj,
 		}
 	}
 
-	if j == 0 || self.FutCallbacks.IsNULL() {
-		self.FutCallbacks = NULL
+	if j == 0 || self.FutCallbacks.isNULL() {
+		self.FutCallbacks = valueRef{}
 		return PyLong_FromSsize_t(len0 + clearedCallback0)
 	}
 	if j < len0 {
 		newlist.ObItem = newlist.ObItem[:j] // Py_SET_SIZE(newlist, j)
 	}
 	j = PyList_GET_SIZE(newlist)
-	length := PyList_GET_SIZE(asList(self.FutCallbacks))
+	length := PyList_GET_SIZE(asList(self.FutCallbacks.value()))
 	if j != length {
-		if PyList_SetSlice(ts, self.FutCallbacks, 0, length, newlist.value()) < 0 {
+		if PyList_SetSlice(ts, self.FutCallbacks.value(), 0, length, newlist.value()) < 0 {
 			return NULL
 		}
 	}
@@ -1188,7 +1188,7 @@ func _asyncio_Future_get_loop_impl(ts *ThreadState, self *FutureObj, cls *TypeOb
 	if !ensure_future_alive_value(ts, self) {
 		return NULL
 	}
-	return self.FutLoop
+	return self.FutLoop.value()
 }
 
 func _asyncio_Future_get_loop(ts *ThreadState, self Value, cls *TypeObject, args []Value, kwnames *TupleObject) Value {
@@ -1200,17 +1200,17 @@ func _asyncio_Future_get_loop(ts *ThreadState, self Value, cls *TypeObject, args
 }
 
 func _asyncio_Future__asyncio_awaited_by_get_impl(ts *ThreadState, self *FutureObj) Value {
-	if self.FutAwaitedBy.IsNULL() {
+	if self.FutAwaitedBy.isNULL() {
 		return Py_None
 	}
 	if self.FutAwaitedByIsSet {
-		return PyFrozenSet_New(ts, self.FutAwaitedBy)
+		return PyFrozenSet_New(ts, self.FutAwaitedBy.value())
 	}
 	set := PyFrozenSet_New(ts, NULL)
 	if set.IsNULL() {
 		return NULL
 	}
-	if PySet_Add(ts, set, self.FutAwaitedBy) < 0 {
+	if PySet_Add(ts, set, self.FutAwaitedBy.value()) < 0 {
 		return NULL
 	}
 	return set
@@ -1296,7 +1296,7 @@ func _asyncio_Future__loop_get_impl(self *FutureObj) Value {
 	if !future_is_alive(self) {
 		return Py_None
 	}
-	return self.FutLoop
+	return self.FutLoop.value()
 }
 
 func _asyncio_Future__loop_get(ts *ThreadState, obj Value, closure any) Value {
@@ -1310,25 +1310,25 @@ func _asyncio_Future__callbacks_get_impl(ts *ThreadState, self *FutureObj) Value
 	}
 	_ = state
 	length := 0
-	if !self.FutCallback0.IsNULL() {
+	if !self.FutCallback0.isNULL() {
 		length++
 	}
-	if !self.FutCallbacks.IsNULL() {
-		length += PyList_GET_SIZE(asList(self.FutCallbacks))
+	if !self.FutCallbacks.isNULL() {
+		length += PyList_GET_SIZE(asList(self.FutCallbacks.value()))
 	}
 	if length == 0 {
 		return Py_None
 	}
 	callbacks := PyList_New(length)
 	i := 0
-	if !self.FutCallback0.IsNULL() {
-		tup0 := PyTuple_Pack(self.FutCallback0, self.FutContext0)
+	if !self.FutCallback0.isNULL() {
+		tup0 := PyTuple_Pack(self.FutCallback0.value(), self.FutContext0.value())
 		PyList_SET_ITEM(callbacks, i, tup0)
 		i++
 	}
-	if !self.FutCallbacks.IsNULL() {
-		for j := 0; j < PyList_GET_SIZE(asList(self.FutCallbacks)); j++ {
-			PyList_SET_ITEM(callbacks, i, PyList_GET_ITEM(asList(self.FutCallbacks), j))
+	if !self.FutCallbacks.isNULL() {
+		for j := 0; j < PyList_GET_SIZE(asList(self.FutCallbacks.value())); j++ {
+			PyList_SET_ITEM(callbacks, i, PyList_GET_ITEM(asList(self.FutCallbacks.value()), j))
 			i++
 		}
 	}
@@ -1345,10 +1345,10 @@ func _asyncio_Future__result_get_impl(ts *ThreadState, self *FutureObj) Value {
 		return NULL
 	}
 	_ = state
-	if self.FutResult.IsNULL() {
+	if self.FutResult.isNULL() {
 		return Py_None
 	}
-	return self.FutResult
+	return self.FutResult.value()
 }
 
 func _asyncio_Future__result_get(ts *ThreadState, obj Value, closure any) Value {
@@ -1361,10 +1361,10 @@ func _asyncio_Future__exception_get_impl(ts *ThreadState, self *FutureObj) Value
 		return NULL
 	}
 	_ = state
-	if self.FutException.IsNULL() {
+	if self.FutException.isNULL() {
 		return Py_None
 	}
-	return self.FutException
+	return self.FutException.value()
 }
 
 func _asyncio_Future__exception_get(ts *ThreadState, obj Value, closure any) Value {
@@ -1372,10 +1372,10 @@ func _asyncio_Future__exception_get(ts *ThreadState, obj Value, closure any) Val
 }
 
 func _asyncio_Future__source_traceback_get_impl(self *FutureObj) Value {
-	if !future_is_alive(self) || self.FutSourceTb.IsNULL() {
+	if !future_is_alive(self) || self.FutSourceTb.isNULL() {
 		return Py_None
 	}
-	return self.FutSourceTb
+	return self.FutSourceTb.value()
 }
 
 func _asyncio_Future__source_traceback_get(ts *ThreadState, obj Value, closure any) Value {
@@ -1383,10 +1383,10 @@ func _asyncio_Future__source_traceback_get(ts *ThreadState, obj Value, closure a
 }
 
 func _asyncio_Future__cancel_message_get_impl(self *FutureObj) Value {
-	if self.FutCancelMsg.IsNULL() {
+	if self.FutCancelMsg.isNULL() {
 		return Py_None
 	}
-	return self.FutCancelMsg
+	return self.FutCancelMsg.value()
 }
 
 func _asyncio_Future__cancel_message_get(ts *ThreadState, obj Value, closure any) Value {
@@ -1408,7 +1408,7 @@ func _asyncio_Future__cancel_message_set(ts *ThreadState, obj, value Value, clos
 			Py_TYPE(obj).TpName)
 		return -1
 	}
-	self.FutCancelMsg = value
+	self.FutCancelMsg = valueRefOf(value)
 	return 0
 }
 
@@ -1486,16 +1486,16 @@ func future_report_exception(ts *ThreadState, fut *FutureObj, typeName string) {
 		}
 		state := get_asyncio_state_by_def(ts, op)
 		if PyDict_SetItem(ts, context, state.idMessage, message) < 0 ||
-			PyDict_SetItem(ts, context, state.idException, fut.FutException) < 0 ||
+			PyDict_SetItem(ts, context, state.idException, fut.FutException.value()) < 0 ||
 			PyDict_SetItem(ts, context, state.idFuture, op) < 0 {
 			goto finally
 		}
-		if !fut.FutSourceTb.IsNULL() {
-			if PyDict_SetItem(ts, context, state.idSourceTraceback, fut.FutSourceTb) < 0 {
+		if !fut.FutSourceTb.isNULL() {
+			if PyDict_SetItem(ts, context, state.idSourceTraceback, fut.FutSourceTb.value()) < 0 {
 				goto finally
 			}
 		}
-		function := PyObject_GetAttr(ts, fut.FutLoop, state.idCallExceptionHandler)
+		function := PyObject_GetAttr(ts, fut.FutLoop.value(), state.idCallExceptionHandler)
 		if !function.IsNULL() {
 			res := PyObject_CallOneArg(ts, function, context)
 			if res.IsNULL() {
@@ -1752,8 +1752,8 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 	}
 
 	if Is(context, Py_None) {
-		self.TaskContext = PyContext_CopyCurrent(ts)
-		if self.TaskContext.IsNULL() {
+		self.TaskContext = valueRefOf(PyContext_CopyCurrent(ts))
+		if self.TaskContext.isNULL() {
 			return -1
 		}
 	} else if !PyContext_CheckExact(context) {
@@ -1764,10 +1764,10 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 			context)
 		return -1
 	} else {
-		self.TaskContext = context
+		self.TaskContext = valueRefOf(context)
 	}
 
-	self.TaskFutWaiter = NULL
+	self.TaskFutWaiter = valueRef{}
 	self.TaskMustCancel = false
 	self.TaskLogDestroyPending = true
 	self.TaskNumCancelsRequested = 0
@@ -1786,7 +1786,7 @@ func _asyncio_Task___init___impl(ts *ThreadState, self *TaskObj, coro, loop, nam
 
 	if eagerStart != 0 {
 		// gh-154695: loop may be None here, future_init() resolved it into FutLoop.
-		res := PyObject_CallMethodNoArgs(ts, self.FutLoop, state.idIsRunning)
+		res := PyObject_CallMethodNoArgs(ts, self.FutLoop.value(), state.idIsRunning)
 		if res.IsNULL() {
 			return -1
 		}
@@ -1912,8 +1912,8 @@ func _asyncio_Task__must_cancel_get(ts *ThreadState, obj Value, closure any) Val
 }
 
 func _asyncio_Task__coro_get_impl(self *TaskObj) Value {
-	if !self.TaskCoro.IsNULL() {
-		return self.TaskCoro
+	if !self.TaskCoro.isNULL() {
+		return self.TaskCoro.value()
 	}
 	return Py_None
 }
@@ -1923,8 +1923,8 @@ func _asyncio_Task__coro_get(ts *ThreadState, obj Value, closure any) Value {
 }
 
 func _asyncio_Task__fut_waiter_get_impl(self *TaskObj) Value {
-	if !self.TaskFutWaiter.IsNULL() {
-		return self.TaskFutWaiter
+	if !self.TaskFutWaiter.isNULL() {
+		return self.TaskFutWaiter.value()
 	}
 	return Py_None
 }
@@ -1987,8 +1987,8 @@ func _asyncio_Task_cancel_impl(ts *ThreadState, self *TaskObj, msg Value) Value 
 	}
 	self.TaskNumCancelsRequested++
 	task_touch(self)
-	if !self.TaskFutWaiter.IsNULL() {
-		res := PyObject_CallMethodOneArg(ts, self.TaskFutWaiter, _Py_ID.cancel.value(), msg)
+	if !self.TaskFutWaiter.isNULL() {
+		res := PyObject_CallMethodOneArg(ts, self.TaskFutWaiter.value(), _Py_ID.cancel.value(), msg)
 		if res.IsNULL() {
 			return NULL
 		}
@@ -2001,7 +2001,7 @@ func _asyncio_Task_cancel_impl(ts *ThreadState, self *TaskObj, msg Value) Value 
 		}
 	}
 	self.TaskMustCancel = true
-	self.FutCancelMsg = msg
+	self.FutCancelMsg = valueRefOf(msg)
 	return Py_True
 }
 
@@ -2164,8 +2164,8 @@ func _asyncio_Task_set_exception(ts *ThreadState, self, exception Value) Value {
 const _asyncio_Task_get_coro__doc__ = "get_coro($self, /)\n--\n\n"
 
 func _asyncio_Task_get_coro_impl(self *TaskObj) Value {
-	if !self.TaskCoro.IsNULL() {
-		return self.TaskCoro
+	if !self.TaskCoro.isNULL() {
+		return self.TaskCoro.value()
 	}
 	return Py_None
 }
@@ -2177,13 +2177,13 @@ func _asyncio_Task_get_coro(ts *ThreadState, self Value) Value {
 const _asyncio_Task_get_context__doc__ = "get_context($self, /)\n--\n\n"
 
 func _asyncio_Task_get_context_impl(self *TaskObj) Value {
-	if self.TaskContext.IsNULL() {
+	if self.TaskContext.isNULL() {
 		// orochi: CPython cannot return a NULL reference here. An
 		// uninitialized task has no meaningful context; None is the safe
 		// boundary, as get_coro's NULL is.
 		return Py_None
 	}
-	return self.TaskContext
+	return self.TaskContext.value()
 }
 
 func _asyncio_Task_get_context(ts *ThreadState, self Value) Value {
@@ -2241,8 +2241,8 @@ func TaskObj_finalize(ts *ThreadState, op Value) {
 				state := get_asyncio_state_by_def(ts, op)
 				if PyDict_SetItem(ts, context, state.idMessage, message) >= 0 &&
 					PyDict_SetItem(ts, context, state.idTask, op) >= 0 {
-					if task.FutSourceTb.IsNULL() || PyDict_SetItem(ts, context, state.idSourceTraceback, task.FutSourceTb) >= 0 {
-						function := PyObject_GetAttr(ts, task.FutLoop, state.idCallExceptionHandler)
+					if task.FutSourceTb.isNULL() || PyDict_SetItem(ts, context, state.idSourceTraceback, task.FutSourceTb.value()) >= 0 {
+						function := PyObject_GetAttr(ts, task.FutLoop.value(), state.idCallExceptionHandler)
 						if !function.IsNULL() {
 							res := PyObject_CallOneArg(ts, function, context)
 							if res.IsNULL() {
@@ -2276,8 +2276,8 @@ func task_call_step_soon(ts *ThreadState, state *asyncio_state, task *TaskObj, a
 
 	// Beware: an evil call_soon could alter task_context
 	// (CPython gh-126080).
-	taskContext := task.TaskContext
-	return call_soon(ts, state, task.FutLoop, cb, NULL, taskContext)
+	taskContext := task.TaskContext.value()
+	return call_soon(ts, state, task.FutLoop.value(), cb, NULL, taskContext)
 }
 
 func task_set_error_soon(ts *ThreadState, state *asyncio_state, task *TaskObj, et Value, format string, args ...any) Value {
@@ -2331,10 +2331,10 @@ func task_step_impl(ts *ThreadState, state *asyncio_state, task *TaskObj, exc Va
 		task.TaskMustCancel = false
 	}
 
-	task.TaskFutWaiter = NULL // Py_CLEAR
+	task.TaskFutWaiter = valueRef{} // Py_CLEAR
 	task_touch(task)
 
-	coro := task.TaskCoro
+	coro := task.TaskCoro.value()
 	if coro.IsNULL() {
 		PyErr_SetString(ts, PyExc_RuntimeError, "uninitialized Task object")
 		return NULL
@@ -2357,7 +2357,7 @@ func task_step_impl(ts *ThreadState, state *asyncio_state, task *TaskObj, exc Va
 			if task.TaskMustCancel {
 				// The task is cancelled right before coro stops.
 				task.TaskMustCancel = false
-				tmp = future_cancel(ts, state, taskAsFuture(task), task.FutCancelMsg)
+				tmp = future_cancel(ts, state, taskAsFuture(task), task.FutCancelMsg.value())
 			} else {
 				tmp = future_set_result(ts, state, taskAsFuture(task), result)
 			}
@@ -2374,7 +2374,7 @@ func task_step_impl(ts *ThreadState, state *asyncio_state, task *TaskObj, exc Va
 				panic("orochi: CancelledError matched, but no exception is raised")
 			}
 			fut := taskAsFuture(task)
-			fut.FutCancelledExc = exc
+			fut.FutCancelledExc = valueRefOf(exc)
 			return future_cancel(ts, state, fut, NULL)
 		}
 
@@ -2421,7 +2421,7 @@ func task_step_handle_result_impl(ts *ThreadState, state *asyncio_state, task *T
 		fut := castFuture(result)
 
 		// Check whether result is attached to a different loop.
-		if !Is(fut.FutLoop, task.FutLoop) {
+		if !Is(fut.FutLoop.value(), task.FutLoop.value()) {
 			return task_set_error_soon(ts, state, task, typeValue(PyExc_RuntimeError),
 				"Task %R got Future %R attached to a different loop", valueOf(task), result)
 		}
@@ -2440,16 +2440,16 @@ func task_step_handle_result_impl(ts *ThreadState, state *asyncio_state, task *T
 		if wrapper.IsNULL() {
 			return NULL
 		}
-		tmp := future_add_done_callback(ts, state, fut, wrapper, task.TaskContext)
+		tmp := future_add_done_callback(ts, state, fut, wrapper, task.TaskContext.value())
 		if tmp.IsNULL() {
 			return NULL
 		}
 
 		// task._fut_waiter = result.
-		task.TaskFutWaiter = result
+		task.TaskFutWaiter = valueRefOf(result)
 
 		if task.TaskMustCancel {
-			r := PyObject_CallMethodOneArg(ts, result, state.idCancel, task.FutCancelMsg)
+			r := PyObject_CallMethodOneArg(ts, result, state.idCancel, task.FutCancelMsg.value())
 			if r.IsNULL() {
 				return NULL
 			}
@@ -2488,7 +2488,7 @@ func task_step_handle_result_impl(ts *ThreadState, state *asyncio_state, task *T
 		if oloop.IsNULL() {
 			return NULL
 		}
-		if !Is(oloop, task.FutLoop) {
+		if !Is(oloop, task.FutLoop.value()) {
 			return task_set_error_soon(ts, state, task, typeValue(PyExc_RuntimeError),
 				"Task %R got Future %R attached to a different loop", valueOf(task), result)
 		}
@@ -2519,17 +2519,17 @@ func task_step_handle_result_impl(ts *ThreadState, state *asyncio_state, task *T
 		if addCB.IsNULL() {
 			return NULL
 		}
-		stack := []Value{wrapper, task.TaskContext}
+		stack := []Value{wrapper, task.TaskContext.value()}
 		tmp := PyObject_Vectorcall(ts, addCB, stack, state.contextKwname)
 		if tmp.IsNULL() {
 			return NULL
 		}
 
 		// task._fut_waiter = result.
-		task.TaskFutWaiter = result
+		task.TaskFutWaiter = valueRefOf(result)
 
 		if task.TaskMustCancel {
-			r := PyObject_CallMethodOneArg(ts, result, state.idCancel, task.FutCancelMsg)
+			r := PyObject_CallMethodOneArg(ts, result, state.idCancel, task.FutCancelMsg.value())
 			if r.IsNULL() {
 				return NULL
 			}
@@ -2560,25 +2560,25 @@ func task_step_handle_result_impl(ts *ThreadState, state *asyncio_state, task *T
 }
 
 func task_step(ts *ThreadState, state *asyncio_state, task *TaskObj, exc Value) Value {
-	if enter_task(ts, task.FutLoop, valueOf(task)) < 0 {
+	if enter_task(ts, task.FutLoop.value(), valueOf(task)) < 0 {
 		return NULL
 	}
 
 	res := task_step_impl(ts, state, task, exc)
 	if res.IsNULL() {
 		exc := PyErr_GetRaisedException(ts)
-		leave_task(ts, task.FutLoop, valueOf(task))
+		leave_task(ts, task.FutLoop.value(), valueOf(task))
 		_PyErr_ChainExceptions1(ts, exc)
 		return NULL
 	}
-	if leave_task(ts, task.FutLoop, valueOf(task)) < 0 {
+	if leave_task(ts, task.FutLoop.value(), valueOf(task)) < 0 {
 		return NULL
 	}
 	return res
 }
 
 func task_eager_start(ts *ThreadState, state *asyncio_state, task *TaskObj) int {
-	prevtask := swap_current_task(ts, task.FutLoop, valueOf(task))
+	prevtask := swap_current_task(ts, task.FutLoop.value(), valueOf(task))
 	if prevtask.IsNULL() {
 		return -1
 	}
@@ -2586,10 +2586,10 @@ func task_eager_start(ts *ThreadState, state *asyncio_state, task *TaskObj) int 
 	// eagerly, future_schedule_callbacks unregisters it.
 	register_task(ts, task)
 
-	if PyContext_Enter(ts, task.TaskContext) == -1 {
+	if PyContext_Enter(ts, task.TaskContext.value()) == -1 {
 		// gh-157301: a failed enter must not leave the task current and registered
 		task.TaskLogDestroyPending = false
-		swap_current_task(ts, task.FutLoop, prevtask)
+		swap_current_task(ts, task.FutLoop.value(), prevtask)
 		unregister_task(ts, task)
 		return -1
 	}
@@ -2602,12 +2602,12 @@ func task_eager_start(ts *ThreadState, state *asyncio_state, task *TaskObj) int 
 		retval = -1
 	}
 
-	curtask := swap_current_task(ts, task.FutLoop, prevtask)
+	curtask := swap_current_task(ts, task.FutLoop.value(), prevtask)
 	if curtask.IsNULL() {
 		retval = -1
 	}
 
-	if PyContext_Exit(ts, task.TaskContext) == -1 {
+	if PyContext_Exit(ts, task.TaskContext.value()) == -1 {
 		retval = -1
 	}
 
@@ -3171,7 +3171,7 @@ func _asyncio_current_task(ts *ThreadState, module Value, args []Value, kwnames 
 func add_one_task(ts *ThreadState, state *asyncio_state, tasks, task, loop Value) int {
 	if Task_CheckExact(state, task) {
 		native := castTask(task)
-		if native.FutState == STATE_PENDING && Is(native.FutLoop, loop) {
+		if native.FutState == STATE_PENDING && Is(native.FutLoop.value(), loop) {
 			if PySet_Add(ts, tasks, task) < 0 {
 				return -1
 			}

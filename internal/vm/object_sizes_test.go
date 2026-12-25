@@ -19,6 +19,8 @@ func TestObjectSizes(t *testing.T) {
 		{"functionRare", unsafe.Sizeof(functionRare{}), 32},
 		{"StrObject", unsafe.Sizeof(StrObject{}), 48},
 		{"str of 9 to 24 bytes", unsafe.Sizeof(strWith[[2]uint64]{}), 64},
+		{"FutureObj", unsafe.Sizeof(FutureObj{}), 144},
+		{"TaskObj", unsafe.Sizeof(TaskObj{}), 192},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
 	} {
 		if x.size > x.most {
@@ -159,5 +161,54 @@ for c in 'aZ', '\xe9A', '\u0416b', '\U0001f600x':
             t += x
         parts.append(t)
         print(n, [ascii(p) for p in parts], [hash(p) == hash(p[:1] + p[1:]) for p in parts], size, t == s)
+`)
+}
+
+// TestFutureFields compares futures and tasks with CPython whose fields hold ints
+// and floats, which are not objects of their own, and what refers to them.
+func TestFutureFields(t *testing.T) {
+	checkSameAsCPython(t, `
+import asyncio, contextvars, gc
+loop = asyncio.new_event_loop()
+errors = []
+loop.set_exception_handler(lambda loop, context: errors.append(type(context.get('exception')).__name__))
+for value in 5, 1.5, -0.0, True, None, 'text', (1, 2), 1 << 80:
+    f = loop.create_future()
+    f.set_result(value)
+    print(f.result(), type(f.result()).__name__, f.result() is f.result(), type(f._result).__name__,
+          sorted(type(x).__name__ for x in gc.get_referents(f) if not isinstance(x, (type, type(loop)))))
+for value in 5, 1.5, None, 'text':
+    f = loop.create_future()
+    f._cancel_message = value
+    print(repr(f._cancel_message), f.cancel(value), repr(f._cancel_message))
+    try: f.result()
+    except asyncio.CancelledError as e: print(e.args)
+for callback in 5, 1.5:
+    f = loop.create_future()
+    f.add_done_callback(callback)
+    f.add_done_callback(callback)
+    print([type(c[0]).__name__ for c in f._callbacks], f.remove_done_callback(callback), f._callbacks)
+async def child(v): return v
+async def waits(f): return await f
+async def main():
+    f = loop.create_future()
+    t = loop.create_task(waits(f), name=7)
+    print(t.get_name(), t.cancelling())
+    await asyncio.sleep(0)
+    print(t._fut_waiter is f, t._coro is t.get_coro(), f in gc.get_referents(t), type(t.get_context()).__name__)
+    t.set_name(1.5)
+    print(t.get_name())
+    for i in range(3): t.cancel(i)
+    print(t.cancelling(), t.uncancel(), t.cancelling())
+    try: await t
+    except asyncio.CancelledError as e: print(e.args, t.cancelled())
+    print(await asyncio.gather(*[loop.create_task(child(v)) for v in (1, 2.5, None, 'x')]))
+    e = loop.create_future()
+    e.set_exception(ValueError(3))
+    try: await e
+    except ValueError as x: print(x, e.exception() is x)
+loop.run_until_complete(main())
+loop.close()
+print(errors)
 `)
 }
