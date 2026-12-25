@@ -1085,15 +1085,7 @@ func planAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) 
 	if PyType_Check(obj) && PyUnicode_CheckExact(name.value()) {
 		return planClassLoadAttrCache(ts, obj, name)
 	}
-	plan := planInstanceAttrCache(ts, obj, name, forMethod)
-	if plan.kind != cacheEmpty {
-		// The version of the type that the plan was made for, as CPython's
-		// specialization records it: the full protocol runs afterwards, and
-		// a property's getter can modify the class, so the version read
-		// when the plan is published may belong to a different class.
-		plan.version = Py_TYPE(obj).TpVersionTag
-	}
-	return plan
+	return planInstanceAttrCache(ts, obj, name, forMethod)
 }
 
 // missedProperty returns the function of the property name of tp when a frame of
@@ -1127,22 +1119,43 @@ func onlyGetattrHook(ts *ThreadState, tp *TypeObject) bool {
 }
 
 // planInstanceAttrCache is planAttrCache for an object that is not a class.
+//
+// The plan is for the version that the type has before its lookups, as CPython's
+// specialization records it. A lookup can run the __eq__ of a key in the dict of a
+// base, which can modify the type or give the object another one: there is no plan
+// then, as it would hold what the type had before. The full protocol runs
+// afterwards, and a property's getter can modify the type as well: the version when
+// the plan is published can be another one.
 func planInstanceAttrCache(ts *ThreadState, obj Value, name *StrObject, forMethod bool) attrCachePlan {
-	var plan attrCachePlan
 	tp := Py_TYPE(obj)
 	if !_PyType_IsReady(tp) || !PyUnicode_CheckExact(name.value()) {
-		return plan
+		return attrCachePlan{}
 	}
 	hook := false
 	if !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !(isFunc(tp.TpGetattro, contextGetAttr) && !contextOwnAttr(name)) {
-		if hook = onlyGetattrHook(ts, tp); !hook {
-			return plan
+		if hook = isFunc(tp.TpGetattro, _Py_slot_tp_getattr_hook); !hook {
+			return attrCachePlan{}
 		}
 	}
 	if !assign_version_tag(ts, tp) {
-		return plan
+		return attrCachePlan{}
 	}
+	version := tp.TpVersionTag
+	if hook && !onlyGetattrHook(ts, tp) {
+		return attrCachePlan{}
+	}
+	plan := planAttrOfType(ts, tp, obj, name, forMethod, hook)
+	if tp.TpVersionTag != version || Py_TYPE(obj) != tp {
+		return attrCachePlan{}
+	}
+	plan.version = version
+	return plan
+}
 
+// planAttrOfType is planInstanceAttrCache for obj of the type tp, without the
+// version. hook reports whether tp has a __getattr__ (onlyGetattrHook).
+func planAttrOfType(ts *ThreadState, tp *TypeObject, obj Value, name *StrObject, forMethod, hook bool) attrCachePlan {
+	var plan attrCachePlan
 	descr := _PyType_Lookup(ts, tp, name)
 	behind := false // what descr gives is not cached, only that it is behind an attribute of the instance
 	if hook && !descr.IsNULL() && Py_TYPE(descr).TpDescrGet != nil && !_PyType_HasFeature(Py_TYPE(descr), Py_TPFLAGS_METHOD_DESCRIPTOR) {
@@ -1285,10 +1298,7 @@ func fillAttrCache(c *inlineCache, tp *TypeObject, plan attrCachePlan) {
 		c.publishBorrowed(unsafe.Pointer(tp), plan.entry, plan.value)
 	}
 	c.shapeOrBuiltins = unsafe.Pointer(plan.shape)
-	c.version = tp.TpVersionTag
-	if plan.version != 0 {
-		c.version = plan.version
-	}
+	c.version = plan.version // not that of tp now, which can be a later one
 	c.auxVersion = plan.auxVersion
 	if plan.shape != nil || plan.kind == cacheAttrSlot || plan.kind == cacheStoreSlot {
 		// The version guards the type, and so its layout, which it was made
@@ -1741,10 +1751,12 @@ func storeAttrPlanned(ts *ThreadState, obj Value, name *StrObject, value Value) 
 	cacheable := false
 	hint := false
 	slotIndex := -1
+	version := uint32(0)
 	var descr Value
 	var before *instanceShape
 	if _PyType_IsReady(tp) && isFunc(tp.TpSetattro, PyObject_GenericSetAttr) &&
 		PyUnicode_CheckExact(name.value()) && assign_version_tag(ts, tp) {
+		version = tp.TpVersionTag
 		descr = _PyType_Lookup(ts, tp, name)
 		if !descr.IsNULL() && Py_TYPE(descr).TpDescrSet != nil {
 			if index, ok := pythonObjectSlot(descr, obj, true); ok && !value.IsNULL() {
@@ -1765,8 +1777,8 @@ func storeAttrPlanned(ts *ThreadState, obj Value, name *StrObject, value Value) 
 	}
 
 	res = PyObject_SetAttr(ts, obj, name.value(), value)
-	if res != 0 {
-		return plan, res
+	if res != 0 || tp.TpVersionTag != version || Py_TYPE(obj) != tp {
+		return plan, res // the last two as in planInstanceAttrCache
 	}
 	if slotIndex >= 0 {
 		plan.kind = cacheStoreSlot
@@ -1779,7 +1791,7 @@ func storeAttrPlanned(ts *ThreadState, obj Value, name *StrObject, value Value) 
 	} else if cacheable {
 		plan = planStoreShapeCache(obj, name, before)
 	}
-	plan.value = descr
+	plan.value, plan.version = descr, version
 	return plan, res
 }
 

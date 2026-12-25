@@ -1563,14 +1563,14 @@ func classIsType(ts *ThreadState, inst Value) bool {
 	if !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) && !isFunc(tp.TpGetattro, type_getattro) || !_PyType_IsReady(tp) {
 		return false
 	}
-	descr := _PyType_Lookup(ts, tp, _Py_ID.__class__)
+	descr, version := _PyType_LookupAndVersion(ts, tp, _Py_ID.__class__)
 	if descr.IsNULL() || Py_TYPE(descr) != &PyGetSetDescr_Type ||
 		!isFunc(cast[PyGetSetDescrObject](descr.O).dGetset.Get, object_get_class) {
 		return false
 	}
 	if tp.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
 		// The static types belong to all interpreters.
-		tp.plainClassVersion = tp.TpVersionTag
+		tp.plainClassVersion = version // of before the lookup, which can modify tp
 	}
 	return true
 }
@@ -1628,11 +1628,12 @@ func object_recursive_isinstance(ts *ThreadState, inst, cls Value) int {
 	// orochi: _PyObject_LookupSpecialMethod in place of
 	// _PyObject_LookupSpecial (see callSpecialCheck).
 	var checker, self Value
+	version := meta.TpVersionTag
 	switch _PyObject_LookupSpecialMethod(ts, _Py_ID.__instancecheck__, cls, &checker, &self) {
 	case 1:
 		if isMethodOfType(checker, "__instancecheck__") && PyType_Check(cls) && !self.IsNULL() {
 			if meta.TpFlags&Py_TPFLAGS_HEAPTYPE != 0 {
-				meta.plainCheckVersion = meta.TpVersionTag
+				meta.plainCheckVersion = version // of before the lookup, which can modify meta
 			}
 			return object_isinstance(ts, inst, cls)
 		}

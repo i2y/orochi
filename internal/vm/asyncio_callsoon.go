@@ -171,7 +171,7 @@ func callSoonStock(ts *ThreadState, state *asyncio_state, loop, function, arg, c
 }
 
 // fill looks at the class of loop, and reports whether its call_soon is that of
-// asyncio. It runs no Python code.
+// asyncio. It runs no Python code but the __eq__ of a key in the dict of a class.
 func (c *callSoonCache) fill(ts *ThreadState, loop Value) bool {
 	c.loopTag = 0
 	if c.fills >= callSoonFills {
@@ -182,6 +182,7 @@ func (c *callSoonCache) fill(ts *ThreadState, loop Value) bool {
 	if !assign_version_tag(ts, tp) {
 		return false
 	}
+	loopTag := tp.TpVersionTag
 	if !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) {
 		return false
 	}
@@ -203,7 +204,11 @@ func (c *callSoonCache) fill(ts *ThreadState, loop Value) bool {
 		return false
 	}
 	handle := asType(c.handle.value)
-	if !assign_version_tag(ts, handle) || !isFunc(handle.TpNew, object_new) || !isFunc(handle.TpSetattro, PyObject_GenericSetAttr) || handle.TpFinalize != nil ||
+	if !assign_version_tag(ts, handle) {
+		return false
+	}
+	handleTag := handle.TpVersionTag
+	if !isFunc(handle.TpNew, object_new) || !isFunc(handle.TpSetattro, PyObject_GenericSetAttr) || handle.TpFinalize != nil ||
 		handle.TpFlags&Py_TPFLAGS_IS_ABSTRACT != 0 || !c.function(len(names), _PyType_Lookup(ts, handle, _Py_ID.__init__)) {
 		return false
 	}
@@ -223,7 +228,10 @@ func (c *callSoonCache) fill(ts *ThreadState, loop Value) bool {
 		}
 		c.slot[i] = member.dMember.SlotIndex
 	}
-	c.handleType, c.handleTag, c.loopTag = handle, handle.TpVersionTag, tp.TpVersionTag
+	if tp.TpVersionTag != loopTag || handle.TpVersionTag != handleTag {
+		return false // the __eq__ of a key has modified a class during a lookup
+	}
+	c.handleType, c.handleTag, c.loopTag = handle, handleTag, loopTag
 	return true
 }
 

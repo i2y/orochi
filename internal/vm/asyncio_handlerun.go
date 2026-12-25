@@ -97,6 +97,7 @@ func (h *handleRunCache) fill(ts *ThreadState, tp *TypeObject) int {
 	if !assign_version_tag(ts, tp) || !isFunc(tp.TpGetattro, PyObject_GenericGetAttr) || tp.layout == nil || tp.layout.extOffset == 0 {
 		return -1
 	}
+	tag := tp.TpVersionTag
 	h.types[1] = h.types[0]
 	e := &h.types[0]
 	e.tag = 0
@@ -108,7 +109,10 @@ func (h *handleRunCache) fill(ts *ThreadState, tp *TypeObject) int {
 			return -1
 		}
 	}
-	e.tag = tp.TpVersionTag
+	if tp.TpVersionTag != tag {
+		return -1 // the __eq__ of a key has modified tp during a lookup
+	}
+	e.tag = tag
 	return 0
 }
 
