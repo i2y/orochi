@@ -965,7 +965,9 @@ if hasattr(signal, 'sigtimedwait'):
     got = set()
     signal.signal(signal.SIGUSR2, within(lambda n, f: got.add(n)))
     seconds = 0.1
-    while not got:
+    info = None
+    # It returns a struct without a signal when its time passes in the handler.
+    while not got or info is not None:
         send(kill, signal.SIGUSR2)
         begin()
         info = signal.sigtimedwait([signal.SIGTERM], seconds)
