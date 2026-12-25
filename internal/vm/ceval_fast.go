@@ -3605,8 +3605,9 @@ eval:
 				}
 			}
 			if t != nil && len(t) == n {
-				for i := 0; i < n; i++ {
-					regs[int(in.A)+i] = t[i]
+				to := in.A
+				for i, v := range t {
+					regStore(regs, to+int32(i), v)
 				}
 				pc++
 				continue
