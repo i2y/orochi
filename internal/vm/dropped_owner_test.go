@@ -206,6 +206,89 @@ f = io.BytesIO(); first = zips(f); show("BytesIO", lambda: f.getvalue()[-6:])
 `)
 }
 
+// TestDroppedManyObjects: beside many objects with a finalizer the looks for the owner of
+// a file have an allowance, and find the owner that is near its file also after that is
+// used up.
+func TestDroppedManyObjects(t *testing.T) {
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	src := droppedPrelude + `
+class Plain:
+    def __del__(self): pass
+class Holds:
+    def __init__(self, text): self.text = text; self.f = open(P("a"), "w")
+    def __del__(self): self.f.write(self.text); self.f.close()
+many = [Plain() for i in range(20000)]
+for i in range(200):
+    Holds(str(i)); got = read("a")
+    assert got == str(i).encode(), (i, got)
+shutil.rmtree(D)
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+	if limit := lookAll + lookEach*fs.noted; fs.looked > limit || fs.looked < limit-2*20200 {
+		t.Errorf("the looks went through %d objects, want nearly %d", fs.looked, limit)
+	}
+}
+
+// TestDroppedFileMakesNoLookWait: a look for the owner of a file waits for Go's
+// finalizers when Go has found an object dead that may be an owner, and not for a file
+// object.
+func TestDroppedFileMakesNoLookWait(t *testing.T) {
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	g.must(droppedPrelude + `
+class Plain:
+    def __del__(self): pass
+kept, dropped, f = Plain(), Plain(), open(P("a"), "w")
+f.close(); shutil.rmtree(D)
+`)
+	for _, name := range []string{"f", "dropped"} {
+		fs.unqueued, fs.unqueuedHolder = false, false
+		g.must("del " + name)
+		found := comesTrue(func() bool {
+			python_sweep_all_frames(g.ts)
+			runtime.GC()
+			fs.compactRegistry()
+			return fs.unqueued
+		})
+		if !found || fs.unqueuedHolder != (name == "dropped") {
+			t.Errorf("%s: found dead %v, a look waits %v", name, found, fs.unqueuedHolder)
+		}
+	}
+}
+
+// TestDroppedLookFrom: a look at few objects begins where it would, and one at many while
+// the allowance lasts. After that it begins with the few before the file, or with the
+// newest when there are many after it.
+func TestDroppedLookFrom(t *testing.T) {
+	d := &droppedState{}
+	add := func(n int) {
+		for range n {
+			d.noted++
+			d.holders = append(d.holders, holderEntry{seq: uint64(d.noted)})
+		}
+	}
+	check := func(what string, after, near, want uint64) {
+		if got := d.lookFrom(after, near); got != want {
+			t.Errorf("%s: a look after %d beside a file at %d begins after %d, want %d", what, after, near, got, want)
+		}
+	}
+	add(nearOld + nearNew)
+	d.looked = 2 * lookAll
+	check("few objects", 0, 1000, 0)
+	add(10000 - nearOld - nearNew)
+	d.looked = lookAll + lookEach*10000 - 10000
+	check("the last of the allowance", 0, 9936, 0)
+	d.looked++
+	check("a new file", 0, 9936, 9936)
+	check("an old file", 0, 5, 10000-nearNew)
+	check("an old file that was looked at", 9900, 5, 9900)
+}
+
 // TestDroppedBeforeGenerator: a file is read that a dropped object has to write, after
 // a collection has registered a generator that is older than the file.
 func TestDroppedBeforeGenerator(t *testing.T) {

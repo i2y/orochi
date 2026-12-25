@@ -1209,7 +1209,8 @@ func _buffered_init(ts *ThreadState, self *buffered) int {
 	}
 	self.hasBuffer = true
 	// The object that opens the file for itself is a little older (dropped.go).
-	self.holders = holderMark{seq: ts.interp.fin.nearHolders(64)}
+	near := ts.interp.fin.nearHolders(nearOld)
+	self.holders = holderMark{seq: near, near: near}
 	// The lock of the object: see bufferedEnterInit.
 	/* Find out whether buffer_size is a power of 2 */
 	/* XXX is this optimization useful? */

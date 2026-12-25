@@ -75,10 +75,8 @@ type fileWriter struct {
 	// without a buffer. inVariable is set until holder has looked at all objects while
 	// no function that runs had the file object in a variable: whoever opened the file
 	// may give it to an object only later.
-	// near is the number after which those begin that are a little older.
 	holders, rawHolders holderMark
 	inVariable          bool
-	near                uint64
 	// raw is the FileIO, buf the BufferedWriter or BufferedRandom over it and
 	// text the TextIOWrapper over that. Go clears a weak pointer when it
 	// queues the finalizer of the object.
@@ -111,6 +109,11 @@ type droppedState struct {
 	// the newest that there was. The dead ones go with those of the registry.
 	holders    []holderEntry
 	lastHolder uint64
+	// noted is how many there have ever been, and looked is how many entries of holders
+	// the looks at more than a few of them have gone through (lookFrom).
+	noted, looked int
+	// unqueuedHolder is unqueued for the objects of holders.
+	unqueuedHolder bool
 	// databases are the shelves and the databases of dbm.dumb, which write
 	// their changes in their finalizer.
 	databases []holderEntry
@@ -253,6 +256,7 @@ func (d *droppedState) noteHolder(obj Value, e *finEntry) {
 		return
 	}
 	d.lastHolder = e.seq
+	d.noted++
 	d.holders = append(d.holders, holderEntry{e.wp, e.seq})
 	if isDatabase(t) {
 		d.databases = append(d.databases, holderEntry{e.wp, e.seq})
@@ -267,9 +271,38 @@ func (d *droppedState) nearHolders(n int) uint64 {
 	return 0
 }
 
+// A look at the objects of holders goes through all that may have got the file since the
+// last one, which are all of them at first. With many objects that would cost more than
+// the file itself. So the looks at more than nearOld + nearNew objects have an allowance
+// for the life of the interpreter: lookAll entries of holders, and lookEach for each
+// object that was ever in it. It counts objects and not time, so a program gets the same
+// answer in every run. After that a look goes through those that were registered shortly
+// before the file (nearOld counts all objects with a finalizer there) and, of those after
+// it, the nearNew newest.
+const (
+	nearOld, nearNew  = 64, 1024
+	lookAll, lookEach = 1_000_000, 16
+)
+
+// lookFrom returns the number after which a look begins that would begin after the number
+// after. The objects that are a little older than the file begin after near.
+func (d *droppedState) lookFrom(after, near uint64) uint64 {
+	n := len(d.holders)
+	if n <= nearOld+nearNew {
+		return after
+	}
+	n -= sort.Search(n, func(i int) bool { return d.holders[i].seq > after })
+	if n <= nearOld+nearNew || d.looked+n <= lookAll+lookEach*d.noted {
+		return after
+	}
+	return max(near, d.nearHolders(nearNew))
+}
+
 // compactHolders drops the entries of the dead ones of holders.
 func (d *droppedState) compactHolders() {
+	n := len(d.holders)
 	d.holders = slices.DeleteFunc(d.holders, func(e holderEntry) bool { return e.obj.Value() == nil })
+	d.unqueuedHolder = d.unqueuedHolder || len(d.holders) != n
 }
 
 // isDatabase reports whether t is a class of the shelves or of the databases
@@ -809,7 +842,7 @@ func (fs *finalizerState) finalizersWait() bool {
 	}
 	fs.finalizersSlow = [2]bool{}
 	if waitGoFinalizers(limit) {
-		fs.unqueued = false
+		fs.unqueued, fs.unqueuedHolder = false, false
 	} else {
 		queued, ran := goFinalizers()
 		for i := range ran {
@@ -831,6 +864,9 @@ type holderMark struct {
 	// has found one whose finalizer runs or waits.
 	seq    uint64
 	owners *[]holderEntry
+	// near is the number after which the objects begin that are a little older than the
+	// file object.
+	near uint64
 }
 
 // idle reports whether a look would find what the last one found: nothing.
@@ -840,17 +876,22 @@ func (m *holderMark) idle(fs *finalizerState) bool { return m.owners == nil && f
 // owners.
 func (m *holderMark) scan(fs *finalizerState, files *fileObjects, after, last uint64) {
 	var owners []holderEntry
+	n := 0
 	for i := len(fs.holders) - 1; i >= 0 && fs.holders[i].seq > after; i-- {
 		e := fs.holders[i]
 		if e.seq > last {
 			i = sort.Search(i, func(i int) bool { return fs.holders[i].seq > last })
 			continue
 		}
+		n++
 		if o := e.obj.Value(); o == nil {
-			fs.unqueued = true
+			fs.unqueuedHolder = true
 		} else if files.heldBy(o) && (m.owners == nil || !slices.Contains(*m.owners, e)) {
 			owners = append(owners, e)
 		}
+	}
+	if n > nearOld+nearNew {
+		fs.looked += n
 	}
 	if owners == nil {
 		return
@@ -862,32 +903,39 @@ func (m *holderMark) scan(fs *finalizerState, files *fileObjects, after, last ui
 	m.owners = &owners
 }
 
-// gave reports whether one of the owners has none of files any more.
+// gave takes the owners off that have none of files any more, and reports whether there
+// was one.
 func (m *holderMark) gave(files *fileObjects) bool {
-	return m.owners != nil && slices.ContainsFunc(*m.owners, func(e holderEntry) bool {
+	if m.owners == nil {
+		return false
+	}
+	n := len(*m.owners)
+	*m.owners = slices.DeleteFunc(*m.owners, func(e holderEntry) bool {
 		o := e.obj.Value()
 		return o != nil && !files.heldBy(o)
 	})
+	return len(*m.owners) != n
 }
 
 // look looks for the objects that have one of files, and reports whether there is one,
 // and dropMaybe when the program may have dropped one, or dropGone when a finalizer runs
 // or waits that may be that of one. An object that a look has seen without the file can
-// have it now from an owner. So when an owner has it no longer, all are looked at again.
-// While there is an owner, the newest are looked at each time, as many as again says.
-func (m *holderMark) look(ts *ThreadState, files fileObjects, again int) (found bool, state dropState) {
+// have it now from an owner. So when an owner has it no longer, all are looked at again
+// (as far as lookFrom allows it).
+// While there is an owner, the nearOld newest are looked at each time.
+func (m *holderMark) look(ts *ThreadState, files fileObjects) (found bool, state dropState) {
 	fs := &ts.interp.fin
 	call, _ := neededElsewhere(ts, files.hasOrHeldBy)
 	gone := call != nil
 	if !gone {
 		after := m.seq
 		if m.gave(&files) {
-			m.owners, after = nil, 0
+			after = 0
 		} else if m.owners != nil {
-			after = min(after, fs.nearHolders(again))
+			after = min(after, fs.nearHolders(nearOld))
 		}
 		if fs.lastHolder > after {
-			m.scan(fs, &files, after, fs.lastHolder)
+			m.scan(fs, &files, fs.lookFrom(after, m.near), fs.lastHolder)
 			m.seq = fs.lastHolder
 		}
 		if m.owners != nil {
@@ -896,7 +944,7 @@ func (m *holderMark) look(ts *ThreadState, files fileObjects, again int) (found 
 				return true, state
 			}
 		}
-		if fs.unqueued {
+		if fs.unqueuedHolder {
 			fs.finalizersWait()
 		}
 		gone = fs.queuedHolders.Load() > 0 && fs.queuedNeeds(ts, files.heldBy)
@@ -918,7 +966,7 @@ func (m *holderMark) ask(ts *ThreadState, files *fileObjects) (found bool, state
 	for _, e := range *m.owners {
 		o := e.obj.Value()
 		if o == nil {
-			fs.unqueued = true
+			fs.unqueuedHolder = true
 			continue
 		}
 		held := files.heldBy(o)
@@ -946,7 +994,7 @@ func (m *holderMark) ask(ts *ThreadState, files *fileObjects) (found bool, state
 func (m *holderMark) settle(ts *ThreadState, self *Object) {
 	files := fileObjects{self}
 	pending := func() dropState {
-		_, state := m.look(ts, files, 64)
+		_, state := m.look(ts, files)
 		return state
 	}
 	settleQueue(ts)

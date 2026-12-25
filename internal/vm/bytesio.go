@@ -1357,7 +1357,8 @@ func _io_BytesIO___init___impl(ts *ThreadState, self *bytesio, initvalue Value) 
 	/* In case, __init__ is called multiple times. */
 	self.stringSize = 0
 	self.pos = 0
-	self.holders = holderMark{seq: ts.interp.fin.lastHolder} // orochi: dropped.go
+	last := ts.interp.fin.lastHolder
+	self.holders = holderMark{seq: last, near: last} // orochi: dropped.go
 
 	if !initvalue.IsNULL() && !Is(initvalue, Py_None) {
 		if PyBytes_CheckExact(initvalue) {
