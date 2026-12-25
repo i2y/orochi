@@ -367,15 +367,6 @@ func startInterrupted(cause, err error) error {
 	return fmt.Errorf("orochi: interpreter start interrupted: %w: %s", cause, strings.TrimPrefix(err.Error(), "orochi: "))
 }
 
-// abandon ends an interpreter whose finalization did not come to its end, without
-// running Python code.
-func (i *Interpreter) abandon() {
-	vm.PyRuntime_Abandon(i.mainTS)
-	if i.sandbox != nil {
-		i.sandbox.Release()
-	}
-}
-
 // callAuditHook is the audit hook of the embedder of the interpreter: it
 // calls Options.Audit with the event's arguments.
 func (i *Interpreter) callAuditHook(ts *vm.ThreadState, event string, args vm.Value) int {
@@ -549,21 +540,35 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 	i.closing = f
 	i.stateMu.Unlock()
 
-	ended := false
+	// What is done in every case, each also after a panic in what comes before it:
+	// one of the host's, or a mistake, which ends the interpreter.
+	defer close(f.done)
 	defer func() {
-		if !ended { // the Go code of the host panicked
-			i.abandon()
-		}
 		i.stateMu.Lock()
+		defer i.stateMu.Unlock()
 		i.closing = nil
 		i.closed = true
 		i.closedAtomic.Store(true)
-		i.stateMu.Unlock()
-		close(f.done)
+	}()
+	told := i.told.Load()
+	defer func() {
+		if fault := vm.PyRuntime_Over(i.vmInterp); fault != nil && !told {
+			failed = i.endedError()
+		}
+	}()
+	if i.sandbox != nil {
+		// The finalization runs Python code in the sandbox; its
+		// directories close once nothing uses them.
+		defer vm.PyInterpreterState_Guard(i.vmInterp, i.sandbox.Release)
+	}
+	ended := false
+	defer func() {
+		if !ended { // the Go code of the host panicked
+			vm.PyInterpreterState_Guard(i.vmInterp, func() { vm.PyRuntime_Abandon(i.mainTS) })
+		}
 	}()
 
 	var cancel *vm.ThreadCancel
-	told := i.told.Load()
 	runErr := i.guardRun(i.mainTS, func() error {
 		vm.PyThreadState_WatchContext(i.mainTS, closeCtx, grace)
 		if quiet {
@@ -580,23 +585,17 @@ func (i *Interpreter) finalize(ctx context.Context, grace time.Duration, quiet b
 		return nil
 	}, nil)
 	ended = true
-	if cancel != nil && cancel.CutShort() != nil {
-		if f.interrupted = ctx.Err(); f.interrupted == nil {
-			f.interrupted = context.Cause(closeCtx)
+	vm.PyInterpreterState_Guard(i.vmInterp, func() {
+		if cancel != nil && cancel.CutShort() != nil {
+			if f.interrupted = ctx.Err(); f.interrupted == nil {
+				f.interrupted = context.Cause(closeCtx)
+			}
 		}
-	}
+	})
 	if runErr != nil {
 		// The interpreter has ended, before the finalization or in it, as
 		// the end of ctx can end it: no Python code runs any more.
-		vm.PyRuntime_CloseEnded(i.mainTS)
-	}
-	if i.sandbox != nil {
-		// The finalization ran Python code in the sandbox; its
-		// directories close once nothing uses them.
-		i.sandbox.Release()
-	}
-	if vm.PyRuntime_Over(i.vmInterp) != nil && !told {
-		failed = i.endedError()
+		vm.PyInterpreterState_Guard(i.vmInterp, func() { vm.PyRuntime_CloseEnded(i.mainTS) })
 	}
 	return f.interrupted, failed, nil
 }
@@ -694,7 +693,7 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 	}
 	defer i.leaveRun(gid, thread)
 
-	var ts *vm.ThreadState
+	var ts *vm.ThreadState // made behind a boundary, as guardRun needs it
 	vm.PyInterpreterState_Guard(i.vmInterp, func() { ts = vm.PyThreadState_New(i.vmInterp) })
 	if ts == nil {
 		if vm.PyInterpreterState_HasEnded(i.vmInterp) {

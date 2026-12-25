@@ -487,19 +487,23 @@ func run_end(rt *_PyRuntimeState) {
 	close(e.ch)
 	p := endParts{rt: rt}
 	// A thread state that is made from now on ends when it wants its GIL.
-	run_threads(rt, func(t *ThreadState) {
-		_Py_set_eval_breaker_bit(t, _PY_EVAL_PLEASE_STOP_BIT)
-		if c := t.cancelShared.Load(); c != nil {
-			p.do(c.end)
-		}
-		if c := t.ending.Load(); c != nil {
-			p.do(c.end)
-		}
+	p.do(func() {
+		run_threads(rt, func(t *ThreadState) {
+			_Py_set_eval_breaker_bit(t, _PY_EVAL_PLEASE_STOP_BIT)
+			if c := t.cancelShared.Load(); c != nil {
+				p.do(c.end)
+			}
+			if c := t.ending.Load(); c != nil {
+				p.do(c.end)
+			}
+		})
 	})
-	with_head_lock(rt, func() {
-		for interp := rt.interpreters.head; interp != nil; interp = interp.next {
-			p.do(interp.endingPipe.finish) // what the threads of ending wait on
-		}
+	p.do(func() {
+		with_head_lock(rt, func() {
+			for interp := rt.interpreters.head; interp != nil; interp = interp.next {
+				p.do(interp.endingPipe.finish) // what the threads of ending wait on
+			}
+		})
 	})
 	if sqliteEndInterrupt != nil {
 		p.do(func() { sqliteEndInterrupt(rt) })
@@ -1068,7 +1072,8 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	p := &endParts{rt: rt}
 	p.do(func() { PyThreadState_EndGreenlets(ts) })
-	interps := interps_of_ended_run(rt)
+	var interps []*Interpreter
+	p.do(func() { interps = interps_of_ended_run(rt) })
 	for _, interp := range interps {
 		p.do(func() { interp_ends(interpreterWeakPointer(interp)) })
 		if interp.ceval.gil == nil || interp.deleting {

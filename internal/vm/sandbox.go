@@ -139,9 +139,9 @@ func (sb *Sandbox) Retain() { sb.refs.Add(1) }
 // ends, and any later one is refused.
 func (sb *Sandbox) Release() {
 	if sb.refs.Add(-1) == 0 {
+		defer sandboxLive.Add(-1)
+		defer sb.fds.closeAll()
 		sb.files.close()
-		sb.fds.closeAll()
-		sandboxLive.Add(-1)
 	}
 }
 
