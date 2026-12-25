@@ -164,8 +164,9 @@ func import_release(ts *ThreadState) {
 		case called("append") == 1 && called("has_deadlock") == 0:
 			// It has the lock after count.append(), and returns before has_deadlock().
 			fns.release(ts, self, 0)
-		case loads(at-1, "acquire"), loads(at-2, "acquire") && Is(frame.localsplus[code.code[at].A], Py_True):
-			// The call before this check has taken wakeup.
+		case loads(at-1, "acquire"), loads(at-2, "acquire") && len(ts.heldResults) != 0 && Is(ts.heldResults[len(ts.heldResults)-1], Py_True):
+			// The call before this check has taken wakeup. Its result waits for
+			// the check (storeAfterPeriodics).
 			fns.wake(ts, self)
 		}
 	case fns.lockRelease:
