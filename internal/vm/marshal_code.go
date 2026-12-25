@@ -497,17 +497,20 @@ func marshal_read_exceptiontable(data string) ([]bytecode.Handler, error) {
 /* Validating and making code objects */
 
 // The limits of the size of a code object that marshal reads. orochi:
-// bytecode.Validate keeps a bit per register for each instruction, and
-// looks up the exception table linearly, and marshalVerifier keeps a value
-// per register of its states for each block: these keep their memory and
-// time in check on hostile data, far above what the compiler makes.
+// bytecode.Validate keeps a bit per register for each block, marshalVerifier a
+// few bits per register of its states for each block, and a value for each of
+// those that are live there: these keep their memory and time in check on
+// hostile data, far above what the compiler makes of any source
+// (TestMarshalLargeCode).
 const (
 	marshal_MAX_STACKSIZE  = 1 << 22 // temporary registers
-	marshal_MAX_CODE_BITS  = 1 << 30 // instructions times registers, or times handlers
+	marshal_MAX_CODE_BITS  = 1 << 30 // blocks times registers
+	marshal_MAX_LIVE_BITS  = 1 << 28 // blocks times the registers of their states
 	marshal_MAX_READS      = 1 << 24 // registers that the instructions read
-	marshal_MAX_STATES     = 1 << 22 // blocks times the registers of their states
+	marshal_MAX_STATES     = 1 << 23 // the live registers of all blocks
 	marshal_MAX_CELL_MOVES = 1 << 24 // what bytecode.CellMoves looks at
 	marshal_MAX_PASSES     = 64      // the work of the verification, in passes over the code
+	marshal_MAX_STEPS      = 1 << 32 // the same in steps
 )
 
 // r_code_validate is _PyCode_Validate for the code object that
@@ -829,7 +832,8 @@ type marshalVerifier struct {
 
 	// raiseH is the handler that the block has joined its state into, or nil: the
 	// next edge to it joins only what was written since (wrote).
-	raiseH *bytecode.Handler
+	raiseH   *bytecode.Handler
+	raiseCur uint32
 
 	mode  int
 	pc    int
@@ -882,13 +886,16 @@ type marshalVerifierMemory struct {
 	// (precheck checked that the ranges do not overlap).
 	hidx []int32
 
-	// The registers that the states of the blocks keep (gRegs), and the
-	// state of each block on entry (nil until a path reaches it) with whether
-	// it changed since it was run.
-	gRegs  []int32
-	in     [][]aval
-	dirty  []bool
-	states []aval // the memory of in
+	// The registers of the states of the blocks (gRegs), and the state of
+	// each block on entry: the values of the registers that are live there
+	// (liveRegs, and states, from liveStart[b] on), whether a path has reached
+	// it, and whether it changed since it was run.
+	gRegs     []int32
+	liveRegs  []int32
+	liveStart []int32
+	states    []aval
+	reached   []bool
+	dirty     []bool
 
 	// The state at the instruction being run: the registers whose stamp is
 	// cur have the value in work, the others are unknown. In the mode
@@ -897,7 +904,13 @@ type marshalVerifierMemory struct {
 	work  []aval
 	stamp []uint32
 	read  []bool
-	wrote []int32 // the numbers of the registers of the states written since the edge to raiseH
+
+	// The registers live at the target of raiseH, whose stamp is raiseCur, with
+	// the place of each in its state, and those of them that were written since
+	// the last edge to it.
+	raiseStamp []uint32
+	raisePos   []int32
+	wrote      []int32
 
 	preps []int32 // the INTRINSIC_PREP_RERAISE_STAR and their lists
 
@@ -906,11 +919,11 @@ type marshalVerifierMemory struct {
 	// (effDef) and flows to (effSucc), from effStart[3*b] on, and the
 	// registers live at the entry of each block, as bits of the indexes of
 	// gRegs (live), with gIndex the index of each register in gRegs (-1:
-	// none).
+	// none). useBits and defBits are effUse and effDef as such bits.
 	effUse, effDef, effSucc []int32
 	effStart                []int32
 	gIndex                  []int32
-	live                    []uint64
+	live, useBits, defBits  []uint64
 
 	// checkLoops' successors, marks, work list and stack.
 	loopSuccs []int32
@@ -946,10 +959,12 @@ func newMarshalVerifier() *marshalVerifier {
 	v := marshalVerifiers.Get().(*marshalVerifier)
 	m := &v.marshalVerifierMemory
 	m.blockOf, m.starts, m.leader, m.hidx = m.blockOf[:0], m.starts[:0], m.leader[:0], m.hidx[:0]
-	m.gRegs, m.in, m.dirty, m.states = m.gRegs[:0], m.in[:0], m.dirty[:0], m.states[:0]
+	m.gRegs, m.liveRegs, m.liveStart, m.states = m.gRegs[:0], m.liveRegs[:0], m.liveStart[:0], m.states[:0]
+	m.reached, m.dirty = m.reached[:0], m.dirty[:0]
 	m.work, m.stamp, m.read, m.preps = m.work[:0], m.stamp[:0], m.read[:0], m.preps[:0]
+	m.raiseStamp, m.raisePos, m.wrote = m.raiseStamp[:0], m.raisePos[:0], m.wrote[:0]
 	m.effUse, m.effDef, m.effSucc, m.effStart = m.effUse[:0], m.effDef[:0], m.effSucc[:0], m.effStart[:0]
-	m.gIndex, m.live = m.gIndex[:0], m.live[:0]
+	m.gIndex, m.live, m.useBits, m.defBits = m.gIndex[:0], m.live[:0], m.useBits[:0], m.defBits[:0]
 	m.loopSuccs, m.loopNSucc = m.loopSuccs[:0], m.loopNSucc[:0]
 	m.loopState, m.loopWork, m.loopStack = m.loopState[:0], m.loopWork[:0], m.loopStack[:0]
 	m.bcStrings, m.bcConsts = m.bcStrings[:0], m.bcConsts[:0]
@@ -1178,8 +1193,8 @@ func (v *marshalVerifier) exposed(r int32) bool {
 // get returns the value of the register r in the state.
 func (v *marshalVerifier) get(r int32) aval {
 	if v.stamp[r] != v.cur {
-		// Not a register of the blocks' states, nor written in this block:
-		// unknown (which never happens, as the instructions read only those).
+		// Not live at the start of this block, nor written in it: unknown
+		// (which never happens, as the instructions read only those).
 		return avTop
 	}
 	return v.work[r]
@@ -1192,8 +1207,8 @@ func (v *marshalVerifier) set(r int32, a aval) {
 	}
 	v.work[r] = a
 	v.stamp[r] = v.cur
-	if v.raiseH != nil && v.read[r] {
-		v.wrote = append(v.wrote, v.gIndex[r])
+	if v.raiseStamp[r] == v.raiseCur {
+		v.wrote = append(v.wrote, r)
 	}
 }
 
@@ -1293,21 +1308,13 @@ func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
 		return
 	}
 	b := v.blockOf[to]
-	st := v.in[b]
-	first := st == nil
-	if first {
-		st = v.blockState(b)
-	}
+	regs, st := v.blockState(b)
+	first := !v.reached[b]
 	changed := first
-	for i, g := range v.gRegs {
+	for i, g := range regs {
 		a := v.get(g)
 		if g == r && f != nil {
 			a = f(a).norm()
-		}
-		if !v.liveAt(b, i) {
-			// No path from the block reads the register before it writes
-			// it: what it holds is nothing to join.
-			a = avNull
 		}
 		if first {
 			st[i] = a
@@ -1315,29 +1322,19 @@ func (v *marshalVerifier) flowTo(to int, r int32, f func(aval) aval) {
 			changed = true
 		}
 	}
-	v.steps += int64(len(v.gRegs))
+	v.steps += int64(len(regs))
 	if changed {
-		v.dirty[b] = true
+		v.reached[b], v.dirty[b] = true, true
 	}
 }
 
-// blockState makes the state of the block b on entry, the first time a path
-// reaches it.
-func (v *marshalVerifier) blockState(b int32) []aval {
-	g := len(v.gRegs)
-	st := v.states[int(b)*g : int(b+1)*g : int(b+1)*g]
-	if st == nil {
-		// No registers (v.states of a new verifier is nil): in[b] must still
-		// say that a path reached the block, or every path would reach it
-		// for the first time and mark it changed.
-		st = marshalNoRegs
-	}
-	v.in[b] = st
-	return st
+// blockState returns the registers that are live at the start of the block b, and
+// what each may hold there. No path from the block reads another register before it
+// writes it: what that holds is nothing to join.
+func (v *marshalVerifier) blockState(b int32) ([]int32, []aval) {
+	i, j := v.liveStart[b], v.liveStart[b+1]
+	return v.liveRegs[i:j], v.states[i:j]
 }
-
-// marshalNoRegs is the state of a block whose state keeps no register.
-var marshalNoRegs = []aval{}
 
 // before joins the state before the instruction at pc into the handlers that an
 // exception can go to from there.
@@ -1415,14 +1412,10 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 		return
 	}
 	b := v.blockOf[h.Target]
-	st := v.in[b]
-	first := st == nil
-	if first {
-		st = v.blockState(b)
-	}
+	regs, st := v.blockState(b)
+	first := !v.reached[b]
 	changed := first
-	edge := func(i int32) {
-		g := v.gRegs[i]
+	edge := func(i, g int32) {
 		a := v.get(g)
 		if g >= start && g-start < count {
 			v.join(&a, avObj)
@@ -1431,8 +1424,6 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 			a = avOf(mkExc)
 		} else if h.Lasti && g == h.Reg+1 {
 			a = avOf(mkLasti)
-		} else if !v.liveAt(b, int(i)) {
-			a = avNull
 		}
 		if first {
 			st[i] = a
@@ -1441,25 +1432,27 @@ func (v *marshalVerifier) raisesKeeping(start, count int32) {
 		}
 	}
 	if h == v.raiseH {
-		for _, i := range v.wrote {
-			edge(i)
+		for _, g := range v.wrote {
+			edge(v.raisePos[g], g)
 		}
 		for g := start; g < start+count; g++ {
-			if i := v.gIndex[g]; i >= 0 {
-				edge(i)
+			if v.raiseStamp[g] == v.raiseCur {
+				edge(v.raisePos[g], g)
 			}
 		}
 		v.steps += int64(len(v.wrote)) + int64(count)
 	} else {
-		for i := range v.gRegs {
-			edge(int32(i))
-		}
-		v.steps += int64(len(v.gRegs))
 		v.raiseH = h
+		v.raiseCur++
+		for i, g := range regs {
+			edge(int32(i), g)
+			v.raiseStamp[g], v.raisePos[g] = v.raiseCur, int32(i)
+		}
+		v.steps += int64(len(regs))
 	}
 	v.wrote = v.wrote[:0]
 	if changed {
-		v.dirty[b] = true
+		v.reached[b], v.dirty[b] = true, true
 	}
 }
 
@@ -2061,18 +2054,12 @@ func (v *marshalVerifier) codeYields() bool {
 // registers, jump targets, the exception table), and what the loop reads
 // without checking: the flags and the immediate operands, the registers
 // an instruction implies, the registers that name variables in error
-// messages; and the size of the code, which bounds the work of the
-// verification and of bytecode.Validate.
+// messages; and how many registers the instructions read and cells they
+// move, which bounds the work of the verification.
 func (v *marshalVerifier) precheck() error {
 	n := len(v.instrs)
 	if n == 0 {
 		return fmt.Errorf("code: no instructions")
-	}
-	if int64(n)*int64(v.nregs+1) > marshal_MAX_CODE_BITS {
-		return fmt.Errorf("code: %d instructions of %d registers", n, v.nregs)
-	}
-	if int64(n)*int64(len(v.handlers)) > marshal_MAX_CODE_BITS {
-		return fmt.Errorf("code: %d instructions with %d exception handlers", n, len(v.handlers))
 	}
 	nregs := int64(v.nregs)
 	reg := func(r int64) bool { return r >= 0 && r < nregs }
@@ -2396,9 +2383,13 @@ func (v *marshalVerifier) verify() error {
 	leader := marshalZeroed(v.leader, n+1)
 	v.leader = leader
 	leader[0] = true
-	hasPrep := false
+	hasPrep, nyields := false, 0
 	for pc, in := range v.instrs {
 		switch in.Op {
+		case bytecode.OpYield:
+			if v.hidx[pc] >= 0 {
+				nyields++
+			}
 		case bytecode.OpIntrinsic2:
 			hasPrep = hasPrep || in.C == INTRINSIC_PREP_RERAISE_STAR
 		case bytecode.OpJump, bytecode.OpJumpBackward:
@@ -2430,10 +2421,17 @@ func (v *marshalVerifier) verify() error {
 		v.blockOf[pc] = int32(len(v.starts) - 1)
 	}
 	nblocks := len(v.starts)
+	// What bytecode.Validate keeps for its blocks, and joins for each of them and
+	// for each YIELD_VALUE that a handler protects (bytecode.UnsetForHandler).
+	if int64(nblocks+nyields)*int64(v.nregs+1) > marshal_MAX_CODE_BITS {
+		return fmt.Errorf("code: %d blocks of %d registers", nblocks, v.nregs)
+	}
 
 	v.work = marshalResize(v.work, v.nregs)
 	v.stamp = marshalZeroed(v.stamp, v.nregs)
 	v.read = marshalZeroed(v.read, v.nregs)
+	v.raiseStamp = marshalZeroed(v.raiseStamp, v.nregs)
+	v.raisePos = marshalResize(v.raisePos, v.nregs)
 
 	// The registers of the blocks' states: those that a block reads before
 	// it writes them. A block reads the others only after it writes them.
@@ -2446,20 +2444,23 @@ func (v *marshalVerifier) verify() error {
 			v.gRegs = append(v.gRegs, int32(r))
 		}
 	}
-	if int64(nblocks)*int64(len(v.gRegs)) > marshal_MAX_STATES {
+	if int64(nblocks)*int64(len(v.gRegs)) > marshal_MAX_LIVE_BITS {
 		return fmt.Errorf("code: %d blocks of %d registers", nblocks, len(v.gRegs))
 	}
 	if err := v.liveness(); err != nil {
 		return err
 	}
+	maxLive, err := v.layOut()
+	if err != nil {
+		return err
+	}
 
 	// The states of the blocks, from the state of a new frame.
 	v.mode = vmFlow
-	v.in = marshalZeroed(v.in, nblocks)
-	v.states = marshalResize(v.states, nblocks*len(v.gRegs))
+	v.reached = marshalZeroed(v.reached, nblocks)
 	v.dirty = marshalZeroed(v.dirty, nblocks)
-	entry := v.blockState(0)
-	for i, r := range v.gRegs {
+	regs, entry := v.blockState(0)
+	for i, r := range regs {
 		switch {
 		case v.isCellReg(r):
 			entry[i] = avOf(mkCell)
@@ -2469,26 +2470,25 @@ func (v *marshalVerifier) verify() error {
 			entry[i] = avNull
 		}
 	}
-	v.dirty[0] = true
+	v.reached[0], v.dirty[0] = true, true
 	if v.from != nil {
 		b := v.blockOf[v.fromPC]
-		known := v.in[b] != nil
-		st := v.blockState(b)
-		for i, r := range v.gRegs {
-			if a := v.valueAval(v.from[r]); known {
+		regs, st := v.blockState(b)
+		for i, r := range regs {
+			if a := v.valueAval(v.from[r]); v.reached[b] {
 				v.join(&st[i], a)
 			} else {
 				st[i] = a
 			}
 		}
-		v.dirty[b] = true
+		v.reached[b], v.dirty[b] = true, true
 	}
 	// The work of a pass over the blocks, and the passes that may take. An
 	// instruction joins the state into that of its handler three times: before
 	// it, when it fails and after it.
 	v.nraise = 3 * v.nhandled()
-	pass := 3*int64(n) + v.cellSteps + v.reads + (2*int64(nblocks)+v.nraise+1)*int64(len(v.gRegs))
-	v.limit = v.steps + marshal_MAX_PASSES*pass + 1<<20
+	pass := 3*int64(n) + v.cellSteps + v.reads + (2*int64(nblocks)+v.nraise+1)*int64(maxLive)
+	v.limit = v.steps + min(marshal_MAX_PASSES*pass+1<<20, marshal_MAX_STEPS)
 	for changed := true; changed; {
 		changed = false
 		for b := 0; b < nblocks; b++ {
@@ -2514,7 +2514,7 @@ func (v *marshalVerifier) verify() error {
 	}
 	v.mode = vmFinal
 	for b := 0; b < nblocks; b++ {
-		if v.in[b] != nil {
+		if v.reached[b] {
 			v.runBlock(b)
 		}
 	}
@@ -2562,8 +2562,9 @@ func (v *marshalVerifier) liveness() error {
 			set[i/64] |= 1 << (uint(i) % 64)
 		}
 	}
-	use := make([]uint64, nblocks*words)
-	def := make([]uint64, nblocks*words)
+	v.useBits = marshalZeroed(v.useBits, nblocks*words)
+	v.defBits = marshalZeroed(v.defBits, nblocks*words)
+	use, def := v.useBits, v.defBits
 	for b := 0; b < nblocks; b++ {
 		u, d := use[b*words:(b+1)*words], def[b*words:(b+1)*words]
 		for _, r := range v.effUse[v.effStart[3*b]:v.effStart[3*b+3]] {
@@ -2578,7 +2579,7 @@ func (v *marshalVerifier) liveness() error {
 	// A pass costs about the words of the blocks' sets and of their
 	// successors' and handlers'; the passes are bounded as the flow's are.
 	pass := int64(len(v.instrs)) + int64(nblocks+len(v.effSucc)+int(v.nhandled()))*int64(words+2)
-	limit := v.steps + marshal_MAX_PASSES*pass + 1<<20
+	limit := v.steps + min(marshal_MAX_PASSES*pass+1<<20, marshal_MAX_STEPS)
 	for changed := true; changed; {
 		if v.steps > limit {
 			return fmt.Errorf("code: too complex to verify")
@@ -2644,6 +2645,36 @@ func (v *marshalVerifier) liveness() error {
 	return nil
 }
 
+// layOut makes room for the states of the blocks, of what liveness has found, and
+// returns the most registers of one.
+func (v *marshalVerifier) layOut() (int, error) {
+	nblocks, words := len(v.starts), (len(v.gRegs)+63)/64
+	total := 0
+	for _, x := range v.live {
+		total += bits.OnesCount64(x)
+	}
+	if total > marshal_MAX_STATES {
+		return 0, fmt.Errorf("code: %d blocks with %d live registers", nblocks, total)
+	}
+	v.liveRegs = marshalResize(v.liveRegs, total)
+	v.states = marshalResize(v.states, total)
+	v.liveStart = marshalResize(v.liveStart, nblocks+1)
+	n, most := 0, 0
+	for b := range nblocks {
+		start := n
+		v.liveStart[b] = int32(n)
+		for w, x := range v.live[b*words : (b+1)*words] {
+			for ; x != 0; x &= x - 1 {
+				v.liveRegs[n] = v.gRegs[w*64+bits.TrailingZeros64(x)]
+				n++
+			}
+		}
+		most = max(most, n-start)
+	}
+	v.liveStart[nblocks] = int32(n)
+	return most, nil
+}
+
 // nhandled returns the number of instructions that a handler protects.
 func (v *marshalVerifier) nhandled() int64 {
 	n := int64(0)
@@ -2667,14 +2698,12 @@ func (v *marshalVerifier) liveAt(b int32, i int) bool {
 // reports false when no path comes to the instruction.
 func (v *marshalVerifier) stateAt(pc int, use func(r int32, a aval)) bool {
 	b := v.blockOf[pc]
-	st := v.in[b]
-	if st == nil {
+	if !v.reached[b] {
 		return false
 	}
-	for i, r := range v.gRegs {
-		if v.liveAt(b, i) {
-			use(r, v.widen(r, st[i]))
-		}
+	regs, st := v.blockState(b)
+	for i, r := range regs {
+		use(r, v.widen(r, st[i]))
 	}
 	return true
 }
@@ -2683,14 +2712,16 @@ func (v *marshalVerifier) stateAt(pc int, use func(r int32, a aval)) bool {
 func (v *marshalVerifier) runBlock(b int) {
 	v.cur++
 	v.raiseH, v.wrote = nil, v.wrote[:0]
+	v.raiseCur++
 	if v.mode == vmEffects {
 		v.effStart = append(v.effStart, int32(len(v.effUse)), int32(len(v.effDef)), int32(len(v.effSucc)))
 	}
 	if v.mode != vmEffects {
-		for i, r := range v.gRegs {
-			v.work[r], v.stamp[r] = v.in[b][i], v.cur
+		regs, st := v.blockState(int32(b))
+		for i, r := range regs {
+			v.work[r], v.stamp[r] = st[i], v.cur
 		}
-		v.steps += int64(len(v.gRegs))
+		v.steps += int64(len(regs))
 	}
 	n := len(v.instrs)
 	for pc := int(v.starts[b]); ; pc++ {

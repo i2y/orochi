@@ -1104,6 +1104,52 @@ func TestMarshalVerifierNewVerifierNoStateRegisters(t *testing.T) {
 	}
 }
 
+// TestMarshalLargeCode loads functions and modules that are far larger than what people
+// write, as programs that write programs make them: the limits of the verification leave
+// them alone, and a module that was imported once is imported from its pyc file too.
+func TestMarshalLargeCode(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	each := func(n int, f func(i int) string) string {
+		var b strings.Builder
+		for i := range n {
+			b.WriteString(f(i))
+		}
+		return b.String()
+	}
+	same := func(s string) func(int) string { return func(int) string { return s } }
+	numbered := func(format string) func(int) string {
+		return func(i int) string { return strings.ReplaceAll(format, "#", strconv.Itoa(i)) }
+	}
+	for _, c := range []struct{ name, src, want string }{
+		{"a template of 12000 values", "x = 1\nr = len(t'" + strings.Repeat("{x}", 12000) + "'.interpolations)", "12000"},
+		{"a call with 40000 arguments", "def f(*a): return len(a)\nx = 1\nr = f(" + strings.Repeat("x, ", 40000) + ")", "40000"},
+		{"a dict of 60000 lists", "x = 1\nr = len({" + each(60000, numbered("#: [x], ")) + "})", "60000"},
+		{"6000 try statements", "def f(x):\n    k = 0\n" + each(6000, numbered("    try: k += x\n    except ValueError: k -= #\n")) + "    return k\nr = f(1)", "6000"},
+		{"4000 with statements", "import threading\nc = threading.Lock()\ndef f(x):\n    k = 0\n" + each(4000, same("    with c: k += x\n")) + "    return k\nr = f(1)", "4000"},
+		{"1500 loops over 1500 variables", "def f(x):\n" + each(1500, numbered("    v# = 0\n")) + each(1500, numbered("    for i in x: v# += i\n")) + "    return v0 + v1499\nr = f([1, 2])", "6"},
+		{"2500 branches over 2500 variables", "def f(x):\n    k = 0\n" + each(2500, numbered("    v# = x + #\n")) + each(2500, numbered("    if v# > 3: k += 1\n")) + "    return k\nr = f(1)", "2497"},
+		{"5000 awaits", "async def g(): return 1\nasync def f():\n    k = 0\n" + each(5000, same("    k += await g()\n")) + "    return k\ntry: f().send(None)\nexcept StopIteration as e: r = e.value", "5000"},
+		{"3000 comprehensions", "def f(x):\n    k = 0\n" + each(3000, same("    k += len([i for i in x if i])\n")) + "    return k\nr = f([1, 0, 2])", "6000"},
+		{"20000 yields", "def f(x):\n    try:\n" + each(20000, same("        yield x\n")) + "    finally: pass\nr = sum(f(1))", "20000"},
+	} {
+		co := marshalTestCompile(t, ts, c.src+"\n", "large.py")
+		back, msg := marshalTestLoad(ts, marshalTestDump(t, ts, co.value(), Py_MARSHAL_VERSION))
+		if back.IsNULL() {
+			t.Errorf("%s: %s", c.name, msg)
+			continue
+		}
+		d := PyDict_New()
+		PyDict_SetItemString(ts, d, "__builtins__", PyEval_GetBuiltins(ts))
+		if PyEval_EvalCode(ts, back, asDict(d), d).IsNULL() {
+			t.Errorf("%s: %s", c.name, marshalTestError(ts))
+			continue
+		}
+		if got := asStr(PyObject_Str(ts, PyDict_GetItemString(ts, d, "r"))).data; got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, got, c.want)
+		}
+	}
+}
+
 // TestMarshalCodeRuns runs the code of the test programs and of
 // marshalCodeSource after a round trip through marshal, with
 // PyEval_EvalCode in the __main__ module of a new interpreter: their
