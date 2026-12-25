@@ -468,63 +468,60 @@ func startWith(t *testing.T, during func(ts *ThreadState)) *ThreadState {
 	return ts
 }
 
-// loadsOfLibrary is marshal.loads of a code object of the embedded library.
-func loadsOfLibrary(ts *ThreadState, data string, allow int) Value {
-	if ts.interp.startReading {
-		ts.interp.startLibraryCode = data
-	}
-	return marshal_loads_impl(ts, NULL, strings.Clone(data), true, allow)
+// readOfLibrary is _embedded_code of a file of the library, for the marshal data of
+// its code object.
+func readOfLibrary(ts *ThreadState, data string) Value {
+	return PyMarshal_ReadTrustedObjectFromString(ts, data, true)
 }
 
-// ownsPyc is a library whose memory is the string pyc.
-type ownsPyc struct {
+// memoryLibrary is a library with the file name, whose contents are the string pyc,
+// not a copy, as those of the embedded library are.
+type memoryLibrary struct {
 	fs.FS
-	pyc string
+	name, pyc string
 }
 
-func (l *ownsPyc) OwnsString(data string) bool {
-	return unsafe.StringData(data) == unsafe.StringData(l.pyc) && len(data) == len(l.pyc)
-}
+func (l *memoryLibrary) ReadString(name string) (string, bool) { return l.pyc, name == l.name }
 
-// TestStartCodeOfTheLibrary: the code of a bytecode file that _embedded_code gets
-// in the memory of the embedded library makes a template when marshal.loads reads
-// a copy of it next, and no other does.
+// TestStartCodeOfTheLibrary: the code that the importer reads from a bytecode file of
+// the library makes a template when the library is part of the executable, and that of
+// a library of the host's or of other bytes does not.
 func TestStartCodeOfTheLibrary(t *testing.T) {
 	inFreshProcess(t, func(t *testing.T) {
 		const name = "encodings/__pycache__/library.orochi-315.pyc"
-		noted := func(ts *ThreadState) int { return len(ts.interp.startReads) }
 		ts := startWith(t, func(ts *ThreadState) {
-			pyc := func(text string) string {
-				co := marshalTestCompile(t, ts, "x = '"+strings.Repeat(text, codeDataMin)+"'\n", "library.py")
-				return strings.Repeat("h", 16) + PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
-			}
-			library := &ownsPyc{pyc: pyc("l")}
+			co := marshalTestCompile(t, ts, "x = '"+strings.Repeat("l", codeDataMin)+"'\n", "library.py")
+			library := &memoryLibrary{name: name, pyc: strings.Repeat("h", 16) + PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))}
 			config := &ts.interp.config
-			defer func(old fs.FS) { config.EmbeddedStdlib = old }(config.EmbeddedStdlib)
+			defer func(files fs.FS, trusted bool) { config.EmbeddedStdlib, config.EmbeddedStdlibTrusted = files, trusted }(config.EmbeddedStdlib, config.EmbeddedStdlibTrusted)
 			config.EmbeddedStdlib = library
-			// read is _code_from_pyc_data of the importer: a call of _embedded_code
-			// with the contents given, and marshal.loads of the rest of data.
-			read := func(what, given, data string, want int) {
-				t.Helper()
-				before := noted(ts)
-				if !Is(embeddedStdlibCode(ts, NULL, []Value{PyUnicode_FromString(name), PyBytes_FromString(given)}), Py_None) {
-					t.Fatalf("%s: _embedded_code returned no None", what)
-				}
-				if marshal_loads_impl(ts, NULL, strings.Clone(data[16:]), false, 1).IsNULL() {
+			for _, test := range []struct {
+				what    string
+				trusted bool
+				given   func(read Value) Value
+				want    int
+			}{
+				{"the library", true, func(read Value) Value { return read }, 1},
+				{"a copy of a file of the library", true, func(Value) Value { return PyBytes_FromString(strings.Clone(library.pyc)) }, 0},
+				{"a library of the host's", false, func(read Value) Value { return read }, 0},
+			} {
+				config.EmbeddedStdlibTrusted = test.trusted
+				before := len(ts.interp.startReads)
+				read := embeddedStdlibRead(ts, NULL, []Value{PyUnicode_FromString(name)})
+				if read.IsNULL() {
 					t.Fatal(formatExceptionForPanic(ts))
 				}
-				if got := noted(ts) - before; got != want {
-					t.Errorf("%s: %d code objects noted, want %d", what, got, want)
+				code := embeddedStdlibCode(ts, NULL, []Value{PyUnicode_FromString(name), test.given(read)})
+				if PyCode_Check(code) != (test.want == 1) {
+					t.Errorf("%s: _embedded_code returned %s", test.what, Py_TYPE(code).TpName)
+				}
+				if got := len(ts.interp.startReads) - before; got != test.want {
+					t.Errorf("%s: %d code objects noted, want %d", test.what, got, test.want)
 				}
 			}
-			host := pyc("h")
-			read("the library", library.pyc, library.pyc, 1)
-			read("a copy of the library", strings.Clone(library.pyc), library.pyc, 0)
-			read("a file of the host", host, host, 0)
-			read("the library, then other data", library.pyc, host, 0)
-			before := noted(ts)
-			if marshal_loads_impl(ts, NULL, library.pyc[16:], false, 1).IsNULL() || noted(ts) != before {
-				t.Error("marshal.loads on its own notes a code object")
+			before := len(ts.interp.startReads)
+			if marshal_loads_impl(ts, NULL, library.pyc[16:], false, 1).IsNULL() || len(ts.interp.startReads) != before {
+				t.Error("marshal.loads notes a code object")
 			}
 		})
 		defer Py_FinalizeEx(ts)
@@ -552,7 +549,7 @@ func TestStartCodeOfTheHost(t *testing.T) {
 		if share := second.interp.startShare; share == nil || len(share.templates) < 5 {
 			t.Error("the second interpreter has no templates of the frozen modules")
 		}
-		if codeTemplateOf(second, shareCodeData(data, false)) != nil {
+		if codeTemplateOf(second, data) != nil {
 			t.Error("the code of the host has a template")
 		}
 		for _, ts := range []*ThreadState{second, first} {
@@ -578,14 +575,14 @@ func TestStartCodeOfManyNames(t *testing.T) {
 		first := startWith(t, func(ts *ThreadState) {
 			co := marshalTestCompile(t, ts, src.String(), "names.py")
 			data = PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
-			if loadsOfLibrary(ts, data, 1).IsNULL() {
+			if readOfLibrary(ts, data).IsNULL() {
 				t.Fatal(formatExceptionForPanic(ts))
 			}
 		})
 		defer Py_FinalizeEx(first)
 		second := startWith(t, func(ts *ThreadState) {})
 		defer Py_FinalizeEx(second)
-		tmpl := codeTemplateOf(second, shareCodeData(data, false))
+		tmpl := codeTemplateOf(second, data)
 		if tmpl == nil {
 			t.Fatal("no template")
 		}
@@ -606,8 +603,7 @@ func TestStartCodeOfManyNames(t *testing.T) {
 	})
 }
 
-// TestStartCodeOfAFile checks the templates of code that the start reads with
-// marshal.loads, as the importers do for files of bytecode.
+// TestStartCodeOfAFile checks the templates of the code of a bytecode file.
 func TestStartCodeOfAFile(t *testing.T) {
 	inFreshProcess(t, func(t *testing.T) {
 		const src = `
@@ -616,14 +612,11 @@ def f(a, *, b=(1, 'two words', b'three')):
     return {x for x in a if x in {'some words', 'other words', 3}}, a[1:-1]
 `
 		start := func(during func(ts *ThreadState)) *ThreadState { return startWith(t, during) }
-		loads := func(ts *ThreadState, data string, allow int) Value {
-			return loadsOfLibrary(ts, data, allow)
-		}
 		var data string
 		first := start(func(ts *ThreadState) {
 			co := marshalTestCompile(t, ts, src+"x = '"+strings.Repeat("s", codeDataMin)+"'\n", "file.py")
 			data = PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
-			if loads(ts, data, 1).IsNULL() {
+			if readOfLibrary(ts, data).IsNULL() {
 				t.Fatal(formatExceptionForPanic(ts))
 			}
 		})
@@ -632,14 +625,13 @@ def f(a, *, b=(1, 'two words', b'three')):
 			t.Fatalf("the code object of the file is not among the %d of the start", len(startCode.wanted))
 		}
 		before := len(startCode.wanted)
-		if loads(first, data[:len(data)-1]+"N", 1); len(startCode.wanted) != before || first.interp.startReads != nil {
+		if readOfLibrary(first, strings.Clone(data)); len(startCode.wanted) != before || first.interp.startReads != nil {
 			t.Error("the interpreter still notes what it reads after its start")
 		}
-		PyErr_Clear(first)
 
 		second := start(func(ts *ThreadState) {})
 		defer Py_FinalizeEx(second)
-		tmpl := codeTemplateOf(second, shareCodeData(data, false))
+		tmpl := codeTemplateOf(second, data)
 		if tmpl == nil {
 			t.Fatal("no template")
 		}
@@ -650,28 +642,19 @@ def f(a, *, b=(1, 'two words', b'three')):
 			}
 			return 0
 		})
-		co := loads(second, data, 1)
+		co := readOfLibrary(second, data)
 		if co.IsNULL() || asCode(co).coNames != tmpl.objects[tmpl.root].code.co.coNames {
 			t.Error("the code object is not made of the template")
 		}
 		if !slices.Equal(events, []string{data}) {
 			t.Errorf("%d audit events marshal.loads, want 1 with the data", len(events))
 		}
-		for _, ts := range []*ThreadState{first, second} {
-			if !loads(ts, data, 0).IsNULL() || PyErr_Occurred(ts) == nil {
-				t.Fatal("loads with allow_code=False gave a code object")
-			}
-			if got := formatExceptionForPanic(ts); got != "ValueError: unmarshalling code objects is disallowed" {
-				t.Errorf("loads with allow_code=False: %s", got)
-			}
-			PyErr_Clear(ts)
-		}
 		PySys_SetInterpreterAuditHook(second.interp, func(ts *ThreadState, event string, args Value) int {
 			PyErr_SetString(ts, PyExc_RuntimeError, event)
 			return -1
 		})
-		if !loads(second, data, 1).IsNULL() || formatExceptionForPanic(second) != "RuntimeError: marshal.loads" {
-			t.Error("an audit hook does not stop loads")
+		if !readOfLibrary(second, data).IsNULL() || formatExceptionForPanic(second) != "RuntimeError: marshal.loads" {
+			t.Error("an audit hook does not stop the reading")
 		}
 		PyErr_Clear(second)
 		PySys_SetInterpreterAuditHook(second.interp, nil)
@@ -688,7 +671,7 @@ def f(a, *, b=(1, 'two words', b'three')):
 		aotRegistry.n.Add(1)
 		defer func() { aotTestCode = nil; aotRegistry.n.Add(-1) }()
 		bound := 0
-		eachObject(loads(second, data, 1), map[*Object]bool{}, func(v Value) {
+		eachObject(readOfLibrary(second, data), map[*Object]bool{}, func(v Value) {
 			if PyCode_Check(v) && asCode(v).coAOT == f {
 				bound++
 			}
@@ -707,7 +690,7 @@ func TestStartCodeOwnParts(t *testing.T) {
 		const src = "def f(x): return x in {'a b', 'c d', 'e f', 'g h', 'i j', 'k l', 'm n', 'o p', 'q r', 's t'}\n" +
 			"def g(x): return f(x)\nhas = f('c d') and g('s t') and not g('c  d')\n"
 		read := func(ts *ThreadState, data string) Value {
-			co := loadsOfLibrary(ts, data, 1)
+			co := readOfLibrary(ts, data)
 			if co.IsNULL() {
 				t.Fatal(formatExceptionForPanic(ts))
 			}
@@ -722,7 +705,7 @@ func TestStartCodeOwnParts(t *testing.T) {
 		defer Py_FinalizeEx(first)
 		ts := startWith(t, func(ts *ThreadState) {})
 		defer Py_FinalizeEx(ts)
-		if codeTemplateOf(ts, shareCodeData(data, false)) == nil {
+		if codeTemplateOf(ts, data) == nil {
 			t.Fatal("no template")
 		}
 

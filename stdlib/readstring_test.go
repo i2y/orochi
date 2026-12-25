@@ -3,11 +3,12 @@ package stdlib
 import (
 	"bytes"
 	"io/fs"
-	"strings"
+	"os"
 	"testing"
 	"testing/fstest"
 	"unsafe"
 
+	"github.com/i2y/orochi/internal/ownlib"
 	"github.com/i2y/orochi/internal/stdlibzip"
 )
 
@@ -122,37 +123,30 @@ func TestOpenZip(t *testing.T) {
 	}
 }
 
-// TestOwnsString: the library owns the strings that are parts of its zips, and
-// no copy, no string of another zip and no file that is laid over it.
-func TestOwnsString(t *testing.T) {
-	type library interface {
-		ReadString(string) (string, bool)
-		OwnsString(string) bool
+// TestOwnLibrary: FS is the library that is part of the executable, and neither a zip
+// that a host opens, nor a file system over it or around it, is.
+func TestOwnLibrary(t *testing.T) {
+	if !ownlib.Is(FS) {
+		t.Errorf("%T is not the library", FS)
 	}
-	const name = "encodings/utf_8.py"
-	own := FS.(library)
-	s, ok := own.ReadString(name)
-	if !ok || !own.OwnsString(s) || !own.OwnsString(s[16:]) || !own.OwnsString(s[len(s)-1:]) {
-		t.Error("the library does not own a string that it has returned")
-	}
-	if own.OwnsString(strings.Clone(s)) || own.OwnsString(libZip+"x") || own.OwnsString("encodings") {
-		t.Error("the library owns a string that is not of its memory")
-	}
-	if !own.OwnsString(libZip) {
-		t.Error("the library does not own its zip")
-	}
-	host, err := OpenZip(strings.Clone(libZip))
+	host, err := OpenZip(libZip)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s, ok := host.(library).ReadString(name); !ok || host.(library).OwnsString(s) || own.OwnsString(s) {
-		t.Error("the zip of a host counts as the library")
+	for what, files := range map[string]fs.FS{
+		"no file system":           nil,
+		"a zip of a host's":        host,
+		"a zip over the library":   overlay{upper: host, lower: FS},
+		"the library over a zip":   overlay{upper: FS, lower: host},
+		"a struct of the library":  struct{ fs.FS }{FS},
+		"a file system in a map":   fstest.MapFS{},
+		"a directory of a machine": os.DirFS("lib"),
+	} {
+		if ownlib.Is(files) {
+			t.Errorf("%s is the library", what)
+		}
 	}
-	over := overlay{upper: host, lower: FS}
-	if s, ok := over.ReadString(name); !ok || over.OwnsString(s) {
-		t.Error("a file over the library counts as the library's")
-	}
-	if !over.OwnsString(s) {
-		t.Error("a string of the library is not its own below other files")
+	if !ownlib.Is(overlay{upper: FS, lower: FS}) {
+		t.Error("two zips of the package, one over the other, are not the library")
 	}
 }

@@ -2361,15 +2361,8 @@ func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, a
 	rf.refs = new_code_refs(bytes)
 	if len(bytes) >= codeDataMin && bytes[0]&^FLAG_REF == TYPE_CODE {
 		rf.data, rf.static = shareCodeData(bytes, own), true
-		if t := codeTemplateOf(ts, rf.data); t != nil && allow_code != 0 {
-			return readTemplate(ts, rf.data, t)
-		}
 	}
-	result := read_object(ts, &rf)
-	if rf.static && !result.IsNULL() && PyCode_Check(result) && isLibraryCode(ts, bytes) {
-		noteStartCode(ts, rf.data)
-	}
-	return result
+	return read_object(ts, &rf)
 }
 
 // The argument parsing that Argument Clinic generates

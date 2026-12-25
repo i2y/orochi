@@ -1733,8 +1733,8 @@ it):
   importer's bootstrap and the command's embedded standard-library bytecode, is read through
   `PyMarshal_ReadTrustedObjectFromString`, which skips the verifier and keeps the cheap shape
   checks; the importer reads a library's pyc files that way only when the configuration says
-  the library is part of the executable, `EmbeddedStdlibTrusted`, which the command sets for
-  `stdlib.FS` and the public API does not, and `_embedded_code` unmarshals only the bytes
+  the library is part of the executable, `EmbeddedStdlibTrusted`, which the command sets, and the
+  public API for `stdlib.FS` itself (`internal/ownlib`), and `_embedded_code` unmarshals only the bytes
   object that the thread's last `_embedded_read` of a pyc file of the library returned;
   `TestGeneratedPycs` runs the verifier over the release pyc files): CPython's `_PyCode_Validate` checks, the structure
   (`bytecode.Validate`), that every loop passes an `OpJumpBackward` (which checks the eval

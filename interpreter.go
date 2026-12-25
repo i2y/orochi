@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/i2y/orochi/internal/ownlib"
 	"github.com/i2y/orochi/internal/vm"
 )
 
@@ -255,6 +256,7 @@ func open(ctx context.Context, opts Options) (*Interpreter, error) {
 	config.ModuleSearchPathsSet = 1
 	config.NoPathFiles = true
 	config.EmbeddedStdlib = opts.Stdlib
+	config.EmbeddedStdlibTrusted = ownlib.Is(opts.Stdlib)
 	config.EmbeddedStdlibCacheDir = opts.StdlibCacheDir
 	if opts.Site {
 		config.SiteImport = 1

@@ -6,6 +6,8 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
+
+	"github.com/i2y/orochi/internal/ownlib"
 )
 
 // overlay is an fs.FS of upper's files over lower's: a name that upper has
@@ -164,13 +166,6 @@ func (o overlay) ReadString(name string) (string, bool) {
 	return "", false
 }
 
-// OwnsString reports whether data is a part of the memory of one of the zips
-// that this package embeds (zipFS.OwnsString).
-func (o overlay) OwnsString(data string) bool {
-	for _, layer := range [...]fs.FS{o.upper, o.lower} {
-		if l, ok := layer.(interface{ OwnsString(string) bool }); ok && l.OwnsString(data) {
-			return true
-		}
-	}
-	return false
-}
+// OwnLibrary reports whether both layers are zips that this package embeds
+// (ownlib.Is).
+func (o overlay) OwnLibrary(ownlib.Key) bool { return ownlib.Is(o.upper) && ownlib.Is(o.lower) }

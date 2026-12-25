@@ -6,6 +6,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/i2y/orochi/internal/ownlib"
 	"github.com/i2y/orochi/stdlib"
 )
 
@@ -63,6 +64,58 @@ print(sys.intern(s) is s, hasattr(encodings, s), flush=True)
 		}
 		if err := interp.Close(); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+// ownedLibrary is a library that says whether it is part of the executable, as no
+// type of another module can.
+type ownedLibrary struct {
+	fs.FS
+	own bool
+}
+
+func (l ownedLibrary) OwnLibrary(ownlib.Key) bool { return l.own }
+
+// TestLibraryBytecode: an interpreter reads the bytecode of the library that is part
+// of the executable without the checks of marshal.loads, as the command does, and
+// leaves that of every other library to marshal.loads.
+func TestLibraryBytecode(t *testing.T) {
+	run := func(library fs.FS, src string) string {
+		var out strings.Builder
+		interp, err := New(Options{Stdlib: library, Stdout: &out})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer interp.Close()
+		if err := interp.Exec(t.Context(), src); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	code := run(stdlib.FS, `
+import marshal, sys
+sys.stdout.buffer.write(marshal.dumps(compile("x = 1", "x.py", "exec")))
+sys.stdout.flush()
+`)
+	const name = "probe/__pycache__/x.orochi-315.pyc"
+	library := hostLibrary{stdlib.FS, fstest.MapFS{name: {Data: []byte(strings.Repeat("\x00", 16) + code)}}}
+	for _, test := range []struct {
+		library fs.FS
+		want    string
+	}{
+		{ownedLibrary{library, true}, "code"},
+		{ownedLibrary{library, false}, "NoneType"},
+		{library, "NoneType"},
+	} {
+		got := run(test.library, `
+import encodings
+g = type(encodings.__spec__.loader).get_code.__globals__
+name = "`+name+`"
+print(type(g["_embedded_code"](name, g["_embedded_read"](name))).__name__, flush=True)
+`)
+		if strings.TrimSpace(got) != test.want {
+			t.Errorf("%T: _embedded_code gives a %s, want a %s", test.library, strings.TrimSpace(got), test.want)
 		}
 	}
 }

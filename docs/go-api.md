@@ -1794,11 +1794,11 @@ does for all.
    without a matching pyc it compiles the embedded source, and writes the result to the external
    cache when the embedder gives one. `-O` and `-OO`, and embedders whose `fs.FS` does not carry
    matching pyc files, take that path too. `TestGeneratedPycs` in `stdlib/stdlib_test.go` checks
-   the pyc files when they exist, and skips with a message when they do not. The `orochi`
-   command reads its embedded pyc files without the marshal verifier, as part of its executable
-   (as the frozen modules are), which halves its import time; the test checks that the verifier
-   accepts every one of them. An embedder's `Options.Stdlib` is any `fs.FS`, so its pyc files
-   are verified.
+   the pyc files when they exist, and skips with a message when they do not. The pyc files of
+   `stdlib.FS` are part of the executable, as the frozen modules are, so the importer reads them
+   without the marshal verifier, which halves the time of an import; the test checks that the
+   verifier accepts every one of them. The pyc files of any other `fs.FS` that you give as
+   `Options.Stdlib` are verified, also when it lays files of yours over `stdlib.FS`.
 4. **The external cache is opt-in for embedders.** `Options.StdlibCacheDir` names it; the zero
    value disables it. The `orochi` command uses `os.UserCacheDir()/orochi`. Cache entries are
    checked-hash pyc files under `<cache>/<lowercase hex of the little-endian pyc magic>/opt-N/`,

@@ -146,7 +146,7 @@ func newThreadState() (*vm.ThreadState, *strings.Builder, error) {
 	config.UseHashSeed = 1
 	config.HashSeed = 0
 	config.ModuleSearchPathsSet = 1
-	config.EmbeddedStdlib = stdlib.FS
+	config.EmbeddedStdlib, config.EmbeddedStdlibTrusted = stdlib.FS, true
 	ts, status := vm.Py_InitializeFromConfig(&config)
 	if status.Type != 0 || ts == nil {
 		return nil, nil, fmt.Errorf("starting the interpreter: %s: %s\n%s", status.Func, status.ErrMsg, out.String())

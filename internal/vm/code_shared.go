@@ -45,8 +45,7 @@ type startShare struct {
 	specialized map[*byte]*specializedCode
 }
 
-// codeData is the marshal data of a code object: a string of the executable or
-// of shareCodeData, equal data of which has one address.
+// codeData is the marshal data of a code object, a string of the executable.
 type codeData struct {
 	p *byte
 	n int
@@ -90,31 +89,6 @@ func currentStartShare() *startShare {
 	return s.share.Load()
 }
 
-// noteLibraryCode remembers that the start of the interpreter of ts is about to
-// read the marshal data of pyc, the contents of a bytecode file, if pyc is in the
-// memory of the embedded library. The interpreters share the code of the
-// executable only, not that of files or of a library that the host gives.
-func noteLibraryCode(ts *ThreadState, pyc Value) {
-	interp := ts.interp
-	if !interp.startReading || !PyBytes_Check(pyc) {
-		return
-	}
-	interp.startLibraryCode = ""
-	data := PyBytes_AS_STRING(pyc)
-	if library, ok := interp.config.EmbeddedStdlib.(interface{ OwnsString(string) bool }); ok && len(data) > 16 && library.OwnsString(data) {
-		interp.startLibraryCode = data[16:]
-	}
-}
-
-// isLibraryCode reports whether data is what noteLibraryCode has remembered last:
-// the importer unmarshals a copy of that.
-func isLibraryCode(ts *ThreadState, data string) bool {
-	interp := ts.interp
-	known := interp.startLibraryCode
-	interp.startLibraryCode = ""
-	return known != "" && data == known
-}
-
 // noteStartCode remembers that the start of the interpreter of ts has read the
 // code object with the marshal data data, which is of the executable.
 func noteStartCode(ts *ThreadState, data string) {
@@ -127,7 +101,7 @@ func noteStartCode(ts *ThreadState, data string) {
 // An interpreter whose start fails gives nothing.
 func startCodeRead(interp *Interpreter) {
 	reads := interp.startReads
-	interp.startReading, interp.startReads, interp.startLibraryCode = false, nil, ""
+	interp.startReading, interp.startReads = false, nil
 	if len(reads) == 0 {
 		return
 	}
