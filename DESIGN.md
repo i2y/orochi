@@ -879,6 +879,11 @@ How this differs from CPython:
   in which the dict clears them, with an incidental order from its collector for the rest;
   orochi finalizes them oldest first. A program that depends on the order of two `__del__`
   at exit can differ.
+- Locks of stopped threads: nobody releases a lock of Python code (`threading.Lock`, `RLock`, that
+  of a module whose import is under way) that a daemon thread held when the finalization stopped
+  it. Code that the finalization runs and that waits for such a lock without a time limit gets a
+  `PythonFinalizationError`, as in CPython 3.15, so that `Close` returns; in CPython 3.14 the wait
+  goes on.
 - Registering costs a weak pointer, a Go finalizer and a registry entry: about 330 ns in Go's
   benchmark, and 150 to 230 ns to make a generator or coroutine in the interpreter (a generator
   with a `try` goes from 160 to 310 ns to make and exhaust; `asyncio.sleep` is such a

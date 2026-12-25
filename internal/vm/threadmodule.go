@@ -781,8 +781,8 @@ func lock_PyThread_acquire_lock(ts *ThreadState, op Value, args *TupleObject, kw
 	}
 
 	r := _PyMutex_LockTimed(ts, &self.lock, timeout,
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
-	if r == PY_LOCK_INTR {
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+	if r == PY_LOCK_INTR || r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 
@@ -960,8 +960,8 @@ func rlock_acquire(ts *ThreadState, op Value, args *TupleObject, kwds *DictObjec
 	}
 
 	r := _PyRecursiveMutex_LockTimed(ts, &self.lock, timeout,
-		_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
-	if r == PY_LOCK_INTR {
+		_PY_LOCK_PYTHONLOCK|_PY_LOCK_HANDLE_SIGNALS|_PY_LOCK_DETACH)
+	if r == PY_LOCK_INTR || r == PY_LOCK_FAILURE && PyErr_Occurred(ts) != nil {
 		return NULL
 	}
 

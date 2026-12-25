@@ -179,6 +179,10 @@ const (
 	// Handle signals if interrupted while waiting on the lock.
 	_PY_LOCK_HANDLE_SIGNALS _PyLockFlags = 2
 
+	// orochi: the lock is one of Python code. A wait for it without a time limit
+	// raises at the finalization, as in CPython 3.15, whose flag this is.
+	_PY_LOCK_PYTHONLOCK _PyLockFlags = 8
+
 	// orochi: fail when the interrupt of the cancellation of the Run of the
 	// thread is raised while it waits on the lock (cancel.go), which it is
 	// then; the signals are left alone. The thread is attached.
@@ -452,6 +456,14 @@ func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _Py
 		}
 
 		if timeout == 0 {
+			return PY_LOCK_FAILURE
+		}
+		if (flags&_PY_LOCK_PYTHONLOCK) != 0 && timeout < 0 && Py_IsFinalizing(ts) {
+			// orochi: only ts, which finalizes the interpreter, runs Python code from
+			// here on, so nobody releases the lock: a daemon thread held it when it
+			// ended. CPython 3.14 waits for ever.
+			PyErr_SetString(ts, PyExc_PythonFinalizationError,
+				"cannot acquire lock at interpreter finalization")
 			return PY_LOCK_FAILURE
 		}
 
