@@ -513,11 +513,11 @@ func contexts_unwind(ts *ThreadState, context Value) {
 	cts := contextThreadState(ts)
 	for !cts.context.IsNULL() && !Is(cts.context, context) {
 		ctx := cast[PyContext](cts.context.O)
-		if ctx.ctxEntered == 0 {
+		if !ctx.entered() {
 			break // the context that the thread has from its first use on
 		}
-		cts.context = valueOf(ctx.ctxPrev)
-		ctx.ctxPrev, ctx.ctxEntered = nil, 0
+		cts.context = valueOf(ctx.previous())
+		ctx.ctxPrev = nil
 	}
 	context_switched(ts)
 }

@@ -97,7 +97,7 @@ func testcapi_clear_context_stack(ts *ThreadState, self Value) Value {
 	if cts.context.IsNULL() {
 		return Py_None
 	}
-	if cast[PyContext](cts.context.O).ctxPrev != nil {
+	if cast[PyContext](cts.context.O).previous() != nil {
 		PyErr_SetString(ts, PyExc_RuntimeError,
 			"must first exit all non-base contexts")
 		return NULL

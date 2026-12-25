@@ -28,6 +28,7 @@ func TestObjectSizes(t *testing.T) {
 		{"PyFrameObject", unsafe.Sizeof(PyFrameObject{}), 176},
 		{"frameExtras", unsafe.Sizeof(frameExtras{}), 40},
 		{"TupleObject", unsafe.Sizeof(TupleObject{}), 40},
+		{"PyContext", unsafe.Sizeof(PyContext{}), 32},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
 	} {
 		if x.size > x.most {
@@ -429,4 +430,44 @@ func TestMarshalHugeTuple(t *testing.T) {
 	if got := after.TotalAlloc - before.TotalAlloc; got > 1<<20 {
 		t.Errorf("%d bytes for a tuple of one item", got)
 	}
+}
+
+// TestContextEntered compares with CPython which contexts are entered, and what
+// refers to them: the outermost one has no context before it.
+func TestContextEntered(t *testing.T) {
+	checkSameAsCPython(t, `
+import contextvars, gc, threading
+v = contextvars.ContextVar('v', default=0)
+def refs(c): return [x is c for x in gc.get_referents(c) if isinstance(x, contextvars.Context)]
+def enter(c, f):
+    try: return c.run(f)
+    except RuntimeError as e: return type(e).__name__, str(e).split(':')[0]
+def work(out):
+    a, b = contextvars.Context(), contextvars.Context()
+    def inner():
+        v.set(2)
+        return enter(a, int), enter(b, int), refs(a), refs(b), v.get()
+    def outer():
+        v.set(1)
+        r = enter(b, inner)
+        return r, v.get(), enter(a, int), enter(b, int), refs(a), refs(b)
+    out.append((enter(a, outer), v.get(), enter(a, int), a[v], b[v], refs(a), refs(b)))
+    def fails(): v.set(3); raise KeyError(1)
+    try: a.run(fails)
+    except KeyError as e: out.append((e.args, a[v], v.get(), enter(a, int), refs(a)))
+    c = contextvars.copy_context()
+    out.append((c.run(lambda: contextvars.copy_context() == c), len(c), refs(c)))
+    # The thread's own context: that of the main thread is the current one without having
+    # been entered.
+    v.set(4)
+    own, = c.run(lambda: [x for x in gc.get_referents(c) if isinstance(x, contextvars.Context)])
+    def again(): v.set(5); return enter(own, int), refs(own)
+    out.append((enter(own, again), v.get(), own[v], refs(own), enter(own, v.get), enter(c, lambda: enter(own, v.get)), v.get()))
+    try: own.run(fails)
+    except (KeyError, RuntimeError) as e: out.append((type(e).__name__, v.get(), own[v], refs(own)))
+out = []
+t = threading.Thread(target=work, args=(out,)); t.start(); t.join()
+work(out)
+for x in out: print(x)
+`)
 }

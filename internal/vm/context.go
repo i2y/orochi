@@ -46,10 +46,28 @@ var (
 // PyContext is a context: CPython's struct _pycontextobject.
 type PyContext struct {
 	Object
+	// ctxPrev is ctx_prev and ctx_entered: nil in a context that is not entered,
+	// and else the context that was the current one before, or &noContext when
+	// there was none. It can be the context itself: a thread has the one of its first
+	// use without entering it.
 	ctxPrev        *PyContext
 	ctxVars        *PyHamtObject
 	ctxWeakreflist *weakrefList
-	ctxEntered     int
+}
+
+// noContext stands for no context in ctxPrev.
+var noContext PyContext
+
+// entered reports whether ctx is entered: C's ctx_entered.
+func (ctx *PyContext) entered() bool { return ctx.ctxPrev != nil }
+
+// previous returns the context that was the current one when ctx was entered, or
+// nil: C's ctx_prev.
+func (ctx *PyContext) previous() *PyContext {
+	if ctx.ctxPrev == &noContext {
+		return nil
+	}
+	return ctx.ctxPrev
 }
 
 // PyContextVar is a context variable: CPython's struct
@@ -306,7 +324,7 @@ func _PyContext_Enter(ts *ThreadState, octx Value) int {
 	}
 	ctx := cast[PyContext](octx.O)
 
-	if ctx.ctxEntered != 0 {
+	if ctx.entered() {
 		PyErr_Format(ts, PyExc_RuntimeError, // _PyErr_Format
 			"cannot enter context: %R is already entered", octx)
 		return -1
@@ -314,11 +332,10 @@ func _PyContext_Enter(ts *ThreadState, octx Value) int {
 
 	cts := contextThreadState(ts)
 	if cts.context.IsNULL() {
-		ctx.ctxPrev = nil /* borrow */
+		ctx.ctxPrev = &noContext
 	} else {
 		ctx.ctxPrev = cast[PyContext](cts.context.O) /* borrow */
 	}
-	ctx.ctxEntered = 1
 
 	cts.context = octx
 	context_switched(ts)
@@ -336,7 +353,7 @@ func _PyContext_Exit(ts *ThreadState, octx Value) int {
 	}
 	ctx := cast[PyContext](octx.O)
 
-	if ctx.ctxEntered == 0 {
+	if !ctx.entered() {
 		PyErr_Format(ts, PyExc_RuntimeError,
 			"cannot exit context: %R has not been entered", octx)
 		return -1
@@ -351,10 +368,9 @@ func _PyContext_Exit(ts *ThreadState, octx Value) int {
 		return -1
 	}
 
-	cts.context = valueOf(ctx.ctxPrev) // Py_SETREF
+	cts.context = valueOf(ctx.previous()) // Py_SETREF
 
 	ctx.ctxPrev = nil
-	ctx.ctxEntered = 0
 	context_switched(ts)
 	return 0
 }
@@ -537,7 +553,6 @@ func _context_alloc() *PyContext {
 
 	ctx.ctxVars = nil
 	ctx.ctxPrev = nil
-	ctx.ctxEntered = 0
 	ctx.ctxWeakreflist = nil
 
 	return ctx

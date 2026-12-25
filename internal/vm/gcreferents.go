@@ -398,6 +398,11 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 		s.visit(self.kwd_mark)
 		s.visit(self.cache_info_type)
 		visitPointer(s, self.dict)
+	case typ == &PyContext_Type:
+		// context_tp_traverse. ctxPrev can be &noContext.
+		ctx := cast[PyContext](obj.O)
+		visitPointer(s, ctx.previous())
+		visitPointer(s, ctx.ctxVars)
 	case typ == &PyFrame_Type:
 		// frame_traverse, without f_overwritten_fast_locals (frame.go).
 		f := asFrame(obj)
