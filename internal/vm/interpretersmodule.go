@@ -1721,6 +1721,9 @@ func PyInit__interpreters(ts *ThreadState) Value {
 	return PyModule_FromDef(ts, &interpreters_moduledef)
 }
 
+// We don't bother with Py_bf_releasebuffer since we don't need it.
+var xiBufferView_slots = TypeSlots{PyBufferProcs: PyBufferProcs{BfGetbuffer: xibufferview_getbuf}}
+
 func init() {
 	// XIBufferViewType_spec. orochi: the type is static (see the header).
 	XIBufferViewType = TypeObject{
@@ -1729,9 +1732,8 @@ func init() {
 		TpBasicsize: 32, // sizeof(xibufferview)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_DISALLOW_INSTANTIATION | Py_TPFLAGS_IMMUTABLETYPE,
-		// We don't bother with Py_bf_releasebuffer since we don't need it.
-		BfGetbuffer: xibufferview_getbuf,
-		layout:      layoutOf[xibufferview](0),
+		TypeSlots: &xiBufferView_slots,
+		layout:    layoutOf[xibufferview](0),
 	}
 	registerStaticType(&XIBufferViewType)
 

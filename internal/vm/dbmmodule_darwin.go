@@ -522,11 +522,11 @@ var dbmtype_spec = PyType_Spec{
 	layout: layoutOf[dbmobject](0),
 	slots: func(t *TypeObject) {
 		t.TpMethods = dbm_methods
-		t.SqContains = dbm_contains
-		t.MpLength = dbm_length
-		t.MpSubscript = dbm_subscript
-		t.MpAssSubscript = dbm_ass_sub
-		t.NbBool = dbm_bool
+		t.OwnSlots().SqContains = dbm_contains
+		t.OwnSlots().MpLength = dbm_length
+		t.OwnSlots().MpSubscript = dbm_subscript
+		t.OwnSlots().MpAssSubscript = dbm_ass_sub
+		t.OwnSlots().NbBool = dbm_bool
 	},
 }
 

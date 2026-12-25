@@ -4622,6 +4622,23 @@ func unicode_iter(ts *ThreadState, seq Value) Value {
 	return valueOf(it)
 }
 
+var unicode_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbRemainder: unicode_mod,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   unicode_length,
+		SqConcat:   PyUnicode_Concat,
+		SqRepeat:   unicode_repeat,
+		SqItem:     unicode_getitem,
+		SqContains: PyUnicode_Contains,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:    unicode_length,
+		MpSubscript: unicode_subscript,
+	},
+}
+
 func init() {
 	PyUnicode_Type = TypeObject{
 		TpName:      "str",
@@ -4641,21 +4658,8 @@ func init() {
 		TpMethods:     unicode_methods,
 		TpNew:         unicode_new,
 		TpVectorcall:  unicode_vectorcall,
-		PyNumberMethods: PyNumberMethods{
-			NbRemainder: unicode_mod,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   unicode_length,
-			SqConcat:   PyUnicode_Concat,
-			SqRepeat:   unicode_repeat,
-			SqItem:     unicode_getitem,
-			SqContains: PyUnicode_Contains,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:    unicode_length,
-			MpSubscript: unicode_subscript,
-		},
-		layout: layoutOf[StrObject](0),
+		TypeSlots:     &unicode_slots,
+		layout:        layoutOf[StrObject](0),
 	}
 	PyUnicodeIter_Type = TypeObject{
 		fastIter:    fastIterStr,

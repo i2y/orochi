@@ -30,7 +30,7 @@ func init() {
 			t.TpRepr = func(_ *TS, self Value) Value {
 				return vm.PyUnicode_FromString("_Reasons." + reasonNames[vm.ObjectOf[reasonObject](self).number])
 			}
-			t.NbInt = number
+			t.OwnSlots().NbInt = number
 			t.TpHash = vm.PyObject_HashNotImplemented
 			t.TpRichcompare = compareReason
 		},

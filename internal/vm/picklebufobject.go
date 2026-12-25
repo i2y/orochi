@@ -211,6 +211,13 @@ var picklebuf_methods = []PyMethodDef{
 	{MlName: "release", MlMeth: methNoargs(picklebuf_release), MlFlags: METH_NOARGS, MlDoc: picklebuf_release_doc},
 }
 
+var pickleBuffer_slots = TypeSlots{
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer:     picklebuf_getbuf,
+		BfReleasebuffer: picklebuf_releasebuf,
+	},
+}
+
 func init() {
 	// PyPickleBuffer_Type of picklebufobject.c.
 	PyPickleBuffer_Type = TypeObject{
@@ -222,12 +229,9 @@ func init() {
 		TpNew:       picklebuf_new,
 		// Py_tp_dealloc, Py_tp_traverse and Py_tp_clear: see the header.
 		TpWeaklistoffset: 96, // offsetof(PyPickleBufferObject, weakreflist)
-		PyBufferProcs: PyBufferProcs{
-			BfGetbuffer:     picklebuf_getbuf,
-			BfReleasebuffer: picklebuf_releasebuf,
-		},
-		TpMethods: picklebuf_methods,
-		layout:    layoutOfWeak(0, func(s *PyPickleBufferObject) **weakrefList { return &s.weakreflist }),
+		TypeSlots:        &pickleBuffer_slots,
+		TpMethods:        picklebuf_methods,
+		layout:           layoutOfWeak(0, func(s *PyPickleBufferObject) **weakrefList { return &s.weakreflist }),
 	}
 
 	registerStaticType(&PyPickleBuffer_Type)

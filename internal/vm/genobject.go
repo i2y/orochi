@@ -1203,6 +1203,26 @@ func PyUnstable_InterpreterFrame_GetLine(frame *_PyInterpreterFrame) int {
 	return codeLine(_PyFrame_GetCode(frame), _PyInterpreterFrame_LASTI(frame))
 }
 
+var gen_slots = TypeSlots{
+	PyAsyncMethods: PyAsyncMethods{AmSend: PyGen_am_send},
+}
+
+var coro_slots = TypeSlots{
+	PyAsyncMethods: PyAsyncMethods{AmAwait: coro_await, AmSend: PyGen_am_send},
+}
+
+var asyncGen_slots = TypeSlots{
+	PyAsyncMethods: PyAsyncMethods{AmAiter: PyObject_SelfIter, AmAnext: async_gen_anext, AmSend: PyGen_am_send},
+}
+
+var asyncGenASend_slots = TypeSlots{
+	PyAsyncMethods: PyAsyncMethods{AmAwait: PyObject_SelfIter, AmSend: _PyAsyncGenASend_Send},
+}
+
+var asyncGenAThrow_slots = TypeSlots{
+	PyAsyncMethods: PyAsyncMethods{AmAwait: PyObject_SelfIter},
+}
+
 func init() {
 	genGetset := func(kind string) []PyGetSetDef {
 		return []PyGetSetDef{
@@ -1214,7 +1234,7 @@ func init() {
 		TpName:           "generator",
 		TpBasicsize:      152,
 		TpItemsize:       8,
-		PyAsyncMethods:   PyAsyncMethods{AmSend: PyGen_am_send},
+		TypeSlots:        &gen_slots,
 		TpRepr:           gen_repr,
 		TpGetattro:       PyObject_GenericGetAttr,
 		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
@@ -1245,7 +1265,7 @@ func init() {
 		TpName:           "coroutine",
 		TpBasicsize:      152,
 		TpItemsize:       8,
-		PyAsyncMethods:   PyAsyncMethods{AmAwait: coro_await, AmSend: PyGen_am_send},
+		TypeSlots:        &coro_slots,
 		TpRepr:           coro_repr,
 		TpGetattro:       PyObject_GenericGetAttr,
 		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
@@ -1296,7 +1316,7 @@ func init() {
 		TpName:           "async_generator",
 		TpBasicsize:      152,
 		TpItemsize:       8,
-		PyAsyncMethods:   PyAsyncMethods{AmAiter: PyObject_SelfIter, AmAnext: async_gen_anext, AmSend: PyGen_am_send},
+		TypeSlots:        &asyncGen_slots,
 		TpRepr:           async_gen_repr,
 		TpGetattro:       PyObject_GenericGetAttr,
 		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
@@ -1323,13 +1343,13 @@ func init() {
 		layout:     layoutOfWeak(0, func(o *PyGenObject) **weakrefList { return &o.giWeakreflist }),
 	}
 	_PyAsyncGenASend_Type = TypeObject{
-		TpName:         "async_generator_asend",
-		TpBasicsize:    40,
-		PyAsyncMethods: PyAsyncMethods{AmAwait: PyObject_SelfIter, AmSend: _PyAsyncGenASend_Send},
-		TpGetattro:     PyObject_GenericGetAttr,
-		TpFlags:        Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpIter:         PyObject_SelfIter,
-		TpIternext:     async_gen_asend_iternext,
+		TpName:      "async_generator_asend",
+		TpBasicsize: 40,
+		TypeSlots:   &asyncGenASend_slots,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  async_gen_asend_iternext,
 		TpMethods: []PyMethodDef{
 			{MlName: "send", MlMeth: methO(async_gen_asend_send), MlFlags: METH_O, MlDoc: send_doc},
 			{MlName: "throw", MlMeth: methFastcall(async_gen_asend_throw), MlFlags: METH_FASTCALL, MlDoc: throw_doc},
@@ -1346,13 +1366,13 @@ func init() {
 		layout:      layoutOf[_PyAsyncGenWrappedValue](0),
 	}
 	_PyAsyncGenAThrow_Type = TypeObject{
-		TpName:         "async_generator_athrow",
-		TpBasicsize:    56, // sizeof(PyAsyncGenAThrow)
-		PyAsyncMethods: PyAsyncMethods{AmAwait: PyObject_SelfIter},
-		TpGetattro:     PyObject_GenericGetAttr,
-		TpFlags:        Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpIter:         PyObject_SelfIter,
-		TpIternext:     async_gen_athrow_iternext,
+		TpName:      "async_generator_athrow",
+		TpBasicsize: 56, // sizeof(PyAsyncGenAThrow)
+		TypeSlots:   &asyncGenAThrow_slots,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  async_gen_athrow_iternext,
 		TpMethods: []PyMethodDef{
 			{MlName: "send", MlMeth: methO(async_gen_athrow_send), MlFlags: METH_O, MlDoc: send_doc},
 			{MlName: "throw", MlMeth: methFastcall(async_gen_athrow_throw), MlFlags: METH_FASTCALL, MlDoc: throw_doc},

@@ -1766,9 +1766,11 @@ func matmulType_imatmul(ts *ThreadState, self Value, other Value) Value {
 var matmulType = TypeObject{
 	TpName:      "matmulType",
 	TpBasicsize: 16, /* tp_basicsize */
-	PyNumberMethods: PyNumberMethods{
-		NbMatrixMultiply:        matmulType_matmul,  /* nb_matrix_multiply */
-		NbInplaceMatrixMultiply: matmulType_imatmul, /* nb_matrix_inplace_multiply */
+	TypeSlots: &TypeSlots{
+		PyNumberMethods: PyNumberMethods{
+			NbMatrixMultiply:        matmulType_matmul,  /* nb_matrix_multiply */
+			NbInplaceMatrixMultiply: matmulType_imatmul, /* nb_matrix_inplace_multiply */
+		},
 	},
 	TpGetattro: PyObject_GenericGetAttr, /* tp_getattro */
 	TpSetattro: PyObject_GenericSetAttr, /* tp_setattro */
@@ -1781,10 +1783,12 @@ func ipowType_ipow(ts *ThreadState, self Value, other Value, mod Value) Value {
 }
 
 var ipowType = TypeObject{
-	TpName:          "ipowType",
-	TpBasicsize:     16,
-	PyNumberMethods: PyNumberMethods{NbInplacePower: ipowType_ipow},
-	TpNew:           PyType_GenericNew,
+	TpName:      "ipowType",
+	TpBasicsize: 16,
+	TypeSlots: &TypeSlots{
+		PyNumberMethods: PyNumberMethods{NbInplacePower: ipowType_ipow},
+	},
+	TpNew: PyType_GenericNew,
 }
 
 type testcapimodule_awaitObject struct {
@@ -1814,14 +1818,16 @@ func testcapimodule_awaitObject_await(ts *ThreadState, op Value) Value {
 }
 
 var testcapimodule_awaitType = TypeObject{
-	TpName:         "awaitType",
-	TpBasicsize:    24, /* tp_basicsize */
-	PyAsyncMethods: PyAsyncMethods{AmAwait: testcapimodule_awaitObject_await},
-	TpGetattro:     PyObject_GenericGetAttr, /* tp_getattro */
-	TpSetattro:     PyObject_GenericSetAttr, /* tp_setattro */
-	TpDoc:          "C level type with tp_as_async",
-	TpNew:          testcapimodule_awaitObject_new, /* tp_new */
-	layout:         layoutOf[testcapimodule_awaitObject](0),
+	TpName:      "awaitType",
+	TpBasicsize: 24, /* tp_basicsize */
+	TypeSlots: &TypeSlots{
+		PyAsyncMethods: PyAsyncMethods{AmAwait: testcapimodule_awaitObject_await},
+	},
+	TpGetattro: PyObject_GenericGetAttr, /* tp_getattro */
+	TpSetattro: PyObject_GenericSetAttr, /* tp_setattro */
+	TpDoc:      "C level type with tp_as_async",
+	TpNew:      testcapimodule_awaitObject_new, /* tp_new */
+	layout:     layoutOf[testcapimodule_awaitObject](0),
 }
 
 /* Test bpo-35983: create a subclass of "list" which checks that instances

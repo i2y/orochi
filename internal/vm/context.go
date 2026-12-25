@@ -864,21 +864,25 @@ var PyContext_as_mapping = PyMappingMethods{
 	MpSubscript: context_tp_subscript,
 }
 
+var context_slots = TypeSlots{
+	PyMappingMethods:  PyContext_as_mapping,
+	PySequenceMethods: PyContext_as_sequence,
+}
+
 func init() {
 	PyContext_Type = TypeObject{
-		TpName:            "_contextvars.Context",
-		TpBasicsize:       48, // sizeof(PyContext)
-		TpMethods:         PyContext_methods,
-		PyMappingMethods:  PyContext_as_mapping,
-		PySequenceMethods: PyContext_as_sequence,
-		TpIter:            context_tp_iter,
-		TpGetattro:        PyObject_GenericGetAttr,
-		TpFlags:           Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpRichcompare:     context_tp_richcompare,
-		TpNew:             context_tp_new,
-		TpWeaklistoffset:  32, // offsetof(PyContext, ctx_weakreflist)
-		TpHash:            PyObject_HashNotImplemented,
-		layout:            layoutOfWeak(0, func(c *PyContext) **weakrefList { return &c.ctxWeakreflist }),
+		TpName:           "_contextvars.Context",
+		TpBasicsize:      48, // sizeof(PyContext)
+		TpMethods:        PyContext_methods,
+		TypeSlots:        &context_slots,
+		TpIter:           context_tp_iter,
+		TpGetattro:       PyObject_GenericGetAttr,
+		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpRichcompare:    context_tp_richcompare,
+		TpNew:            context_tp_new,
+		TpWeaklistoffset: 32, // offsetof(PyContext, ctx_weakreflist)
+		TpHash:           PyObject_HashNotImplemented,
+		layout:           layoutOfWeak(0, func(c *PyContext) **weakrefList { return &c.ctxWeakreflist }),
 	}
 	registerStaticType(&PyContext_Type)
 }

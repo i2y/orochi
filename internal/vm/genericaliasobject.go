@@ -899,6 +899,16 @@ func Py_GenericAlias(ts *ThreadState, origin, args Value) Value {
 	return alias
 }
 
+var genericAlias_slots = TypeSlots{
+	// allow X | Y of GenericAlias objs
+	PyNumberMethods: PyNumberMethods{
+		NbOr: _Py_union_type_or, // Add __or__ function
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpSubscript: ga_getitem,
+	},
+}
+
 func init() {
 	// gh-91632: _Py_GenericAliasIterType is exported  to be cleared
 	// in _PyTypes_FiniTypes.
@@ -918,17 +928,11 @@ func init() {
 	// - argument clinic?
 	// - cache?
 	Py_GenericAliasType = TypeObject{
-		TpName:      "types.GenericAlias",
-		TpDoc:       genericalias__doc__,
-		TpBasicsize: 64, // sizeof(gaobject)
-		TpRepr:      ga_repr,
-		// allow X | Y of GenericAlias objs
-		PyNumberMethods: PyNumberMethods{
-			NbOr: _Py_union_type_or, // Add __or__ function
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpSubscript: ga_getitem,
-		},
+		TpName:           "types.GenericAlias",
+		TpDoc:            genericalias__doc__,
+		TpBasicsize:      64, // sizeof(gaobject)
+		TpRepr:           ga_repr,
+		TypeSlots:        &genericAlias_slots,
 		TpHash:           ga_hash,
 		TpCall:           ga_tp_call,
 		TpGetattro:       ga_getattro,

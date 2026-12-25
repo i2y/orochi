@@ -4040,6 +4040,10 @@ const object_doc = "object()\n--\n\n" +
 	"When called, it accepts no arguments and returns a new featureless\n" +
 	"instance that has no instance attributes and cannot be given any.\n"
 
+var type_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{NbOr: _Py_union_type_or}, // type_as_number
+}
+
 func init() {
 	PyType_Type = TypeObject{
 		TpName:           "type",
@@ -4047,7 +4051,7 @@ func init() {
 		TpItemsize:       40,
 		TpRepr:           type_repr,
 		TpCall:           type_tp_call,
-		PyNumberMethods:  PyNumberMethods{NbOr: _Py_union_type_or}, // type_as_number
+		TypeSlots:        &type_slots,
 		TpGetattro:       type_getattro,
 		TpSetattro:       type_setattro,
 		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_TYPE_SUBCLASS | Py_TPFLAGS_HAVE_VECTORCALL | Py_TPFLAGS_ITEMS_AT_END,

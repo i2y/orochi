@@ -874,17 +874,23 @@ func unicodedataTestExporter_getbuffer(ts *ThreadState, obj Value, view *Py_buff
 
 func unicodedataTestExporter_releasebuffer(ts *ThreadState, obj Value, view *Py_buffer) {}
 
+var unicodedataTestExporter_slots = TypeSlots{
+	PyBufferProcs: PyBufferProcs{BfGetbuffer: unicodedataTestExporter_getbuffer},
+}
+
 func init() {
 	unicodedataTestExporterType = TypeObject{
-		TpName:        "exporter",
-		TpBasicsize:   16,
-		TpFlags:       Py_TPFLAGS_DEFAULT,
-		layout:        layoutOf[unicodedataTestExporter](0),
-		PyBufferProcs: PyBufferProcs{BfGetbuffer: unicodedataTestExporter_getbuffer},
+		TpName:      "exporter",
+		TpBasicsize: 16,
+		TpFlags:     Py_TPFLAGS_DEFAULT,
+		layout:      layoutOf[unicodedataTestExporter](0),
+		TypeSlots:   &unicodedataTestExporter_slots,
 	}
 	unicodedataTestReleasingType = unicodedataTestExporterType
 	unicodedataTestReleasingType.TpName = "releasing"
-	unicodedataTestReleasingType.BfReleasebuffer = unicodedataTestExporter_releasebuffer
+	unicodedataTestReleasingType.TypeSlots = nil
+	unicodedataTestReleasingType.OwnSlots().BfGetbuffer = unicodedataTestExporter_getbuffer
+	unicodedataTestReleasingType.OwnSlots().BfReleasebuffer = unicodedataTestExporter_releasebuffer
 }
 
 // unicodedataException returns the type and the message of the exception

@@ -2016,6 +2016,25 @@ func PyFloat_Unpack8(data []byte, le int) float64 {
 	return math.Float64frombits(u64)
 }
 
+var float_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbAdd:         float_add,
+		NbSubtract:    float_sub,
+		NbMultiply:    float_mul,
+		NbRemainder:   float_rem,
+		NbDivmod:      float_divmod,
+		NbPower:       float_pow,
+		NbNegative:    float_neg,
+		NbPositive:    float_float,
+		NbAbsolute:    float_abs,
+		NbBool:        float_bool,
+		NbInt:         float___trunc__,
+		NbFloat:       float_float,
+		NbFloorDivide: float_floor_div,
+		NbTrueDivide:  float_div,
+	},
+}
+
 func init() {
 	_init_global_state()
 
@@ -2023,24 +2042,9 @@ func init() {
 		TpName:      "float",
 		TpBasicsize: 24, // sizeof(PyFloatObject)
 		TpRepr:      float_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbAdd:         float_add,
-			NbSubtract:    float_sub,
-			NbMultiply:    float_mul,
-			NbRemainder:   float_rem,
-			NbDivmod:      float_divmod,
-			NbPower:       float_pow,
-			NbNegative:    float_neg,
-			NbPositive:    float_float,
-			NbAbsolute:    float_abs,
-			NbBool:        float_bool,
-			NbInt:         float___trunc__,
-			NbFloat:       float_float,
-			NbFloorDivide: float_floor_div,
-			NbTrueDivide:  float_div,
-		},
-		TpHash:     float_hash,
-		TpGetattro: PyObject_GenericGetAttr,
+		TypeSlots:   &float_slots,
+		TpHash:      float_hash,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			_Py_TPFLAGS_MATCH_SELF,
 		TpDoc:         float_new__doc__,

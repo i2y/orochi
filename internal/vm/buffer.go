@@ -56,11 +56,10 @@ type (
 	releasebufferproc func(ts *ThreadState, obj Value, view *Py_buffer)
 )
 
-// The offsets of the buffer slots in TypeObject, for inherit_slots's
-// COPYBUF (typeready.go).
-var (
-	offBfGetbuffer     = unsafe.Offsetof(TypeObject{}.BfGetbuffer)
-	offBfReleasebuffer = unsafe.Offsetof(TypeObject{}.BfReleasebuffer)
+// The offsets of the buffer slots (slotAt).
+const (
+	offBfGetbuffer     = suiteSlots + unsafe.Offsetof(TypeSlots{}.BfGetbuffer)
+	offBfReleasebuffer = suiteSlots + unsafe.Offsetof(TypeSlots{}.BfReleasebuffer)
 )
 
 // Maximum number of dimensions
@@ -127,15 +126,15 @@ func PyObject_GetBuffer(ts *ThreadState, obj Value, view *Py_buffer, flags int) 
 			return -1
 		}
 	}
-	pb := Py_TYPE(obj)
+	getbuffer := Py_TYPE(obj).BfGetbuffer
 
-	if pb.BfGetbuffer == nil {
+	if getbuffer == nil {
 		PyErr_Format(ts, PyExc_TypeError,
 			"a bytes-like object is required, not '%.100s'",
 			Py_TYPE(obj).TpName)
 		return -1
 	}
-	res := pb.BfGetbuffer(ts, obj, view, flags)
+	res := getbuffer(ts, obj, view, flags)
 	return res
 }
 
@@ -521,8 +520,8 @@ func PyBuffer_Release(ts *ThreadState, view *Py_buffer) {
 		return
 	}
 	pb := Py_TYPE(obj)
-	if pb.BfReleasebuffer != nil {
-		pb.BfReleasebuffer(ts, obj, view)
+	if f := pb.BfReleasebuffer; f != nil {
+		f(ts, obj, view)
 	}
 	view.Obj = NULL
 }

@@ -418,6 +418,15 @@ func union_mro_entries(ts *ThreadState, self, args Value) Value {
 		"Cannot subclass %R", self)
 }
 
+var union_slots = TypeSlots{
+	PyMappingMethods: PyMappingMethods{
+		MpSubscript: union_getitem,
+	},
+	PyNumberMethods: PyNumberMethods{
+		NbOr: union_nb_or, // Add __or__ function
+	},
+}
+
 func init() {
 	_PyUnion_Type = TypeObject{
 		TpName: "typing.Union",
@@ -437,13 +446,8 @@ func init() {
 				MlDoc: "Create a union containing the given types"},
 		},
 		TpRichcompare: union_richcompare,
-		PyMappingMethods: PyMappingMethods{
-			MpSubscript: union_getitem,
-		},
-		PyNumberMethods: PyNumberMethods{
-			NbOr: union_nb_or, // Add __or__ function
-		},
-		TpRepr: union_repr,
+		TypeSlots:     &union_slots,
+		TpRepr:        union_repr,
 		TpGetset: []PyGetSetDef{
 			{Name: "__name__", Get: union_name, Doc: "Name of the type"},
 			{Name: "__qualname__", Get: union_name, Doc: "Qualified name of the type"},

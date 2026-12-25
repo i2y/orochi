@@ -573,6 +573,7 @@ func _PySlot_type_getslot(tp *TypeObject, slot_id uint16) any {
 func _PySlot_heaptype_apply_field_slot(tp *TypeObject, slot PySlot) {
 	value := slot.SlValue
 	is_null := _PySlot_isNULL(value)
+	tp.OwnSlots() // the field can be one of them
 	if p := typeSlotField(tp, slot.SlId); p != nil {
 		field := reflect.ValueOf(p).Elem()
 		if is_null {

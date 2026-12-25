@@ -3795,7 +3795,7 @@ eval:
 					goto jumpOnTrue
 				}
 				goto jumpOnFalse
-			case tp.NbBool != nil || tp.MpLength != nil || tp.SqLength != nil:
+			case tp.hasTruth():
 				if tp == &PyBytes_Type {
 					if len((*PyBytesObject)(unsafe.Pointer(cond.O)).obSval) != 0 {
 						goto jumpOnTrue

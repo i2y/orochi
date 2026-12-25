@@ -1482,6 +1482,14 @@ func bytesiobuf_releasebuffer(ts *ThreadState, op Value, view *Py_buffer) {
 // PyBytesIOBuffer_Type is _io._BytesIOBuffer (C's bytesiobuf_spec).
 var PyBytesIOBuffer_Type TypeObject
 
+// The buffer protocol.
+var bytesIOBuffer_slots = TypeSlots{
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer:     bytesiobuf_getbuffer,
+		BfReleasebuffer: bytesiobuf_releasebuffer,
+	},
+}
+
 func init() {
 	gcPrivateFields[reflect.TypeOf(bytesio{})] = []string{"buf"}
 	PyBytesIO_Type = TypeObject{
@@ -1514,11 +1522,9 @@ func init() {
 		TpBasicsize: 24, // sizeof(bytesiobuf)
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,
-		layout: layoutOf[bytesiobuf](0),
+		TypeSlots: &bytesIOBuffer_slots,
+		layout:    layoutOf[bytesiobuf](0),
 	}
-	// Buffer protocol
-	PyBytesIOBuffer_Type.BfGetbuffer = bytesiobuf_getbuffer
-	PyBytesIOBuffer_Type.BfReleasebuffer = bytesiobuf_releasebuffer
 	registerStaticType(&PyBytesIOBuffer_Type)
 	memoryview_register_exporter(bytesiobuf_releasebuffer, func(obj *Object) *memoryview_exports {
 		return &cast[bytesiobuf](obj).source.views

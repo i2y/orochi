@@ -2987,6 +2987,26 @@ var (
 		MlDoc: _collections__count_elements__doc__}
 )
 
+var deque_slots = TypeSlots{
+	// Sequence protocol
+	PySequenceMethods: PySequenceMethods{
+		SqLength:        deque_len,
+		SqConcat:        deque_concat,
+		SqRepeat:        deque_repeat,
+		SqItem:          deque_item,
+		SqAssItem:       deque_ass_item,
+		SqContains:      deque_contains,
+		SqInplaceConcat: deque_inplace_concat,
+		SqInplaceRepeat: deque_inplace_repeat,
+	},
+}
+
+var defdict_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbOr: defdict_or,
+	},
+}
+
 func init() {
 	// deque_slots and deque_spec.
 	deque_type = TypeObject{
@@ -3006,17 +3026,7 @@ func init() {
 		TpMethods:        deque_methods,
 		TpWeaklistoffset: 208, // offsetof(dequeobject, weakreflist): deque_members
 
-		// Sequence protocol
-		PySequenceMethods: PySequenceMethods{
-			SqLength:        deque_len,
-			SqConcat:        deque_concat,
-			SqRepeat:        deque_repeat,
-			SqItem:          deque_item,
-			SqAssItem:       deque_ass_item,
-			SqContains:      deque_contains,
-			SqInplaceConcat: deque_inplace_concat,
-			SqInplaceRepeat: deque_inplace_repeat,
-		},
+		TypeSlots: &deque_slots,
 
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_SEQUENCE |
@@ -3061,15 +3071,13 @@ func init() {
 		specSlots:   true,
 		TpBasicsize: sizeofPyDictObject + 8, // sizeof(defdictobject)
 		TpRepr:      defdict_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbOr: defdict_or,
-		},
-		TpGetattro: PyObject_GenericGetAttr,
-		TpDoc:      defdict_doc,
-		TpMethods:  defdict_methods,
-		TpMembers:  defdict_members,
-		TpInit:     defdict_init,
-		TpBase:     &PyDict_Type,
+		TypeSlots:   &defdict_slots,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpDoc:       defdict_doc,
+		TpMethods:   defdict_methods,
+		TpMembers:   defdict_members,
+		TpInit:      defdict_init,
+		TpBase:      &PyDict_Type,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
 		layout: layoutOf[defdictobject](0),

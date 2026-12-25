@@ -27,7 +27,7 @@ const PyWrapperFlag_KEYWORDS = 1
 // calls the slot.
 type wrapperbase struct {
 	name string
-	// offset is the offset of the slot in TypeObject.
+	// offset is the offset of the slot (slotAt).
 	offset uintptr
 	// function is the slot_* function (a function value's pointer), or
 	// nil.
@@ -43,22 +43,40 @@ type wrapperbase struct {
 	nameBit uint8
 }
 
+// suiteSlots is added to the offset of a slot of TypeSlots, to tell it from
+// the offsets in TypeObject.
+const suiteSlots = 1 << 12
+
 // slotAt returns the function in the slot at off of t, as a pointer (nil
 // when the slot is empty).
 func slotAt(t *TypeObject, off uintptr) unsafe.Pointer {
+	if off >= suiteSlots {
+		return suiteSlotAt(t, off)
+	}
 	return *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(t), off))
+}
+
+// suiteSlotAt is slotAt for a slot of the suites.
+func suiteSlotAt(t *TypeObject, off uintptr) unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(t.TypeSlots), off-suiteSlots))
 }
 
 // setSlotAt stores the function value pointer f in the slot at off of t.
 func setSlotAt(t *TypeObject, off uintptr, f unsafe.Pointer) {
+	if off >= suiteSlots {
+		if suiteSlotAt(t, off) != f {
+			*(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(t.OwnSlots()), off-suiteSlots)) = f
+		}
+		return
+	}
 	*(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(t), off)) = f
 }
 
 // asFunc converts the function value pointer p to the function type F.
 func asFunc[F any](p unsafe.Pointer) F { return *(*F)(unsafe.Pointer(&p)) }
 
-// Offsets of the slots in TypeObject.
-var (
+// The offsets of the slots (slotAt).
+const (
 	offTpRepr        = unsafe.Offsetof(TypeObject{}.TpRepr)
 	offTpHash        = unsafe.Offsetof(TypeObject{}.TpHash)
 	offTpCall        = unsafe.Offsetof(TypeObject{}.TpCall)
@@ -74,76 +92,60 @@ var (
 	offTpNew         = unsafe.Offsetof(TypeObject{}.TpNew)
 	offTpFinalize    = unsafe.Offsetof(TypeObject{}.TpFinalize)
 
-	offAmAwait = unsafe.Offsetof(TypeObject{}.AmAwait)
-	offAmAiter = unsafe.Offsetof(TypeObject{}.AmAiter)
-	offAmAnext = unsafe.Offsetof(TypeObject{}.AmAnext)
-	offAmSend  = unsafe.Offsetof(TypeObject{}.AmSend)
+	offAmAwait = suiteSlots + unsafe.Offsetof(TypeSlots{}.AmAwait)
+	offAmAiter = suiteSlots + unsafe.Offsetof(TypeSlots{}.AmAiter)
+	offAmAnext = suiteSlots + unsafe.Offsetof(TypeSlots{}.AmAnext)
+	offAmSend  = suiteSlots + unsafe.Offsetof(TypeSlots{}.AmSend)
 
-	offNbAdd                   = unsafe.Offsetof(TypeObject{}.NbAdd)
-	offNbSubtract              = unsafe.Offsetof(TypeObject{}.NbSubtract)
-	offNbMultiply              = unsafe.Offsetof(TypeObject{}.NbMultiply)
-	offNbRemainder             = unsafe.Offsetof(TypeObject{}.NbRemainder)
-	offNbDivmod                = unsafe.Offsetof(TypeObject{}.NbDivmod)
-	offNbPower                 = unsafe.Offsetof(TypeObject{}.NbPower)
-	offNbNegative              = unsafe.Offsetof(TypeObject{}.NbNegative)
-	offNbPositive              = unsafe.Offsetof(TypeObject{}.NbPositive)
-	offNbAbsolute              = unsafe.Offsetof(TypeObject{}.NbAbsolute)
-	offNbBool                  = unsafe.Offsetof(TypeObject{}.NbBool)
-	offNbInvert                = unsafe.Offsetof(TypeObject{}.NbInvert)
-	offNbLshift                = unsafe.Offsetof(TypeObject{}.NbLshift)
-	offNbRshift                = unsafe.Offsetof(TypeObject{}.NbRshift)
-	offNbAnd                   = unsafe.Offsetof(TypeObject{}.NbAnd)
-	offNbXor                   = unsafe.Offsetof(TypeObject{}.NbXor)
-	offNbOr                    = unsafe.Offsetof(TypeObject{}.NbOr)
-	offNbInt                   = unsafe.Offsetof(TypeObject{}.NbInt)
-	offNbFloat                 = unsafe.Offsetof(TypeObject{}.NbFloat)
-	offNbInplaceAdd            = unsafe.Offsetof(TypeObject{}.NbInplaceAdd)
-	offNbInplaceSubtract       = unsafe.Offsetof(TypeObject{}.NbInplaceSubtract)
-	offNbInplaceMultiply       = unsafe.Offsetof(TypeObject{}.NbInplaceMultiply)
-	offNbInplaceRemainder      = unsafe.Offsetof(TypeObject{}.NbInplaceRemainder)
-	offNbInplacePower          = unsafe.Offsetof(TypeObject{}.NbInplacePower)
-	offNbInplaceLshift         = unsafe.Offsetof(TypeObject{}.NbInplaceLshift)
-	offNbInplaceRshift         = unsafe.Offsetof(TypeObject{}.NbInplaceRshift)
-	offNbInplaceAnd            = unsafe.Offsetof(TypeObject{}.NbInplaceAnd)
-	offNbInplaceXor            = unsafe.Offsetof(TypeObject{}.NbInplaceXor)
-	offNbInplaceOr             = unsafe.Offsetof(TypeObject{}.NbInplaceOr)
-	offNbFloorDivide           = unsafe.Offsetof(TypeObject{}.NbFloorDivide)
-	offNbTrueDivide            = unsafe.Offsetof(TypeObject{}.NbTrueDivide)
-	offNbInplaceFloorDivide    = unsafe.Offsetof(TypeObject{}.NbInplaceFloorDivide)
-	offNbInplaceTrueDivide     = unsafe.Offsetof(TypeObject{}.NbInplaceTrueDivide)
-	offNbIndex                 = unsafe.Offsetof(TypeObject{}.NbIndex)
-	offNbMatrixMultiply        = unsafe.Offsetof(TypeObject{}.NbMatrixMultiply)
-	offNbInplaceMatrixMultiply = unsafe.Offsetof(TypeObject{}.NbInplaceMatrixMultiply)
+	offNbAdd                   = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbAdd)
+	offNbSubtract              = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbSubtract)
+	offNbMultiply              = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbMultiply)
+	offNbRemainder             = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbRemainder)
+	offNbDivmod                = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbDivmod)
+	offNbPower                 = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbPower)
+	offNbNegative              = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbNegative)
+	offNbPositive              = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbPositive)
+	offNbAbsolute              = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbAbsolute)
+	offNbBool                  = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbBool)
+	offNbInvert                = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInvert)
+	offNbLshift                = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbLshift)
+	offNbRshift                = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbRshift)
+	offNbAnd                   = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbAnd)
+	offNbXor                   = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbXor)
+	offNbOr                    = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbOr)
+	offNbInt                   = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInt)
+	offNbFloat                 = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbFloat)
+	offNbInplaceAdd            = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceAdd)
+	offNbInplaceSubtract       = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceSubtract)
+	offNbInplaceMultiply       = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceMultiply)
+	offNbInplaceRemainder      = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceRemainder)
+	offNbInplacePower          = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplacePower)
+	offNbInplaceLshift         = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceLshift)
+	offNbInplaceRshift         = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceRshift)
+	offNbInplaceAnd            = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceAnd)
+	offNbInplaceXor            = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceXor)
+	offNbInplaceOr             = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceOr)
+	offNbFloorDivide           = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbFloorDivide)
+	offNbTrueDivide            = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbTrueDivide)
+	offNbInplaceFloorDivide    = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceFloorDivide)
+	offNbInplaceTrueDivide     = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceTrueDivide)
+	offNbIndex                 = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbIndex)
+	offNbMatrixMultiply        = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbMatrixMultiply)
+	offNbInplaceMatrixMultiply = suiteSlots + unsafe.Offsetof(TypeSlots{}.NbInplaceMatrixMultiply)
 
-	offMpLength       = unsafe.Offsetof(TypeObject{}.MpLength)
-	offMpSubscript    = unsafe.Offsetof(TypeObject{}.MpSubscript)
-	offMpAssSubscript = unsafe.Offsetof(TypeObject{}.MpAssSubscript)
+	offMpLength       = suiteSlots + unsafe.Offsetof(TypeSlots{}.MpLength)
+	offMpSubscript    = suiteSlots + unsafe.Offsetof(TypeSlots{}.MpSubscript)
+	offMpAssSubscript = suiteSlots + unsafe.Offsetof(TypeSlots{}.MpAssSubscript)
 
-	offSqLength        = unsafe.Offsetof(TypeObject{}.SqLength)
-	offSqConcat        = unsafe.Offsetof(TypeObject{}.SqConcat)
-	offSqRepeat        = unsafe.Offsetof(TypeObject{}.SqRepeat)
-	offSqItem          = unsafe.Offsetof(TypeObject{}.SqItem)
-	offSqAssItem       = unsafe.Offsetof(TypeObject{}.SqAssItem)
-	offSqContains      = unsafe.Offsetof(TypeObject{}.SqContains)
-	offSqInplaceConcat = unsafe.Offsetof(TypeObject{}.SqInplaceConcat)
-	offSqInplaceRepeat = unsafe.Offsetof(TypeObject{}.SqInplaceRepeat)
+	offSqLength        = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqLength)
+	offSqConcat        = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqConcat)
+	offSqRepeat        = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqRepeat)
+	offSqItem          = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqItem)
+	offSqAssItem       = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqAssItem)
+	offSqContains      = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqContains)
+	offSqInplaceConcat = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqInplaceConcat)
+	offSqInplaceRepeat = suiteSlots + unsafe.Offsetof(TypeSlots{}.SqInplaceRepeat)
 )
-
-// inheritableSuiteSlots are the slots of the number, async, sequence and
-// mapping suites, which inherit_slots copies.
-var inheritableSuiteSlots = []uintptr{
-	offNbAdd, offNbSubtract, offNbMultiply, offNbRemainder, offNbDivmod, offNbPower,
-	offNbNegative, offNbPositive, offNbAbsolute, offNbBool, offNbInvert, offNbLshift,
-	offNbRshift, offNbAnd, offNbXor, offNbOr, offNbInt, offNbFloat, offNbInplaceAdd,
-	offNbInplaceSubtract, offNbInplaceMultiply, offNbInplaceRemainder, offNbInplacePower,
-	offNbInplaceLshift, offNbInplaceRshift, offNbInplaceAnd, offNbInplaceXor, offNbInplaceOr,
-	offNbTrueDivide, offNbFloorDivide, offNbInplaceTrueDivide, offNbInplaceFloorDivide,
-	offNbIndex, offNbMatrixMultiply, offNbInplaceMatrixMultiply,
-	offAmAwait, offAmAiter, offAmAnext,
-	offSqLength, offSqConcat, offSqRepeat, offSqItem, offSqAssItem, offSqContains,
-	offSqInplaceConcat, offSqInplaceRepeat,
-	offMpLength, offMpSubscript, offMpAssSubscript,
-}
 
 // check_num_args checks that args has n items.
 func check_num_args(ts *ThreadState, args *TupleObject, n int) bool {
@@ -766,8 +768,8 @@ func method_is_overloaded(ts *ThreadState, left, right Value, name *StrObject) i
 // (SLOT1BINFULL): self's dunder, and other's rdunder when other's type
 // uses the same slot function testfunc.
 func slot1binfull(ts *ThreadState, self, other Value, slot uintptr, testfunc unsafe.Pointer, dunder, rdunder *StrObject) Value {
-	doOther := !Py_IS_TYPE(self, Py_TYPE(other)) && slotAt(Py_TYPE(other), slot) == testfunc
-	if slotAt(Py_TYPE(self), slot) == testfunc {
+	doOther := !Py_IS_TYPE(self, Py_TYPE(other)) && suiteSlotAt(Py_TYPE(other), slot) == testfunc
+	if suiteSlotAt(Py_TYPE(self), slot) == testfunc {
 		if doOther && PyType_IsSubtype(Py_TYPE(other), Py_TYPE(self)) {
 			ok := method_is_overloaded(ts, self, other, rdunder)
 			if ok < 0 {
@@ -1371,15 +1373,19 @@ func bufferwrapper_releasebuf(ts *ThreadState, self Value, view *Py_buffer) {
 // bf_releasebuffer).
 var _PyBufferWrapper_Type TypeObject
 
+var bufferWrapper_slots = TypeSlots{
+	PyBufferProcs: PyBufferProcs{ // bufferwrapper_as_buffer
+		BfReleasebuffer: bufferwrapper_releasebuf,
+	},
+}
+
 func init() {
 	_PyBufferWrapper_Type = TypeObject{
 		TpName:      "_buffer_wrapper",
 		TpBasicsize: 32, // sizeof(PyBufferWrapper) of a 64-bit build
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		PyBufferProcs: PyBufferProcs{ // bufferwrapper_as_buffer
-			BfReleasebuffer: bufferwrapper_releasebuf,
-		},
-		layout: layoutOf[PyBufferWrapper](0),
+		TypeSlots:   &bufferWrapper_slots,
+		layout:      layoutOf[PyBufferWrapper](0),
 	}
 	registerStaticType(&_PyBufferWrapper_Type)
 }
@@ -1748,6 +1754,10 @@ func init() {
 		if first := slotdefsByName[p.name][0]; first != p {
 			p.nameBit = first.nameBit
 		}
+		if i == 0 || p.offset != slotdefs[i-1].offset {
+			slotGroups = append(slotGroups, slotGroup{first: i, offset: p.offset})
+		}
+		slotGroups[len(slotGroups)-1].names[p.nameBit/64] |= 1 << (p.nameBit % 64)
 	}
 }
 
@@ -1770,6 +1780,21 @@ type slotNameSet [4]uint64
 func (s *slotNameSet) has(p *wrapperbase) bool {
 	return s[p.nameBit/64]&(1<<(p.nameBit%64)) != 0
 }
+
+func (s *slotNameSet) hasAny(o *slotNameSet) bool {
+	return s[0]&o[0]|s[1]&o[1]|s[2]&o[2]|s[3]&o[3] != 0
+}
+
+// slotGroup is the slotdefs of one slot, which are next to each other: the index of
+// the first and the names of all.
+type slotGroup struct {
+	first  int
+	offset uintptr
+	names  slotNameSet
+}
+
+// slotGroups are the groups of slotdefs.
+var slotGroups []slotGroup
 
 // slotNamesOf returns the names of slotdefs that a dict of the MRO of t has, or
 // all of them when it cannot tell. orochi: a class has few of them, and C looks
@@ -2040,9 +2065,14 @@ func update_subclasses(ts *ThreadState, t *TypeObject, attrName *StrObject, pp [
 // the class overrides in its dict.
 func fixup_slot_dispatchers(ts *ThreadState, t *TypeObject) {
 	names := slotNamesOf(ts, t)
-	for i := 0; i < len(slotdefs); {
-		i = update_one_slot(ts, t, i, &names)
+	for i := range slotGroups {
+		if g := &slotGroups[i]; names.hasAny(&g.names) || g.offset == offTpIternext {
+			update_one_slot(ts, t, g.first, &names)
+		} else {
+			setSlotAt(t, g.offset, nil) // as update_one_slot does without a name
+		}
 	}
+	shareBaseSlots(t)
 }
 
 // update_all_slots updates every slot of type.

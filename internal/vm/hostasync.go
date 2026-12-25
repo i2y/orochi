@@ -1120,6 +1120,13 @@ var (
 	hostPort_drainDef            PyMethodDef
 )
 
+var hostCall_slots = TypeSlots{
+	PyAsyncMethods: PyAsyncMethods{
+		AmAwait: PyObject_SelfIter,
+		AmSend:  hostCall_send,
+	},
+}
+
 func init() {
 	const flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_DISALLOW_INSTANTIATION
 	hostCall_Type = TypeObject{
@@ -1129,10 +1136,7 @@ func init() {
 		TpFlags:     flags,
 		TpIter:      PyObject_SelfIter,
 		TpIternext:  hostCall_iternext,
-		PyAsyncMethods: PyAsyncMethods{
-			AmAwait: PyObject_SelfIter,
-			AmSend:  hostCall_send,
-		},
+		TypeSlots:   &hostCall_slots,
 		TpMethods: []PyMethodDef{
 			{MlName: "send", MlMeth: methO(hostCall_send_method), MlFlags: METH_O},
 			{MlName: "throw", MlMeth: methFastcall(hostCall_throw), MlFlags: METH_FASTCALL},

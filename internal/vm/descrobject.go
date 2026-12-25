@@ -1924,17 +1924,21 @@ var property_getsetlist = []PyGetSetDef{
 	{Name: "__isabstractmethod__", Get: property_get___isabstractmethod__},
 }
 
+var dictProxy_slots = TypeSlots{
+	PyNumberMethods:   mappingproxy_as_number,
+	PySequenceMethods: mappingproxy_as_sequence,
+	PyMappingMethods:  mappingproxy_as_mapping,
+}
+
 func init() {
 	PyDictProxy_Type = TypeObject{
-		TpName:            "mappingproxy",
-		TpBasicsize:       24, // sizeof(mappingproxyobject)
-		TpRepr:            mappingproxy_repr,
-		PyNumberMethods:   mappingproxy_as_number,
-		PySequenceMethods: mappingproxy_as_sequence,
-		PyMappingMethods:  mappingproxy_as_mapping,
-		TpHash:            mappingproxy_hash,
-		TpStr:             mappingproxy_str,
-		TpGetattro:        PyObject_GenericGetAttr,
+		TpName:      "mappingproxy",
+		TpBasicsize: 24, // sizeof(mappingproxyobject)
+		TpRepr:      mappingproxy_repr,
+		TypeSlots:   &dictProxy_slots,
+		TpHash:      mappingproxy_hash,
+		TpStr:       mappingproxy_str,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_MAPPING,
 		TpDoc:         mappingproxy_new__doc__,

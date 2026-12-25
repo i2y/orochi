@@ -223,6 +223,15 @@ This section follows Ekuma's approach where Go and Python allow it.
   `tp_*`/`nb_*`/`sq_*`/`mp_*`), filled with Go functions for built-in types and with wrappers
   that call the dunder methods for classes that define them; assigning a dunder to a class
   updates the slots of the class and its subclasses, as `update_slot` does.
+- The number, sequence, mapping, async and buffer slots of a type are in a struct of their own,
+  `TypeSlots` (`typeslots_share.go`), 424 of the 896 bytes that a class would have with them. Most
+  classes fill the same of these slots as their base, so they point to the struct of the base, and
+  all types that fill none point to one empty struct. A struct that several types point to is never
+  written again: `OwnSlots`, through which every write goes, first gives the type a copy of its own.
+  So an assignment to a base reaches a subclass only through the walk of `update_slot`, and an
+  assignment to a subclass never reaches its base. The structs of the static types are package
+  data, and shared for good once the static types are ready, so interpreters that run at the same
+  time only read them.
 - Fast paths for exact built-in types (Ekuma's "quiet" layer): an operation on an exact `int`,
   `float`, `str`, `list`, `dict`, ... runs Go code directly and never calls Python code; any
   other operand takes the full protocol (`__add__`/`__radd__` with the subclass rule,

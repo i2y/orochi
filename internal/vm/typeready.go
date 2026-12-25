@@ -251,8 +251,9 @@ func overrides_hash(ts *ThreadState, t *TypeObject) int {
 // slot is copied only when base defines it (it differs from base's base).
 //
 // orochi: every type has the number, sequence, mapping and async suites,
-// which CPython's static types may lack (and then do not inherit).
-func inherit_slots(ts *ThreadState, t, base *TypeObject) int {
+// which CPython's static types may lack (and then do not inherit). suites
+// are those that t gets when all bases have been here (type_ready_inherit).
+func inherit_slots(ts *ThreadState, t, base *TypeObject, suites *TypeSlots) int {
 	basebase := base.TpBase
 	copySlot := func(off uintptr) {
 		if slotAt(t, off) == nil {
@@ -262,12 +263,7 @@ func inherit_slots(ts *ThreadState, t, base *TypeObject) int {
 			}
 		}
 	}
-	for _, off := range inheritableSuiteSlots {
-		copySlot(off)
-	}
-	// COPYBUF (the buffer suite; offsets in buffer.go)
-	copySlot(offBfGetbuffer)
-	copySlot(offBfReleasebuffer)
+	inheritSuites(suites, base)
 	if t.TpGetattro == nil {
 		t.TpGetattro = base.TpGetattro
 	}
@@ -464,16 +460,18 @@ func type_ready_inherit(ts *ThreadState, t *TypeObject) int {
 		inherit_special(t, base)
 	}
 	// Inherit slots
+	suites := *t.TypeSlots
 	mro := t.TpMro.ObItem
 	for i := 1; i < len(mro); i++ {
 		b := mro[i]
 		if PyType_Check(b) {
-			if inherit_slots(ts, t, asType(b)) < 0 {
+			if inherit_slots(ts, t, asType(b), &suites) < 0 {
 				return -1
 			}
 			inherit_patma_flags(t, asType(b))
 		}
 	}
+	setInheritedSuites(t, &suites)
 	return 0
 }
 
@@ -576,6 +574,9 @@ func type_ready(ts *ThreadState, t *TypeObject) int {
 	defer stop_readying(t)
 	if type_ready_pre_checks(ts, t) < 0 {
 		return -1
+	}
+	if t.TypeSlots == nil {
+		t.TypeSlots = &emptyTypeSlots
 	}
 	// Initialize tp_dict: _PyType_IsReady() tests if tp_dict != NULL
 	type_ready_set_dict(t)

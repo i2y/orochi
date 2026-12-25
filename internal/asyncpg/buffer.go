@@ -242,7 +242,7 @@ func writeBufferSlots(t *vm.TypeObject) {
 		}
 		return vm.ValueOf(newWriteBuffer(ts))
 	}
-	t.BfGetbuffer = func(ts *TS, self Value, view *vm.Py_buffer, flags int) int {
+	t.OwnSlots().BfGetbuffer = func(ts *TS, self Value, view *vm.Py_buffer, flags int) int {
 		b := vm.ObjectOf[writeBuffer](self)
 		if vm.PyBuffer_FillInfo(ts, view, self, b.buf, 1, flags) < 0 {
 			return -1
@@ -255,7 +255,7 @@ func writeBufferSlots(t *vm.TypeObject) {
 		s, ok := vm.PyBytes_AsString(ts, data)
 		return done(ok && b.writable(ts) && b.write(ts, s))
 	})}
-	t.BfReleasebuffer = func(_ *TS, self Value, _ *vm.Py_buffer) { vm.ObjectOf[writeBuffer](self).views-- }
+	t.OwnSlots().BfReleasebuffer = func(_ *TS, self Value, _ *vm.Py_buffer) { vm.ObjectOf[writeBuffer](self).views-- }
 }
 
 /* ----- ReadBuffer */

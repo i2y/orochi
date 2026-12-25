@@ -356,6 +356,25 @@ func decRichcompare(ts *ThreadState, v, w Value, op int) Value {
 	return PyBool_FromLong(res)
 }
 
+var dec_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbAdd:         nmDecAddWord,
+		NbSubtract:    nmDecSubWord,
+		NbMultiply:    nmDecMulWord,
+		NbRemainder:   nmDecRem,
+		NbDivmod:      nmDecDivmod,
+		NbNegative:    nmDecNegative,
+		NbPositive:    nmDecPositive,
+		NbAbsolute:    nmDecAbsolute,
+		NbBool:        nmDecBool,
+		NbInt:         nmDecAsLong,
+		NbFloat:       decAsFloat,
+		NbFloorDivide: nmDecFloorDiv,
+		NbTrueDivide:  nmDecDiv,
+		NbPower:       nmDecPower,
+	},
+}
+
 func init() {
 	_init_global_state()
 	PyDec_Type = TypeObject{
@@ -472,24 +491,9 @@ func init() {
 				return PyDec_FromMpd(ts, mpdec.Settriple(mpdec.MPD_POS, 0, 0), nil)
 			}},
 		},
-		TpNew:  decNew,
-		layout: layoutOf[PyDecObject](0),
-		PyNumberMethods: PyNumberMethods{
-			NbAdd:         nmDecAddWord,
-			NbSubtract:    nmDecSubWord,
-			NbMultiply:    nmDecMulWord,
-			NbRemainder:   nmDecRem,
-			NbDivmod:      nmDecDivmod,
-			NbNegative:    nmDecNegative,
-			NbPositive:    nmDecPositive,
-			NbAbsolute:    nmDecAbsolute,
-			NbBool:        nmDecBool,
-			NbInt:         nmDecAsLong,
-			NbFloat:       decAsFloat,
-			NbFloorDivide: nmDecFloorDiv,
-			NbTrueDivide:  nmDecDiv,
-			NbPower:       nmDecPower,
-		},
+		TpNew:     decNew,
+		layout:    layoutOf[PyDecObject](0),
+		TypeSlots: &dec_slots,
 	}
 	registerStaticType(&PyDec_Type)
 }

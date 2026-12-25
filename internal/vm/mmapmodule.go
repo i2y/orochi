@@ -1545,6 +1545,23 @@ func PyInit_mmap(ts *ThreadState) Value {
 	return PyModule_FromDef(ts, &mmapmodule)
 }
 
+var mmap_object_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{
+		SqLength:  mmap_length,
+		SqItem:    mmap_item,
+		SqAssItem: mmap_ass_item,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       mmap_length,
+		MpSubscript:    mmap_subscript,
+		MpAssSubscript: mmap_ass_subscript,
+	},
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer:     mmap_buffer_getbuf,
+		BfReleasebuffer: mmap_buffer_releasebuf,
+	},
+}
+
 func init() {
 	mmap_object_type = TypeObject{
 		TpName:      "mmap.mmap",
@@ -1561,24 +1578,11 @@ func init() {
 		TpNew:            new_mmap_object,
 
 		/* as sequence */
-		PySequenceMethods: PySequenceMethods{
-			SqLength:  mmap_length,
-			SqItem:    mmap_item,
-			SqAssItem: mmap_ass_item,
-		},
+		TypeSlots: &mmap_object_slots,
 
 		/* as mapping */
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       mmap_length,
-			MpSubscript:    mmap_subscript,
-			MpAssSubscript: mmap_ass_subscript,
-		},
 
 		/* as buffer */
-		PyBufferProcs: PyBufferProcs{
-			BfGetbuffer:     mmap_buffer_getbuf,
-			BfReleasebuffer: mmap_buffer_releasebuf,
-		},
 
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,

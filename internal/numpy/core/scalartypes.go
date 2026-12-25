@@ -315,6 +315,24 @@ func is_anyscalar_exact(obj vm.Value) bool {
 
 // gentype_alloc is not needed: the vm's PyType_GenericAlloc allocates.
 
+var boolArrType_slots = vm.TypeSlots{
+	PyNumberMethods: vm.PyNumberMethods{
+		NbBool:  bool_arrtype_nonzero,
+		NbInt:   bool_int,
+		NbFloat: bool_float,
+		NbIndex: bool_index,
+	},
+}
+
+var longArrType_slots = vm.TypeSlots{
+	PyNumberMethods: vm.PyNumberMethods{
+		NbBool:  long_bool,
+		NbInt:   long_int,
+		NbFloat: long_float,
+		NbIndex: long_int,
+	},
+}
+
 // initScalarTypes fills in and registers the scalar types (C's static
 // definitions and the parts of setup_scalartypes that set bases).
 func initScalarTypes() {
@@ -350,12 +368,7 @@ func initScalarTypes() {
 		TpBase:      &PyGenericArrType_Type,
 		TpRepr:      genbool_type_repr,
 		TpStr:       genbool_type_str,
-		PyNumberMethods: vm.PyNumberMethods{
-			NbBool:  bool_arrtype_nonzero,
-			NbInt:   bool_int,
-			NbFloat: bool_float,
-			NbIndex: bool_index,
-		},
+		TypeSlots:   &boolArrType_slots,
 	}
 	vm.SetLayout(&PyBoolArrType_Type, vm.LayoutOf[PyBoolScalarObject](0))
 	PyLongArrType_Type = vm.TypeObject{
@@ -365,12 +378,7 @@ func initScalarTypes() {
 		TpBase:      &PySignedIntegerArrType_Type,
 		TpRepr:      genint_type_repr,
 		TpStr:       genint_type_str,
-		PyNumberMethods: vm.PyNumberMethods{
-			NbBool:  long_bool,
-			NbInt:   long_int,
-			NbFloat: long_float,
-			NbIndex: long_int,
-		},
+		TypeSlots:   &longArrType_slots,
 	}
 	vm.SetLayout(&PyLongArrType_Type, vm.LayoutOf[PyLongScalarObject](0))
 	PyDoubleArrType_Type = vm.TypeObject{

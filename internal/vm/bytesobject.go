@@ -4452,32 +4452,36 @@ func _PyBytes_Repeat[S ~string | ~[]byte](dest []byte, len_dest int,
 	}
 }
 
+var bytes_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbRemainder: bytes_mod,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   bytes_length,
+		SqConcat:   bytes_concat,
+		SqRepeat:   bytes_repeat,
+		SqItem:     bytes_item,
+		SqContains: bytes_contains,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:    bytes_length,
+		MpSubscript: bytes_subscript,
+	},
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer: bytes_buffer_getbuffer,
+	},
+}
+
 func init() {
 	PyBytes_Type = TypeObject{
 		TpName:      "bytes",
 		TpBasicsize: PyBytesObject_SIZE,
 		TpItemsize:  1, // sizeof(char)
 		TpRepr:      bytes_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbRemainder: bytes_mod,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   bytes_length,
-			SqConcat:   bytes_concat,
-			SqRepeat:   bytes_repeat,
-			SqItem:     bytes_item,
-			SqContains: bytes_contains,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:    bytes_length,
-			MpSubscript: bytes_subscript,
-		},
-		TpHash:     bytes_hash,
-		TpStr:      bytes_str,
-		TpGetattro: PyObject_GenericGetAttr,
-		PyBufferProcs: PyBufferProcs{
-			BfGetbuffer: bytes_buffer_getbuffer,
-		},
+		TypeSlots:   &bytes_slots,
+		TpHash:      bytes_hash,
+		TpStr:       bytes_str,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_BYTES_SUBCLASS |
 			_Py_TPFLAGS_MATCH_SELF,

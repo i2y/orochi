@@ -2883,37 +2883,41 @@ const long_doc = "int([x]) -> integer\n" +
 	">>> int('0b100', base=0)\n" +
 	"4"
 
+var long_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbAdd:         long_add,
+		NbSubtract:    long_sub,
+		NbMultiply:    long_mul,
+		NbRemainder:   long_mod,
+		NbDivmod:      long_divmod,
+		NbPower:       long_pow,
+		NbNegative:    long_neg,
+		NbPositive:    long_long,
+		NbAbsolute:    long_abs,
+		NbBool:        long_bool,
+		NbInvert:      long_invert,
+		NbLshift:      long_lshift,
+		NbRshift:      long_rshift,
+		NbAnd:         long_and,
+		NbXor:         long_xor,
+		NbOr:          long_or,
+		NbInt:         long_long,
+		NbFloat:       long_float,
+		NbFloorDivide: long_div,
+		NbTrueDivide:  long_true_divide,
+		NbIndex:       long_long,
+	},
+}
+
 func init() {
 	PyLong_Type = TypeObject{
 		TpName:      "int",
 		TpBasicsize: 24, // offsetof(PyLongObject, long_value.ob_digit)
 		TpItemsize:  4,  // sizeof(digit)
 		TpRepr:      long_to_decimal_string,
-		PyNumberMethods: PyNumberMethods{
-			NbAdd:         long_add,
-			NbSubtract:    long_sub,
-			NbMultiply:    long_mul,
-			NbRemainder:   long_mod,
-			NbDivmod:      long_divmod,
-			NbPower:       long_pow,
-			NbNegative:    long_neg,
-			NbPositive:    long_long,
-			NbAbsolute:    long_abs,
-			NbBool:        long_bool,
-			NbInvert:      long_invert,
-			NbLshift:      long_lshift,
-			NbRshift:      long_rshift,
-			NbAnd:         long_and,
-			NbXor:         long_xor,
-			NbOr:          long_or,
-			NbInt:         long_long,
-			NbFloat:       long_float,
-			NbFloorDivide: long_div,
-			NbTrueDivide:  long_true_divide,
-			NbIndex:       long_long,
-		},
-		TpHash:     long_hash,
-		TpGetattro: PyObject_GenericGetAttr,
+		TypeSlots:   &long_slots,
+		TpHash:      long_hash,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_LONG_SUBCLASS |
 			_Py_TPFLAGS_MATCH_SELF,

@@ -4118,6 +4118,22 @@ func PyInit__elementtree(ts *ThreadState) Value {
 // xml.etree.ElementTree.XMLParser.
 var ElementType, ElementIterType, TreeBuilderType, XMLParserType TypeObject
 
+var element_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{
+		SqLength:  element_length,
+		SqItem:    element_getitem,
+		SqAssItem: element_setitem,
+	},
+	PyNumberMethods: PyNumberMethods{
+		NbBool: element_bool,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       element_length,
+		MpSubscript:    element_subscr,
+		MpAssSubscript: element_ass_subscr,
+	},
+}
+
 func init() {
 	// elementiter_spec and elementiter_slots.
 	ElementIterType = TypeObject{
@@ -4146,19 +4162,7 @@ func init() {
 		TpNew:            element_new,
 		TpVectorcall:     elementVectorcall,
 		TpWeaklistoffset: 48, // offsetof(ElementObject, weakreflist): element_members
-		PySequenceMethods: PySequenceMethods{
-			SqLength:  element_length,
-			SqItem:    element_getitem,
-			SqAssItem: element_setitem,
-		},
-		PyNumberMethods: PyNumberMethods{
-			NbBool: element_bool,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       element_length,
-			MpSubscript:    element_subscr,
-			MpAssSubscript: element_ass_subscr,
-		},
+		TypeSlots:        &element_slots,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE,
 		layout: layoutOfWeak(0, func(e *ElementObject) **weakrefList { return &e.weakreflist }),

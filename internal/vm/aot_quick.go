@@ -250,7 +250,7 @@ func AOTQuickTruth(v Value) (r, ok bool) {
 	n, ok := AOTQuickLen(v)
 	if !ok && v.O != nil {
 		tp := v.O.ObType
-		none := tp.NbBool == nil && tp.MpLength == nil && tp.SqLength == nil
+		none := !tp.hasTruth()
 		return none, none
 	}
 	return n != 0, ok

@@ -1401,18 +1401,22 @@ func mutablemapping_update(ts *ThreadState, self Value, args *TupleObject, kwarg
 	return Py_None
 }
 
+var oDict_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbOr:        odict_or,
+		NbInplaceOr: odict_inplace_or,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpAssSubscript: odict_mp_ass_sub,
+	},
+}
+
 func init() {
 	PyODict_Type = TypeObject{
-		TpName:      "collections.OrderedDict",
-		TpBasicsize: sizeofPyODictObject,
-		TpRepr:      odict_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbOr:        odict_or,
-			NbInplaceOr: odict_inplace_or,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpAssSubscript: odict_mp_ass_sub,
-		},
+		TpName:        "collections.OrderedDict",
+		TpBasicsize:   sizeofPyODictObject,
+		TpRepr:        odict_repr,
+		TypeSlots:     &oDict_slots,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC,
 		TpDoc:         odict_doc,
 		TpRichcompare: odict_richcompare,

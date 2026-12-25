@@ -16,7 +16,7 @@ type boxedNumber struct {
 	number Value
 }
 
-var boxedNumber_Type = TypeObject{TpName: "boxed number"}
+var boxedNumber_Type = TypeObject{TpName: "boxed number", TypeSlots: &emptyTypeSlots}
 
 // valueRefOf returns v as a valueRef.
 func valueRefOf(v Value) valueRef {

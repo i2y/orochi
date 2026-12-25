@@ -1121,25 +1121,29 @@ var (
 		MlFlags: METH_NOARGS, MlDoc: tuple___getnewargs____doc__}
 )
 
+var tuple_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   tuple_length,
+		SqConcat:   tuple_concat,
+		SqRepeat:   tuple_repeat,
+		SqItem:     tuple_item,
+		SqContains: tuple_contains,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:    tuple_length,
+		MpSubscript: tuple_subscript,
+	},
+}
+
 func init() {
 	PyTuple_Type = TypeObject{
 		TpName:      "tuple",
 		TpBasicsize: sizeofPyTupleObject - sizeofPyObjectPtr,
 		TpItemsize:  sizeofPyObjectPtr,
 		TpRepr:      tuple_repr,
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   tuple_length,
-			SqConcat:   tuple_concat,
-			SqRepeat:   tuple_repeat,
-			SqItem:     tuple_item,
-			SqContains: tuple_contains,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:    tuple_length,
-			MpSubscript: tuple_subscript,
-		},
-		TpHash:     tuple_hash,
-		TpGetattro: PyObject_GenericGetAttr,
+		TypeSlots:   &tuple_slots,
+		TpHash:      tuple_hash,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_BASETYPE | Py_TPFLAGS_TUPLE_SUBCLASS |
 			_Py_TPFLAGS_MATCH_SELF | Py_TPFLAGS_SEQUENCE,

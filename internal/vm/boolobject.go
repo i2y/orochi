@@ -152,6 +152,15 @@ func bool_vectorcall(ts *ThreadState, typ Value, args []Value, kwnames *TupleObj
 	return PyBool_FromLong(ok != 0)
 }
 
+var bool_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbAnd:    bool_and,
+		NbXor:    bool_xor,
+		NbOr:     bool_or,
+		NbInvert: bool_invert,
+	},
+}
+
 func init() {
 	PyBool_Type = TypeObject{
 		TpName:  "bool",
@@ -164,12 +173,7 @@ func init() {
 		TpBase:       &PyLong_Type,
 		TpNew:        bool_new,
 		TpVectorcall: bool_vectorcall,
-		PyNumberMethods: PyNumberMethods{
-			NbAnd:    bool_and,
-			NbXor:    bool_xor,
-			NbOr:     bool_or,
-			NbInvert: bool_invert,
-		},
+		TypeSlots:    &bool_slots,
 	}
 	_Py_FalseStruct = LongObject{Object: Object{ObType: &PyBool_Type}, small: 0}
 	_Py_TrueStruct = LongObject{Object: Object{ObType: &PyBool_Type}, small: 1}

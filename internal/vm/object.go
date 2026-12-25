@@ -233,14 +233,14 @@ func PyObject_IsTrue(ts *ThreadState, v Value) int {
 		}
 		return 0
 	}
-	tp := Py_TYPE(v)
+	s := Py_TYPE(v).TypeSlots
 	var res int
-	if tp.NbBool != nil {
-		res = tp.NbBool(ts, v)
-	} else if tp.MpLength != nil {
-		res = tp.MpLength(ts, v)
-	} else if tp.SqLength != nil {
-		res = tp.SqLength(ts, v)
+	if f := s.NbBool; f != nil {
+		res = f(ts, v)
+	} else if f := s.MpLength; f != nil {
+		res = f(ts, v)
+	} else if f := s.SqLength; f != nil {
+		res = f(ts, v)
 	} else {
 		return 1
 	}
@@ -853,6 +853,18 @@ var (
 	_PyNotImplemented_Type TypeObject
 )
 
+var none_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbBool: none_bool,
+	},
+}
+
+var notImplemented_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbBool: notimplemented_bool,
+	},
+}
+
 func init() {
 	_PyNone_Type = TypeObject{
 		TpName:        "NoneType",
@@ -862,9 +874,7 @@ func init() {
 		TpRichcompare: _Py_BaseObject_RichCompare,
 		TpDoc:         "NoneType()\n--\n\nThe type of the None singleton.",
 		TpNew:         none_new,
-		PyNumberMethods: PyNumberMethods{
-			NbBool: none_bool,
-		},
+		TypeSlots:     &none_slots,
 	}
 	_PyNotImplemented_Type = TypeObject{
 		TpName:  "NotImplementedType",
@@ -874,10 +884,8 @@ func init() {
 		TpMethods: []PyMethodDef{
 			{MlName: "__reduce__", MlMeth: notimplemented_reduce, MlFlags: METH_NOARGS},
 		},
-		TpNew: notimplemented_new,
-		PyNumberMethods: PyNumberMethods{
-			NbBool: notimplemented_bool,
-		},
+		TpNew:     notimplemented_new,
+		TypeSlots: &notImplemented_slots,
 	}
 	_Py_NoneStruct.ObType = &_PyNone_Type
 	_Py_NotImplementedStruct.ObType = &_PyNotImplemented_Type

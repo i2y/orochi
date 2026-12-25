@@ -144,17 +144,21 @@ func sentinel_reduce(ts *ThreadState, op Value) Value { return asSentinel(op).na
 
 const sentinel_doc = "sentinel(name, /, *, repr=None)\n--\n\nCreate a unique sentinel object with the given name."
 
+var sentinel_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{NbOr: _Py_union_type_or},
+}
+
 func init() {
 	PySentinel_Type = TypeObject{
-		TpName:          "sentinel",
-		TpBasicsize:     40,
-		TpRepr:          sentinel_repr,
-		PyNumberMethods: PyNumberMethods{NbOr: _Py_union_type_or},
-		TpHash:          PyObject_GenericHash,
-		TpGetattro:      PyObject_GenericGetAttr,
-		TpFlags:         Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC,
-		TpRichcompare:   _Py_BaseObject_RichCompare,
-		TpDoc:           sentinel_doc,
+		TpName:        "sentinel",
+		TpBasicsize:   40,
+		TpRepr:        sentinel_repr,
+		TypeSlots:     &sentinel_slots,
+		TpHash:        PyObject_GenericHash,
+		TpGetattro:    PyObject_GenericGetAttr,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC,
+		TpRichcompare: _Py_BaseObject_RichCompare,
+		TpDoc:         sentinel_doc,
 		TpMethods: []PyMethodDef{
 			{MlName: "__copy__", MlMeth: methNoargs(sentinel_copy), MlFlags: METH_NOARGS},
 			{MlName: "__deepcopy__", MlMeth: methO(sentinel_deepcopy), MlFlags: METH_O},

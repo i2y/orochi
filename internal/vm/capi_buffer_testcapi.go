@@ -87,18 +87,22 @@ func _PyTestCapi_Init_Buffer(ts *ThreadState, m Value) int {
 	return PyModule_AddObjectRef(ts, m, "testBuf", typeValue(&testcapi_testBufType))
 }
 
+var testcapi_testBuf_slots = TypeSlots{
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer:     testcapi_testbuf_getbuf,
+		BfReleasebuffer: testcapi_testbuf_releasebuf,
+	},
+}
+
 func init() {
 	testcapi_testBufType = TypeObject{
 		TpName:      "testBufType",
 		TpBasicsize: 32, // sizeof(testBufObject)
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
 		TpNew:       testcapi_testbuf_new,
-		PyBufferProcs: PyBufferProcs{
-			BfGetbuffer:     testcapi_testbuf_getbuf,
-			BfReleasebuffer: testcapi_testbuf_releasebuf,
-		},
-		TpMembers: testcapi_testbuf_members,
-		layout:    layoutOf[testcapi_testBufObject](0),
+		TypeSlots:   &testcapi_testBuf_slots,
+		TpMembers:   testcapi_testbuf_members,
+		layout:      layoutOf[testcapi_testBufObject](0),
 	}
 	registerStaticType(&testcapi_testBufType)
 	testcapi_module.add(testcapi_buffer_methods, _PyTestCapi_Init_Buffer)

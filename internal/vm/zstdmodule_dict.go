@@ -211,6 +211,8 @@ func zstdDict_length(ts *ThreadState, ob Value) int {
 
 var zstdDictType TypeObject
 
+var zstdDict_slots = TypeSlots{PySequenceMethods: PySequenceMethods{SqLength: zstdDict_length}}
+
 func init() {
 	zstdDictType = TypeObject{
 		TpName:      "compression.zstd.ZstdDict",
@@ -221,7 +223,7 @@ func init() {
 		TpNew:       zstd_ZstdDict_new,
 		TpRepr:      zstdDict_repr,
 		TpDoc:       zstd_ZstdDict_new__doc__,
-		SqLength:    zstdDict_length,
+		TypeSlots:   &zstdDict_slots,
 		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC,
 		layout:      layoutOf[zstdDict](0),
 	}

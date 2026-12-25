@@ -857,15 +857,17 @@ func PyArray_ByteorderConverter(ts *vm.ThreadState, obj vm.Value, endian *byte) 
 func initDescrType() {
 	PyArrayDescr_TypeFull = PyArray_DTypeMeta{
 		TypeObject: vm.TypeObject{
-			Object:          vm.Object{ObType: &PyArrayDTypeMeta_Type},
-			TpName:          "numpy.dtype",
-			TpBasicsize:     descrSize,
-			TpRepr:          arraydescr_repr,
-			PyNumberMethods: vm.PyNumberMethods{NbBool: descr_nonzero},
-			TpStr:           arraydescr_str,
-			TpFlags:         vm.Py_TPFLAGS_DEFAULT | vm.Py_TPFLAGS_BASETYPE,
-			TpRichcompare:   arraydescr_richcompare,
-			TpHash:          arraydescr_hash,
+			Object:      vm.Object{ObType: &PyArrayDTypeMeta_Type},
+			TpName:      "numpy.dtype",
+			TpBasicsize: descrSize,
+			TpRepr:      arraydescr_repr,
+			TypeSlots: &vm.TypeSlots{
+				PyNumberMethods: vm.PyNumberMethods{NbBool: descr_nonzero},
+			},
+			TpStr:         arraydescr_str,
+			TpFlags:       vm.Py_TPFLAGS_DEFAULT | vm.Py_TPFLAGS_BASETYPE,
+			TpRichcompare: arraydescr_richcompare,
+			TpHash:        arraydescr_hash,
 			TpMethods: []vm.PyMethodDef{
 				{MlName: "__reduce__", MlMeth: vm.MethNoargs(arraydescr_reduce), MlFlags: vm.METH_NOARGS},
 				{MlName: "newbyteorder", MlMeth: vm.MethVarargs(arraydescr_newbyteorder), MlFlags: vm.METH_VARARGS},

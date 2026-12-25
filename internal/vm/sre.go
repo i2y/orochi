@@ -4665,6 +4665,10 @@ func PyInit__sre(ts *ThreadState) Value {
 	return PyModule_FromDef(ts, &sremodule)
 }
 
+var match_slots = TypeSlots{
+	PyMappingMethods: PyMappingMethods{MpSubscript: match_getitem},
+}
+
 func init() {
 	// pattern_slots and pattern_spec.
 	Pattern_Type = TypeObject{
@@ -4704,8 +4708,8 @@ func init() {
 		 * Match objects do not support length or assignment, but do support
 		 * __getitem__.
 		 */
-		PyMappingMethods: PyMappingMethods{MpSubscript: match_getitem},
-		layout:           layoutOf[MatchObject](0),
+		TypeSlots: &match_slots,
+		layout:    layoutOf[MatchObject](0),
 	}
 
 	// scanner_slots and scanner_spec.

@@ -2758,7 +2758,7 @@ var futureTypeSpec = PyType_Spec{
 		t.TpNew = PyType_GenericNew
 		t.TpFinalize = FutureObj_finalize
 		t.TpVectorcall = asyncioFutureVectorcall
-		t.AmAwait = future_new_iter
+		t.OwnSlots().AmAwait = future_new_iter
 	},
 	layout: layoutOfWeak(unsafe.Offsetof(FutureObj{}.dict),
 		func(o *FutureObj) **weakrefList { return &o.weakreflist }),
@@ -2780,7 +2780,7 @@ var taskTypeSpec = PyType_Spec{
 		t.TpNew = PyType_GenericNew
 		t.TpFinalize = TaskObj_finalize
 		t.TpVectorcall = asyncioTaskVectorcall
-		t.AmAwait = future_new_iter
+		t.OwnSlots().AmAwait = future_new_iter
 	},
 	layout: layoutOfWeak(unsafe.Offsetof(TaskObj{}.dict),
 		func(o *TaskObj) **weakrefList { return &o.weakreflist }),
@@ -2795,7 +2795,7 @@ var futureIterTypeSpec = PyType_Spec{
 		t.TpIter = PyObject_SelfIter
 		t.TpIternext = FutureIter_iternext
 		t.TpMethods = futureIterMethods
-		t.AmSend = FutureIter_am_send
+		t.OwnSlots().AmSend = FutureIter_am_send
 	},
 	layout: layoutOf[futureiterobject](0),
 }

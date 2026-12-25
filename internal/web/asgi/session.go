@@ -352,6 +352,10 @@ type host struct{}
 
 var sessionType, receiveType, sendType, callType, workerType vm.TypeObject
 
+var call_slots = vm.TypeSlots{
+	PyAsyncMethods: vm.PyAsyncMethods{AmAwait: vm.PyObject_SelfIter, AmSend: callSend},
+}
+
 func init() {
 	const flags = vm.Py_TPFLAGS_DEFAULT | vm.Py_TPFLAGS_HAVE_GC | vm.Py_TPFLAGS_DISALLOW_INSTANTIATION
 	sessionType = vm.TypeObject{
@@ -383,13 +387,13 @@ func init() {
 	vm.SetLayout(&sendType, vm.NewHostLayout[channel](host{}))
 
 	callType = vm.TypeObject{
-		TpName:         "orochi._asgi.call",
-		TpBasicsize:    64,
-		TpGetattro:     vm.PyObject_GenericGetAttr,
-		TpFlags:        flags,
-		TpIter:         vm.PyObject_SelfIter,
-		TpIternext:     callIternext,
-		PyAsyncMethods: vm.PyAsyncMethods{AmAwait: vm.PyObject_SelfIter, AmSend: callSend},
+		TpName:      "orochi._asgi.call",
+		TpBasicsize: 64,
+		TpGetattro:  vm.PyObject_GenericGetAttr,
+		TpFlags:     flags,
+		TpIter:      vm.PyObject_SelfIter,
+		TpIternext:  callIternext,
+		TypeSlots:   &call_slots,
 		TpMethods: []vm.PyMethodDef{
 			{MlName: "send", MlMeth: vm.MethO(callSendMethod), MlFlags: vm.METH_O},
 			{MlName: "throw", MlMeth: vm.MethFastcall(callThrow), MlFlags: vm.METH_FASTCALL},

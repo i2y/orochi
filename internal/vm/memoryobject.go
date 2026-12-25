@@ -3722,6 +3722,22 @@ func memory_iter(ts *ThreadState, seq Value) Value {
 	return valueOf(it)
 }
 
+var memoryView_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{ // memory_as_sequence
+		SqLength: memory_length,
+		SqItem:   memory_item,
+	},
+	PyMappingMethods: PyMappingMethods{ // memory_as_mapping
+		MpLength:       memory_length,
+		MpSubscript:    memory_subscript,
+		MpAssSubscript: memory_ass_sub,
+	},
+	PyBufferProcs: PyBufferProcs{ // memory_as_buffer
+		BfGetbuffer:     memory_getbuf,
+		BfReleasebuffer: memory_releasebuf,
+	},
+}
+
 func init() {
 	_PyManagedBuffer_Type = TypeObject{
 		TpName:      "managedbuffer",
@@ -3751,21 +3767,9 @@ func init() {
 		TpBasicsize: 144, // offsetof(PyMemoryViewObject, ob_array) of a 64-bit build
 		TpItemsize:  8,   // sizeof(Py_ssize_t)
 		TpRepr:      memory_repr,
-		PySequenceMethods: PySequenceMethods{ // memory_as_sequence
-			SqLength: memory_length,
-			SqItem:   memory_item,
-		},
-		PyMappingMethods: PyMappingMethods{ // memory_as_mapping
-			MpLength:       memory_length,
-			MpSubscript:    memory_subscript,
-			MpAssSubscript: memory_ass_sub,
-		},
-		TpHash:     memory_hash,
-		TpGetattro: PyObject_GenericGetAttr,
-		PyBufferProcs: PyBufferProcs{ // memory_as_buffer
-			BfGetbuffer:     memory_getbuf,
-			BfReleasebuffer: memory_releasebuf,
-		},
+		TypeSlots:   &memoryView_slots,
+		TpHash:      memory_hash,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_SEQUENCE,
 		TpDoc:            memoryview__doc__,

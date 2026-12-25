@@ -242,6 +242,14 @@ func signaldictCopy(ts *ThreadState, self Value) Value {
 	return decFlagsAsDict(ts, sd.state, *sd.flags)
 }
 
+var decSignalDictMixin_slots = TypeSlots{
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       signaldictLen,
+		MpSubscript:    signaldictGetitem,
+		MpAssSubscript: signaldictSetitem,
+	},
+}
+
 func init() {
 	_init_global_state()
 	PyDecSignalDictMixin_Type = TypeObject{
@@ -259,12 +267,8 @@ func init() {
 		TpIter:        signaldictIter,
 		TpMethods:     []PyMethodDef{{MlName: "copy", MlMeth: methNoargs(signaldictCopy), MlFlags: METH_NOARGS}},
 		TpInit:        signaldictInit,
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       signaldictLen,
-			MpSubscript:    signaldictGetitem,
-			MpAssSubscript: signaldictSetitem,
-		},
-		layout: layoutOf[PyDecSignalDictObject](0),
+		TypeSlots:     &decSignalDictMixin_slots,
+		layout:        layoutOf[PyDecSignalDictObject](0),
 	}
 	registerStaticType(&PyDecSignalDictMixin_Type)
 }

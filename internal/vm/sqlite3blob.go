@@ -700,6 +700,14 @@ func sqliteConnectionBlobopen(ts *ThreadState, selfV Value, args []Value, kwname
 	return sqliteBlobOpenImpl(ts, self, table, col, rowid, readonly, name)
 }
 
+var sqliteBlob_slots = TypeSlots{
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       sqliteBlobLength,
+		MpSubscript:    sqliteBlobSubscript,
+		MpAssSubscript: sqliteBlobAssSubscript,
+	},
+}
+
 func init() {
 	sqliteBlobType = TypeObject{
 		TpName:           "sqlite3.Blob",
@@ -707,11 +715,7 @@ func init() {
 		TpBasicsize:      48,
 		TpMethods:        sqliteBlobMethods,
 		TpWeaklistoffset: 40,
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       sqliteBlobLength,
-			MpSubscript:    sqliteBlobSubscript,
-			MpAssSubscript: sqliteBlobAssSubscript,
-		},
+		TypeSlots:        &sqliteBlob_slots,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_DISALLOW_INSTANTIATION,
 		layout: layoutOfWeak(0, func(b *sqliteBlob) **weakrefList { return &b.weakreflist }),

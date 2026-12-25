@@ -236,6 +236,19 @@ const frozendict_doc = "frozendict() -> new empty immutable dictionary\n" +
 	"frozendict(**kwargs) -> new immutable dictionary initialized with the name=value\n" +
 	"    pairs in the keyword argument list.  For example:  frozendict(one=1, two=2)"
 
+var frozenDict_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbOr: frozendict_or,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqContains: PyDict_Contains,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:    dict_length,
+		MpSubscript: dict_subscript,
+	},
+}
+
 func init() {
 	frozendict_methods := []PyMethodDef{
 		{MlName: "__contains__", MlMeth: methO(dict___contains__), MlFlags: METH_O | METH_COEXIST,
@@ -266,17 +279,8 @@ func init() {
 		TpName:      "frozendict",
 		TpBasicsize: sizeofPyFrozenDictObject,
 		TpRepr:      frozendict_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbOr: frozendict_or,
-		},
+		TypeSlots:   &frozenDict_slots,
 		/* Hack to implement "key in dict" */
-		PySequenceMethods: PySequenceMethods{
-			SqContains: PyDict_Contains,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:    dict_length,
-			MpSubscript: dict_subscript,
-		},
 		TpHash:     frozendict_hash,
 		TpGetattro: PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |

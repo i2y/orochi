@@ -1140,6 +1140,21 @@ func range_reverse_long_range(ts *ThreadState, rng *rangeobject) Value {
 	return valueOf(it)
 }
 
+var range_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbBool: range_bool,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   range_length,
+		SqItem:     range_item,
+		SqContains: range_contains,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:    range_length,
+		MpSubscript: range_subscript,
+	},
+}
+
 func init() {
 	PyRange_Type = TypeObject{
 		TpName:        "range",
@@ -1164,19 +1179,8 @@ func init() {
 		},
 		TpNew:        range_new,
 		TpVectorcall: range_vectorcall,
-		PyNumberMethods: PyNumberMethods{
-			NbBool: range_bool,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   range_length,
-			SqItem:     range_item,
-			SqContains: range_contains,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:    range_length,
-			MpSubscript: range_subscript,
-		},
-		layout: layoutOf[rangeobject](0),
+		TypeSlots:    &range_slots,
+		layout:       layoutOf[rangeobject](0),
 	}
 	PyRangeIter_Type = TypeObject{
 		fastIter:    fastIterRange,

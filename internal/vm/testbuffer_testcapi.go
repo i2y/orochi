@@ -2472,36 +2472,44 @@ func PyInit__testbuffer(ts *ThreadState) Value {
 	return mod
 }
 
+var testbuffer_NDArray_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{SqItem: testbuffer_ndarray_item},
+	PyMappingMethods: PyMappingMethods{
+		MpSubscript:    testbuffer_ndarray_subscript,
+		MpAssSubscript: testbuffer_ndarray_ass_subscript,
+	},
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer:     testbuffer_ndarray_getbuf,
+		BfReleasebuffer: testbuffer_ndarray_releasebuf,
+	},
+}
+
+var testbuffer_StaticArray_slots = TypeSlots{
+	PyBufferProcs: PyBufferProcs{BfGetbuffer: testbuffer_staticarray_getbuf},
+}
+
 func init() {
 	testbuffer_NDArray_Type = TypeObject{
-		TpName:            "ndarray", /* Name of this type */
-		TpBasicsize:       168,       /* Basic object size: sizeof(NDArrayObject) */
-		PySequenceMethods: PySequenceMethods{SqItem: testbuffer_ndarray_item},
-		PyMappingMethods: PyMappingMethods{
-			MpSubscript:    testbuffer_ndarray_subscript,
-			MpAssSubscript: testbuffer_ndarray_ass_subscript,
-		},
-		TpHash:     testbuffer_ndarray_hash,
-		TpGetattro: PyObject_GenericGetAttr,
-		PyBufferProcs: PyBufferProcs{
-			BfGetbuffer:     testbuffer_ndarray_getbuf,
-			BfReleasebuffer: testbuffer_ndarray_releasebuf,
-		},
-		TpFlags:   Py_TPFLAGS_DEFAULT,
-		TpMethods: testbuffer_ndarray_methods,
-		TpGetset:  testbuffer_ndarray_getset,
-		TpInit:    testbuffer_ndarray_init,
-		TpNew:     testbuffer_ndarray_new,
-		layout:    layoutOf[testbuffer_NDArrayObject](0),
+		TpName:      "ndarray", /* Name of this type */
+		TpBasicsize: 168,       /* Basic object size: sizeof(NDArrayObject) */
+		TypeSlots:   &testbuffer_NDArray_slots,
+		TpHash:      testbuffer_ndarray_hash,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT,
+		TpMethods:   testbuffer_ndarray_methods,
+		TpGetset:    testbuffer_ndarray_getset,
+		TpInit:      testbuffer_ndarray_init,
+		TpNew:       testbuffer_ndarray_new,
+		layout:      layoutOf[testbuffer_NDArrayObject](0),
 	}
 	testbuffer_StaticArray_Type = TypeObject{
-		TpName:        "staticarray", /* Name of this type */
-		TpBasicsize:   24,            /* Basic object size: sizeof(StaticArrayObject) */
-		PyBufferProcs: PyBufferProcs{BfGetbuffer: testbuffer_staticarray_getbuf},
-		TpFlags:       Py_TPFLAGS_DEFAULT,
-		TpInit:        testbuffer_staticarray_init,
-		TpNew:         testbuffer_staticarray_new,
-		layout:        layoutOf[testbuffer_StaticArrayObject](0),
+		TpName:      "staticarray", /* Name of this type */
+		TpBasicsize: 24,            /* Basic object size: sizeof(StaticArrayObject) */
+		TypeSlots:   &testbuffer_StaticArray_slots,
+		TpFlags:     Py_TPFLAGS_DEFAULT,
+		TpInit:      testbuffer_staticarray_init,
+		TpNew:       testbuffer_staticarray_new,
+		layout:      layoutOf[testbuffer_StaticArrayObject](0),
 	}
 	registerStaticType(&testbuffer_NDArray_Type)
 	registerStaticType(&testbuffer_StaticArray_Type)

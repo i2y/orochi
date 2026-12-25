@@ -4147,6 +4147,28 @@ var Arraytype TypeObject
 // arrayiter_spec; orochi: a static type, see the header).
 var PyArrayIter_Type TypeObject
 
+var array_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{
+		SqLength:        array_length,
+		SqConcat:        array_concat,
+		SqRepeat:        array_repeat,
+		SqItem:          array_item,
+		SqAssItem:       array_ass_item,
+		SqContains:      array_contains,
+		SqInplaceConcat: array_inplace_concat,
+		SqInplaceRepeat: array_inplace_repeat,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       array_length,
+		MpSubscript:    array_subscr,
+		MpAssSubscript: array_ass_subscr,
+	},
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer:     array_buffer_getbuf,
+		BfReleasebuffer: array_buffer_relbuf,
+	},
+}
+
 func init() {
 	memoryview_register_exporter(array_buffer_relbuf, func(obj *Object) *memoryview_exports {
 		return &cast[arrayobject](obj).views
@@ -4174,29 +4196,11 @@ func init() {
 		TpNew: array_new,
 
 		/* as sequence */
-		PySequenceMethods: PySequenceMethods{
-			SqLength:        array_length,
-			SqConcat:        array_concat,
-			SqRepeat:        array_repeat,
-			SqItem:          array_item,
-			SqAssItem:       array_ass_item,
-			SqContains:      array_contains,
-			SqInplaceConcat: array_inplace_concat,
-			SqInplaceRepeat: array_inplace_repeat,
-		},
+		TypeSlots: &array_slots,
 
 		/* as mapping */
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       array_length,
-			MpSubscript:    array_subscr,
-			MpAssSubscript: array_ass_subscr,
-		},
 
 		/* as buffer */
-		PyBufferProcs: PyBufferProcs{
-			BfGetbuffer:     array_buffer_getbuf,
-			BfReleasebuffer: array_buffer_relbuf,
-		},
 
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HAVE_GC |

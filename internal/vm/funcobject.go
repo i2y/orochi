@@ -120,7 +120,7 @@ type nonDictBuiltins struct {
 	builtins Value
 }
 
-var nonDictBuiltins_Type = TypeObject{TpName: "non-dict builtins"}
+var nonDictBuiltins_Type = TypeObject{TpName: "non-dict builtins", TypeSlots: &emptyTypeSlots}
 
 // builtinsValue returns the object that the field fBuiltins or funcBuiltins
 // d holds, or NULL when d is nil.

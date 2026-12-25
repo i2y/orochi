@@ -21,6 +21,9 @@
 //     bytes, tuple and frozenset objects, so that no interpreter writes an
 //     object that another reads (Go's memory model has no benign data
 //     races).
+//   - The method suites of the static types are shared from then on
+//     (TypeSlots.shared): a heap class takes them from its static base without
+//     writing to them.
 //   - A value of a template of a kind that cloneStaticDictValue does not
 //     copy and that is not known to be unchangeable stops the start-up
 //     (checkStaticDictValue), so that a new kind of value is not shared
@@ -222,6 +225,7 @@ func freezeSharedObjects(ts *ThreadState) {
 			}
 			staticDictTypes = append(staticDictTypes, t)
 			t.staticIndex = int32(len(staticDictTypes))
+			t.TypeSlots.shared = true
 			for _, sub := range staticTypeSubclasses[t] {
 				freeze(typeValue(sub))
 			}

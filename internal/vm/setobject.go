@@ -2666,27 +2666,44 @@ func dummy_repr(ts *ThreadState, op Value) Value {
 // readied.
 var _PySetDummy_Type TypeObject
 
+var set_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbSubtract:        set_sub,
+		NbAnd:             set_and,
+		NbXor:             set_xor,
+		NbOr:              set_or,
+		NbInplaceSubtract: set_isub,
+		NbInplaceAnd:      set_iand,
+		NbInplaceXor:      set_ixor,
+		NbInplaceOr:       set_ior,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   set_len,
+		SqContains: set_contains,
+	},
+}
+
+var frozenSet_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbSubtract: set_sub,
+		NbAnd:      set_and,
+		NbXor:      set_xor,
+		NbOr:       set_or,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   set_len,
+		SqContains: set_contains,
+	},
+}
+
 func init() {
 	PySet_Type = TypeObject{
 		TpName:      "set",
 		TpBasicsize: 200, // sizeof(PySetObject)
 		TpRepr:      set_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbSubtract:        set_sub,
-			NbAnd:             set_and,
-			NbXor:             set_xor,
-			NbOr:              set_or,
-			NbInplaceSubtract: set_isub,
-			NbInplaceAnd:      set_iand,
-			NbInplaceXor:      set_ixor,
-			NbInplaceOr:       set_ior,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   set_len,
-			SqContains: set_contains,
-		},
-		TpHash:     PyObject_HashNotImplemented,
-		TpGetattro: PyObject_GenericGetAttr,
+		TypeSlots:   &set_slots,
+		TpHash:      PyObject_HashNotImplemented,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_BASETYPE |
 			_Py_TPFLAGS_MATCH_SELF,
@@ -2730,18 +2747,9 @@ func init() {
 		TpName:      "frozenset",
 		TpBasicsize: 200, // sizeof(PySetObject)
 		TpRepr:      set_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbSubtract: set_sub,
-			NbAnd:      set_and,
-			NbXor:      set_xor,
-			NbOr:       set_or,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   set_len,
-			SqContains: set_contains,
-		},
-		TpHash:     frozenset_hash,
-		TpGetattro: PyObject_GenericGetAttr,
+		TypeSlots:   &frozenSet_slots,
+		TpHash:      frozenset_hash,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_BASETYPE |
 			_Py_TPFLAGS_MATCH_SELF,
@@ -2787,10 +2795,11 @@ func init() {
 	}
 
 	_PySetDummy_Type = TypeObject{
-		TpName:  "<dummy key> type",
-		TpRepr:  dummy_repr,
-		TpFlags: Py_TPFLAGS_DEFAULT,
-		layout:  layoutOf[Object](0),
+		TpName:    "<dummy key> type",
+		TpRepr:    dummy_repr,
+		TpFlags:   Py_TPFLAGS_DEFAULT,
+		TypeSlots: &emptyTypeSlots,
+		layout:    layoutOf[Object](0),
 	}
 	_dummy_struct.ObType = &_PySetDummy_Type
 

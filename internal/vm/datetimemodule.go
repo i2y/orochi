@@ -6975,6 +6975,18 @@ func PyInit__datetime(ts *ThreadState) Value {
 // static type, see the header).
 var isocal_type TypeObject
 
+var dateTime_Delta_slots = TypeSlots{
+	PyNumberMethods: delta_as_number,
+}
+
+var dateTime_Date_slots = TypeSlots{
+	PyNumberMethods: date_as_number,
+}
+
+var dateTime_DateTime_slots = TypeSlots{
+	PyNumberMethods: datetime_as_number,
+}
+
 func init() {
 	capi = PyDateTime_CAPI{
 		DateType:     &PyDateTime_DateType,
@@ -6999,37 +7011,37 @@ func init() {
 	}
 
 	PyDateTime_DeltaType = TypeObject{
-		TpName:          "datetime.timedelta",
-		TpBasicsize:     40, // sizeof(PyDateTime_Delta)
-		TpRepr:          delta_repr,
-		PyNumberMethods: delta_as_number,
-		TpHash:          delta_hash,
-		TpStr:           delta_str,
-		TpGetattro:      PyObject_GenericGetAttr,
-		TpFlags:         Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
-		TpDoc:           delta_new__doc__,
-		TpRichcompare:   delta_richcompare,
-		TpMethods:       delta_methods,
-		TpMembers:       delta_members,
-		TpNew:           delta_new,
-		layout:          layoutOf[PyDateTime_Delta](0),
+		TpName:        "datetime.timedelta",
+		TpBasicsize:   40, // sizeof(PyDateTime_Delta)
+		TpRepr:        delta_repr,
+		TypeSlots:     &dateTime_Delta_slots,
+		TpHash:        delta_hash,
+		TpStr:         delta_str,
+		TpGetattro:    PyObject_GenericGetAttr,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpDoc:         delta_new__doc__,
+		TpRichcompare: delta_richcompare,
+		TpMethods:     delta_methods,
+		TpMembers:     delta_members,
+		TpNew:         delta_new,
+		layout:        layoutOf[PyDateTime_Delta](0),
 	}
 
 	PyDateTime_DateType = TypeObject{
-		TpName:          "datetime.date",
-		TpBasicsize:     32, // sizeof(PyDateTime_Date)
-		TpRepr:          date_repr,
-		PyNumberMethods: date_as_number,
-		TpHash:          date_hash,
-		TpStr:           date_str,
-		TpGetattro:      PyObject_GenericGetAttr,
-		TpFlags:         Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
-		TpDoc:           date_doc,
-		TpRichcompare:   date_richcompare,
-		TpMethods:       date_methods,
-		TpGetset:        date_getset,
-		TpNew:           date_new,
-		layout:          layoutOf[PyDateTime_Date](0),
+		TpName:        "datetime.date",
+		TpBasicsize:   32, // sizeof(PyDateTime_Date)
+		TpRepr:        date_repr,
+		TypeSlots:     &dateTime_Date_slots,
+		TpHash:        date_hash,
+		TpStr:         date_str,
+		TpGetattro:    PyObject_GenericGetAttr,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpDoc:         date_doc,
+		TpRichcompare: date_richcompare,
+		TpMethods:     date_methods,
+		TpGetset:      date_getset,
+		TpNew:         date_new,
+		layout:        layoutOf[PyDateTime_Date](0),
 	}
 
 	PyDateTime_TZInfoType = TypeObject{
@@ -7075,21 +7087,21 @@ func init() {
 	}
 
 	PyDateTime_DateTimeType = TypeObject{
-		TpName:          "datetime.datetime",
-		TpBasicsize:     48, // sizeof(PyDateTime_DateTime)
-		TpRepr:          datetime_repr,
-		PyNumberMethods: datetime_as_number,
-		TpHash:          datetime_hash,
-		TpStr:           datetime_str,
-		TpGetattro:      PyObject_GenericGetAttr,
-		TpFlags:         Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
-		TpDoc:           datetime_doc,
-		TpRichcompare:   datetime_richcompare,
-		TpMethods:       datetime_methods,
-		TpGetset:        datetime_getset,
-		TpBase:          &PyDateTime_DateType,
-		TpNew:           datetime_new,
-		layout:          layoutOf[PyDateTime_DateTime](0),
+		TpName:        "datetime.datetime",
+		TpBasicsize:   48, // sizeof(PyDateTime_DateTime)
+		TpRepr:        datetime_repr,
+		TypeSlots:     &dateTime_DateTime_slots,
+		TpHash:        datetime_hash,
+		TpStr:         datetime_str,
+		TpGetattro:    PyObject_GenericGetAttr,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,
+		TpDoc:         datetime_doc,
+		TpRichcompare: datetime_richcompare,
+		TpMethods:     datetime_methods,
+		TpGetset:      datetime_getset,
+		TpBase:        &PyDateTime_DateType,
+		TpNew:         datetime_new,
+		layout:        layoutOf[PyDateTime_DateTime](0),
 	}
 
 	isocal_type = TypeObject{

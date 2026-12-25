@@ -305,6 +305,13 @@ func array_flags_get(ts *vm.ThreadState, self vm.Value, _ any) vm.Value {
 	return PyArray_NewFlagsObject(ts, self)
 }
 
+var arrayFlags_slots = vm.TypeSlots{
+	PyMappingMethods: vm.PyMappingMethods{
+		MpSubscript:    arrayflags_getitem,
+		MpAssSubscript: arrayflags_setitem,
+	},
+}
+
 func initArrayFlagsType() {
 	PyArrayFlags_Type = vm.TypeObject{
 		TpName:        "numpy._core.multiarray.flagsobj",
@@ -313,10 +320,7 @@ func initArrayFlagsType() {
 		TpStr:         arrayflags_print,
 		TpFlags:       vm.Py_TPFLAGS_DEFAULT,
 		TpRichcompare: arrayflags_richcompare,
-		PyMappingMethods: vm.PyMappingMethods{
-			MpSubscript:    arrayflags_getitem,
-			MpAssSubscript: arrayflags_setitem,
-		},
+		TypeSlots:     &arrayFlags_slots,
 		TpGetset: []vm.PyGetSetDef{
 			{Name: "contiguous", Get: arrayflags_contiguous_get},
 			{Name: "c_contiguous", Get: arrayflags_contiguous_get},

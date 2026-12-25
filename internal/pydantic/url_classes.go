@@ -350,7 +350,7 @@ func init() {
 				return vm.PyUnicode_FromString("Url('" + vm.ObjectOf[urlObject](self).text + "')")
 			}
 			t.TpHash = hashURL
-			t.NbBool = alwaysTrue
+			t.OwnSlots().NbBool = alwaysTrue
 			t.TpRichcompare = func(ts *TS, self, other Value, op int) Value {
 				if !isInstanceOf(ts, other, classUrl) {
 					return vm.Py_NotImplemented
@@ -394,7 +394,7 @@ func init() {
 				return vm.PyUnicode_FromString("MultiHostUrl('" + vm.ObjectOf[multiHostUrlObject](self).url.text(false) + "')")
 			}
 			t.TpHash = hashMultiHostURL
-			t.NbBool = alwaysTrue
+			t.OwnSlots().NbBool = alwaysTrue
 			t.TpRichcompare = func(ts *TS, self, other Value, op int) Value {
 				if !isInstanceOf(ts, other, classMultiHostUrl) {
 					return vm.Py_NotImplemented

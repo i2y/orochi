@@ -44,13 +44,17 @@ func bufferTestExporter_releasebuffer(ts *ThreadState, obj Value, view *Py_buffe
 	cast[bufferTestExporter](obj.O).released++
 }
 
+var bufferTestExporter_slots = TypeSlots{
+	PyBufferProcs: PyBufferProcs{BfGetbuffer: bufferTestExporter_getbuffer, BfReleasebuffer: bufferTestExporter_releasebuffer},
+}
+
 func init() {
 	bufferTestExporterType = TypeObject{
-		TpName:        "bufferTestExporter",
-		TpBasicsize:   16,
-		TpFlags:       Py_TPFLAGS_DEFAULT,
-		layout:        layoutOf[bufferTestExporter](0),
-		PyBufferProcs: PyBufferProcs{BfGetbuffer: bufferTestExporter_getbuffer, BfReleasebuffer: bufferTestExporter_releasebuffer},
+		TpName:      "bufferTestExporter",
+		TpBasicsize: 16,
+		TpFlags:     Py_TPFLAGS_DEFAULT,
+		layout:      layoutOf[bufferTestExporter](0),
+		TypeSlots:   &bufferTestExporter_slots,
 	}
 }
 

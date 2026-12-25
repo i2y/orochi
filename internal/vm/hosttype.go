@@ -260,8 +260,8 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 // hostMappingSlots gives typ the mapping slots of m.
 func hostMappingSlots(typ *TypeObject, m *HostMapping) {
 	get, length, keys, set, del := m.Get, m.Len, m.Keys, m.Set, m.Delete
-	typ.MpLength = length
-	typ.MpSubscript = func(ts *ThreadState, self, key Value) Value {
+	typ.OwnSlots().MpLength = length
+	typ.OwnSlots().MpSubscript = func(ts *ThreadState, self, key Value) Value {
 		value, r := get(ts, self, key)
 		switch r {
 		case 1:
@@ -271,12 +271,12 @@ func hostMappingSlots(typ *TypeObject, m *HostMapping) {
 		}
 		return NULL
 	}
-	typ.SqContains = func(ts *ThreadState, self, key Value) int {
+	typ.OwnSlots().SqContains = func(ts *ThreadState, self, key Value) int {
 		_, r := get(ts, self, key)
 		return r
 	}
 	if set != nil || del != nil {
-		typ.MpAssSubscript = func(ts *ThreadState, self, key, value Value) int {
+		typ.OwnSlots().MpAssSubscript = func(ts *ThreadState, self, key, value Value) int {
 			if value.IsNULL() {
 				if del == nil {
 					PyErr_Format(ts, PyExc_TypeError, "'%.200s' object does not support item deletion", Py_TYPE(self).TpName)

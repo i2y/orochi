@@ -374,17 +374,21 @@ func PyAnextAwaitable_New(ts *ThreadState, awaitable, defaultValue Value) Value 
 	return Value{O: &anext.Object}
 }
 
+var anextAwaitable_slots = TypeSlots{
+	PyAsyncMethods: PyAsyncMethods{
+		AmAwait: PyObject_SelfIter,
+	},
+}
+
 func init() {
 	_PyAnextAwaitable_Type = TypeObject{
 		TpName:      "anext_awaitable",
 		TpBasicsize: 32,
-		PyAsyncMethods: PyAsyncMethods{
-			AmAwait: PyObject_SelfIter,
-		},
-		TpGetattro: PyObject_GenericGetAttr,
-		TpFlags:    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpIter:     PyObject_SelfIter,
-		TpIternext: anextawaitable_iternext,
+		TypeSlots:   &anextAwaitable_slots,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  anextawaitable_iternext,
 		TpMethods: []PyMethodDef{
 			{MlName: "send", MlMeth: methO(anextawaitable_send), MlFlags: METH_O, MlDoc: anextawaitable_send_doc},
 			{MlName: "throw", MlMeth: methVarargs(anextawaitable_throw), MlFlags: METH_VARARGS, MlDoc: anextawaitable_throw_doc},

@@ -1016,6 +1016,18 @@ var proxy_as_mapping = PyMappingMethods{
 	MpAssSubscript: proxy_setitem,
 }
 
+var weakref_Proxy_slots = TypeSlots{
+	PyNumberMethods:   proxy_as_number,
+	PySequenceMethods: proxy_as_sequence,
+	PyMappingMethods:  proxy_as_mapping,
+}
+
+var weakref_CallableProxy_slots = TypeSlots{
+	PyNumberMethods:   proxy_as_number,
+	PySequenceMethods: proxy_as_sequence,
+	PyMappingMethods:  proxy_as_mapping,
+}
+
 func init() {
 	_PyWeakref_RefType = TypeObject{
 		TpName:      "weakref.ReferenceType",
@@ -1035,12 +1047,10 @@ func init() {
 	}
 
 	_PyWeakref_ProxyType = TypeObject{
-		TpName:            "weakref.ProxyType",
-		TpBasicsize:       64, // sizeof(PyWeakReference)
-		TpRepr:            proxy_repr,
-		PyNumberMethods:   proxy_as_number,
-		PySequenceMethods: proxy_as_sequence,
-		PyMappingMethods:  proxy_as_mapping,
+		TpName:      "weakref.ProxyType",
+		TpBasicsize: 64, // sizeof(PyWeakReference)
+		TpRepr:      proxy_repr,
+		TypeSlots:   &weakref_Proxy_slots,
 		// Notice that tp_hash is intentionally omitted as proxies are "mutable" (when the reference dies).
 		TpStr:         proxy_str,
 		TpGetattro:    proxy_getattr,
@@ -1054,21 +1064,19 @@ func init() {
 	}
 
 	_PyWeakref_CallableProxyType = TypeObject{
-		TpName:            "weakref.CallableProxyType",
-		TpBasicsize:       64, // sizeof(PyWeakReference)
-		TpRepr:            proxy_repr,
-		PyNumberMethods:   proxy_as_number,
-		PySequenceMethods: proxy_as_sequence,
-		PyMappingMethods:  proxy_as_mapping,
-		TpCall:            proxy_call,
-		TpStr:             proxy_str,
-		TpGetattro:        proxy_getattr,
-		TpSetattro:        proxy_setattr,
-		TpFlags:           Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpRichcompare:     proxy_richcompare,
-		TpIter:            proxy_iter,
-		TpIternext:        proxy_iternext,
-		layout:            layoutOf[PyWeakReference](0),
+		TpName:        "weakref.CallableProxyType",
+		TpBasicsize:   64, // sizeof(PyWeakReference)
+		TpRepr:        proxy_repr,
+		TypeSlots:     &weakref_CallableProxy_slots,
+		TpCall:        proxy_call,
+		TpStr:         proxy_str,
+		TpGetattro:    proxy_getattr,
+		TpSetattro:    proxy_setattr,
+		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpRichcompare: proxy_richcompare,
+		TpIter:        proxy_iter,
+		TpIternext:    proxy_iternext,
+		layout:        layoutOf[PyWeakReference](0),
 	}
 	registerStaticType(&_PyWeakref_RefType)
 	registerStaticType(&_PyWeakref_ProxyType)

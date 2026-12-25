@@ -1868,19 +1868,24 @@ func hamt_baseiter_new(typ *TypeObject, yield binaryfunc, o *PyHamtObject) Value
 	return valueOf(it)
 }
 
+var hamtIterator_slots = TypeSlots{
+	PyMappingMethods: PyHamtIterator_as_mapping,
+	shared:           true,
+}
+
 // ITERATOR_TYPE_SHARED_SLOTS returns the iterator type name with the
 // slots that the three iterator types share.
 func ITERATOR_TYPE_SHARED_SLOTS(name string) TypeObject {
 	return TypeObject{
-		TpName:           name,
-		TpBasicsize:      168, // sizeof(PyHamtIterator)
-		TpItemsize:       0,
-		PyMappingMethods: PyHamtIterator_as_mapping,
-		TpGetattro:       PyObject_GenericGetAttr,
-		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpIter:           PyObject_SelfIter,
-		TpIternext:       hamt_baseiter_tp_iternext,
-		layout:           layoutOf[PyHamtIterator](0),
+		TpName:      name,
+		TpBasicsize: 168, // sizeof(PyHamtIterator)
+		TpItemsize:  0,
+		TypeSlots:   &hamtIterator_slots,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpIter:      PyObject_SelfIter,
+		TpIternext:  hamt_baseiter_tp_iternext,
+		layout:      layoutOf[PyHamtIterator](0),
 	}
 }
 
@@ -2071,21 +2076,25 @@ var PyHamt_as_mapping = PyMappingMethods{
 	MpSubscript: hamt_tp_subscript,
 }
 
+var hamt_slots = TypeSlots{
+	PyMappingMethods:  PyHamt_as_mapping,
+	PySequenceMethods: PyHamt_as_sequence,
+}
+
 func init() {
 	_PyHamt_Type = TypeObject{
-		TpName:            "hamt",
-		TpBasicsize:       40, // sizeof(PyHamtObject)
-		TpMethods:         PyHamt_methods,
-		PyMappingMethods:  PyHamt_as_mapping,
-		PySequenceMethods: PyHamt_as_sequence,
-		TpIter:            hamt_tp_iter,
-		TpGetattro:        PyObject_GenericGetAttr,
-		TpFlags:           Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpRichcompare:     hamt_tp_richcompare,
-		TpNew:             hamt_tp_new,
-		TpWeaklistoffset:  24, // offsetof(PyHamtObject, h_weakreflist)
-		TpHash:            PyObject_HashNotImplemented,
-		layout:            layoutOfWeak(0, func(o *PyHamtObject) **weakrefList { return &o.hWeakreflist }),
+		TpName:           "hamt",
+		TpBasicsize:      40, // sizeof(PyHamtObject)
+		TpMethods:        PyHamt_methods,
+		TypeSlots:        &hamt_slots,
+		TpIter:           hamt_tp_iter,
+		TpGetattro:       PyObject_GenericGetAttr,
+		TpFlags:          Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpRichcompare:    hamt_tp_richcompare,
+		TpNew:            hamt_tp_new,
+		TpWeaklistoffset: 24, // offsetof(PyHamtObject, h_weakreflist)
+		TpHash:           PyObject_HashNotImplemented,
+		layout:           layoutOfWeak(0, func(o *PyHamtObject) **weakrefList { return &o.hWeakreflist }),
 	}
 	registerStaticType(&_PyHamt_Type)
 }

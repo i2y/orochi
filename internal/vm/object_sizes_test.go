@@ -31,6 +31,8 @@ func TestObjectSizes(t *testing.T) {
 		{"PyContext", unsafe.Sizeof(PyContext{}), 32},
 		{"PyDictKeysObject", unsafe.Sizeof(PyDictKeysObject{}), 32},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
+		{"TypeObject", unsafe.Sizeof(TypeObject{}) - unsafe.Sizeof(typeTestcapi{}), 480},
+		{"TypeSlots", unsafe.Sizeof(TypeSlots{}), 448},
 	} {
 		if x.size > x.most {
 			t.Errorf("%s has %d bytes, more than the %d of its size class", x.name, x.size, x.most)

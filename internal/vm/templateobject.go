@@ -212,6 +212,10 @@ func _PyTemplate_Build(ts *ThreadState, strings, interpolations Value) Value {
 	})
 }
 
+var template_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{SqConcat: _PyTemplate_Concat},
+}
+
 func init() {
 	member := func(name, doc string, get func(*templateobject) Value) PyMemberDef {
 		m := readonlyValueMember(name, get)
@@ -228,13 +232,13 @@ func init() {
 		layout:      layoutOf[templateiterobject](0),
 	}
 	_PyTemplate_Type = TypeObject{
-		TpName:            "string.templatelib.Template",
-		TpDoc:             "Template object",
-		TpBasicsize:       32,
-		TpFlags:           Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		PySequenceMethods: PySequenceMethods{SqConcat: _PyTemplate_Concat},
-		TpNew:             template_new,
-		TpRepr:            template_repr,
+		TpName:      "string.templatelib.Template",
+		TpDoc:       "Template object",
+		TpBasicsize: 32,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TypeSlots:   &template_slots,
+		TpNew:       template_new,
+		TpRepr:      template_repr,
 		TpMembers: []PyMemberDef{
 			member("strings", "Strings", func(o *templateobject) Value { return o.strings }),
 			member("interpolations", "Interpolations", func(o *templateobject) Value { return o.interpolations }),

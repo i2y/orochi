@@ -1872,8 +1872,8 @@ var channelid_typespec = PyType_Spec{
 		t.TpRichcompare = channelid_richcompare
 		t.TpGetset = channelid_getsets
 		// number slots
-		t.NbInt = channelid_int
-		t.NbIndex = channelid_int
+		t.OwnSlots().NbInt = channelid_int
+		t.OwnSlots().NbIndex = channelid_int
 	},
 }
 

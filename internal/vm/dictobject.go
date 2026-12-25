@@ -5146,6 +5146,50 @@ func _PyObject_IsInstanceDictEmpty(obj Value) bool {
 	return dict.maUsed == 0
 }
 
+var dict_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbOr:        _PyDict_Or,
+		NbInplaceOr: dict_ior,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqContains: PyDict_Contains,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       dict_length,
+		MpSubscript:    dict_subscript,
+		MpAssSubscript: dict_ass_sub,
+	},
+}
+
+var dictviews_as_number = PyNumberMethods{
+	NbSubtract: dictviews_sub,
+	NbAnd:      _PyDictView_Intersect,
+	NbXor:      dictviews_xor,
+	NbOr:       dictviews_or,
+}
+
+var dictKeys_slots = TypeSlots{
+	PyNumberMethods: dictviews_as_number,
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   dictview_len,
+		SqContains: dictkeys_contains,
+	},
+}
+
+var dictItems_slots = TypeSlots{
+	PyNumberMethods: dictviews_as_number,
+	PySequenceMethods: PySequenceMethods{
+		SqLength:   dictview_len,
+		SqContains: dictitems_contains,
+	},
+}
+
+var dictValues_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{
+		SqLength: dictview_len,
+	},
+}
+
 func init() {
 	mapp_methods := []PyMethodDef{
 		{MlName: "__contains__", MlMeth: methO(dict___contains__), MlFlags: METH_O | METH_COEXIST,
@@ -5185,19 +5229,8 @@ func init() {
 		TpName:      "dict",
 		TpBasicsize: sizeofPyDictObject,
 		TpRepr:      dict_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbOr:        _PyDict_Or,
-			NbInplaceOr: dict_ior,
-		},
+		TypeSlots:   &dict_slots,
 		/* Hack to implement "key in dict" */
-		PySequenceMethods: PySequenceMethods{
-			SqContains: PyDict_Contains,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       dict_length,
-			MpSubscript:    dict_subscript,
-			MpAssSubscript: dict_ass_sub,
-		},
 		TpHash:     PyObject_HashNotImplemented,
 		TpGetattro: PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
@@ -5284,21 +5317,11 @@ func init() {
 		{Name: "mapping", Get: dictview_mapping,
 			Doc: "dictionary that this view refers to"},
 	}
-	dictviews_as_number := PyNumberMethods{
-		NbSubtract: dictviews_sub,
-		NbAnd:      _PyDictView_Intersect,
-		NbXor:      dictviews_xor,
-		NbOr:       dictviews_or,
-	}
 	PyDictKeys_Type = TypeObject{
-		TpName:          "dict_keys",
-		TpBasicsize:     sizeofPyDictViewObject,
-		TpRepr:          dictview_repr,
-		PyNumberMethods: dictviews_as_number,
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   dictview_len,
-			SqContains: dictkeys_contains,
-		},
+		TpName:        "dict_keys",
+		TpBasicsize:   sizeofPyDictViewObject,
+		TpRepr:        dictview_repr,
+		TypeSlots:     &dictKeys_slots,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
 		TpRichcompare: dictview_richcompare,
@@ -5313,14 +5336,10 @@ func init() {
 		layout:   layoutOf[_PyDictViewObject](0),
 	}
 	PyDictItems_Type = TypeObject{
-		TpName:          "dict_items",
-		TpBasicsize:     sizeofPyDictViewObject,
-		TpRepr:          dictview_repr,
-		PyNumberMethods: dictviews_as_number,
-		PySequenceMethods: PySequenceMethods{
-			SqLength:   dictview_len,
-			SqContains: dictitems_contains,
-		},
+		TpName:        "dict_items",
+		TpBasicsize:   sizeofPyDictViewObject,
+		TpRepr:        dictview_repr,
+		TypeSlots:     &dictItems_slots,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
 		TpRichcompare: dictview_richcompare,
@@ -5338,12 +5357,10 @@ func init() {
 		TpName:      "dict_values",
 		TpBasicsize: sizeofPyDictViewObject,
 		TpRepr:      dictview_repr,
-		PySequenceMethods: PySequenceMethods{
-			SqLength: dictview_len,
-		},
-		TpGetattro: PyObject_GenericGetAttr,
-		TpFlags:    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
-		TpIter:     dictvalues_iter,
+		TypeSlots:   &dictValues_slots,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC,
+		TpIter:      dictvalues_iter,
 		TpMethods: []PyMethodDef{
 			{MlName: "__reversed__", MlMeth: methNoargs(dictvalues_reversed), MlFlags: METH_NOARGS,
 				MlDoc: reversed_values_doc},

@@ -302,10 +302,10 @@ func PyNumber_Check(o Value) bool {
 // Py_TYPE(v)
 func binary_op1(ts *ThreadState, v, w Value, opSlot uintptr) Value {
 	tv, tw := Py_TYPE(v), Py_TYPE(w)
-	slotv := slotAt(tv, opSlot)
+	slotv := suiteSlotAt(tv, opSlot)
 	var slotw unsafe.Pointer
 	if tw != tv {
-		slotw = slotAt(tw, opSlot)
+		slotw = suiteSlotAt(tw, opSlot)
 		if slotw == slotv {
 			slotw = nil
 		}
@@ -354,10 +354,10 @@ func binary_op(ts *ThreadState, v, w Value, opSlot uintptr, opName string) Value
 // z.op(v,w,z)
 func ternary_op(ts *ThreadState, v, w, z Value, opSlot uintptr, opName string) Value {
 	tv, tw := Py_TYPE(v), Py_TYPE(w)
-	slotv := slotAt(tv, opSlot)
+	slotv := suiteSlotAt(tv, opSlot)
 	var slotw unsafe.Pointer
 	if tw != tv {
-		slotw = slotAt(tw, opSlot)
+		slotw = suiteSlotAt(tw, opSlot)
 		if slotw == slotv {
 			slotw = nil
 		}
@@ -381,7 +381,7 @@ func ternary_op(ts *ThreadState, v, w, z Value, opSlot uintptr, opName string) V
 			return x
 		}
 	}
-	slotz := slotAt(Py_TYPE(z), opSlot)
+	slotz := suiteSlotAt(Py_TYPE(z), opSlot)
 	if slotz == slotv || slotz == slotw {
 		slotz = nil
 	}
@@ -512,7 +512,7 @@ func _PyNumber_PowerNoMod(ts *ThreadState, lhs, rhs Value) Value {
 
 // binary_iop1 tries the in-place slot of v, then the binary operation.
 func binary_iop1(ts *ThreadState, v, w Value, iopSlot, opSlot uintptr) Value {
-	if slot := slotAt(Py_TYPE(v), iopSlot); slot != nil {
+	if slot := suiteSlotAt(Py_TYPE(v), iopSlot); slot != nil {
 		x := asFunc[binaryfunc](slot)(ts, v, w)
 		if !Is(x, Py_NotImplemented) {
 			return x
@@ -533,7 +533,7 @@ func binary_iop(ts *ThreadState, v, w Value, iopSlot, opSlot uintptr, opName str
 // ternary_iop tries the in-place ternary slot of v, then the ternary
 // operation.
 func ternary_iop(ts *ThreadState, v, w, z Value, iopSlot, opSlot uintptr, opName string) Value {
-	if slot := slotAt(Py_TYPE(v), iopSlot); slot != nil {
+	if slot := suiteSlotAt(Py_TYPE(v), iopSlot); slot != nil {
 		x := asFunc[ternaryfunc](slot)(ts, v, w, z)
 		if !Is(x, Py_NotImplemented) {
 			return x
@@ -628,8 +628,8 @@ func PyNumber_InPlaceMultiply(ts *ThreadState, v, w Value) Value {
 		if hasSequenceMethods(tw) {
 			// Note that the right hand operand should not be mutated in
 			// this case so sq_inplace_repeat is not used.
-			if tw.SqRepeat != nil {
-				return sequence_repeat(ts, tw.SqRepeat, w, v)
+			if f := tw.SqRepeat; f != nil {
+				return sequence_repeat(ts, f, w, v)
 			}
 		}
 		result = binop_type_error(ts, v, w, "*=")
@@ -855,8 +855,8 @@ func PyNumber_Float(ts *ThreadState, o Value) Value {
 		return o
 	}
 	t := Py_TYPE(o)
-	if t.NbFloat != nil { // This should include subclasses of float
-		res := t.NbFloat(ts, o)
+	if f := t.NbFloat; f != nil { // This should include subclasses of float
+		res := f(ts, o)
 		if res.IsNULL() || PyFloat_CheckExact(res) {
 			return res
 		}
@@ -926,8 +926,8 @@ func PySequence_Size(ts *ThreadState, s Value) int {
 		return -1
 	}
 	t := Py_TYPE(s)
-	if t.SqLength != nil {
-		return t.SqLength(ts, s)
+	if f := t.SqLength; f != nil {
+		return f(ts, s)
 	}
 	if t.MpLength != nil {
 		type_error(ts, "%.200s is not a sequence", s)
@@ -987,11 +987,11 @@ func PySequence_InPlaceConcat(ts *ThreadState, s, o Value) Value {
 		return null_error(ts)
 	}
 	t := Py_TYPE(s)
-	if t.SqInplaceConcat != nil {
-		return t.SqInplaceConcat(ts, s, o)
+	if f := t.SqInplaceConcat; f != nil {
+		return f(ts, s, o)
 	}
-	if t.SqConcat != nil {
-		return t.SqConcat(ts, s, o)
+	if f := t.SqConcat; f != nil {
+		return f(ts, s, o)
 	}
 	if PySequence_Check(s) && PySequence_Check(o) {
 		result := binary_iop1(ts, s, o, offNbInplaceAdd, offNbAdd)
@@ -1008,11 +1008,11 @@ func PySequence_InPlaceRepeat(ts *ThreadState, o Value, count int) Value {
 		return null_error(ts)
 	}
 	t := Py_TYPE(o)
-	if t.SqInplaceRepeat != nil {
-		return t.SqInplaceRepeat(ts, o, count)
+	if f := t.SqInplaceRepeat; f != nil {
+		return f(ts, o, count)
 	}
-	if t.SqRepeat != nil {
-		return t.SqRepeat(ts, o, count)
+	if f := t.SqRepeat; f != nil {
+		return f(ts, o, count)
 	}
 	if PySequence_Check(o) {
 		n := MakeInt(int64(count))
@@ -1030,17 +1030,17 @@ func PySequence_GetItem(ts *ThreadState, s Value, i int) Value {
 		return null_error(ts)
 	}
 	t := Py_TYPE(s)
-	if t.SqItem != nil {
+	if f := t.SqItem; f != nil {
 		if i < 0 {
-			if t.SqLength != nil {
-				l := t.SqLength(ts, s)
+			if length := t.SqLength; length != nil {
+				l := length(ts, s)
 				if l < 0 {
 					return NULL
 				}
 				i += l
 			}
 		}
-		return t.SqItem(ts, s, i)
+		return f(ts, s, i)
 	}
 	if t.MpSubscript != nil {
 		return type_error(ts, "%.200s is not a sequence", s)
@@ -1067,17 +1067,17 @@ func PySequence_SetItem(ts *ThreadState, s Value, i int, o Value) int {
 		return -1
 	}
 	t := Py_TYPE(s)
-	if t.SqAssItem != nil {
+	if f := t.SqAssItem; f != nil {
 		if i < 0 {
-			if t.SqLength != nil {
-				l := t.SqLength(ts, s)
+			if length := t.SqLength; length != nil {
+				l := length(ts, s)
 				if l < 0 {
 					return -1
 				}
 				i += l
 			}
 		}
-		return t.SqAssItem(ts, s, i, o)
+		return f(ts, s, i, o)
 	}
 	if t.MpAssSubscript != nil {
 		type_error(ts, "%.200s is not a sequence", s)
@@ -1094,17 +1094,17 @@ func PySequence_DelItem(ts *ThreadState, s Value, i int) int {
 		return -1
 	}
 	t := Py_TYPE(s)
-	if t.SqAssItem != nil {
+	if f := t.SqAssItem; f != nil {
 		if i < 0 {
-			if t.SqLength != nil {
-				l := t.SqLength(ts, s)
+			if length := t.SqLength; length != nil {
+				l := length(ts, s)
 				if l < 0 {
 					return -1
 				}
 				i += l
 			}
 		}
-		return t.SqAssItem(ts, s, i, NULL)
+		return f(ts, s, i, NULL)
 	}
 	if t.MpAssSubscript != nil {
 		type_error(ts, "%.200s is not a sequence", s)
@@ -1351,8 +1351,8 @@ func PyMapping_Size(ts *ThreadState, o Value) int {
 		return -1
 	}
 	t := Py_TYPE(o)
-	if t.MpLength != nil {
-		return t.MpLength(ts, o)
+	if f := t.MpLength; f != nil {
+		return f(ts, o)
 	}
 	if t.SqLength != nil {
 		type_error(ts, "%.200s is not a mapping", o)

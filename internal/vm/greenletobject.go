@@ -1600,7 +1600,7 @@ var greenletTypeSpec = PyType_Spec{
 	weaklistoffset: 16, // offsetof(PyGreenlet, weakreflist)
 	slots: func(t *TypeObject) {
 		t.TpRepr = green_repr
-		t.NbBool = green_bool
+		t.OwnSlots().NbBool = green_bool
 		t.TpDoc = "greenlet(run=None, parent=None) -> greenlet\n\n" +
 			"Creates a new greenlet object (without running it).\n\n" +
 			" - *run* -- The callable to invoke.\n" +

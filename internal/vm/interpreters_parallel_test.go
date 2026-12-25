@@ -141,6 +141,7 @@ func sharedStateSnapshot() map[string]string {
 			if d != nil {
 				desc += fmt.Sprintf(" version=%d len=%d keys=%p", d.maVersion, d.maUsed, d.maKeys)
 			}
+			desc += fmt.Sprintf(" suites=%p slots=%x shared=%t", t.TypeSlots, *t.pointers(), t.TypeSlots.shared)
 			snap[key] = desc
 			if t.TpMro != nil {
 				visit(t.TpMro.value())

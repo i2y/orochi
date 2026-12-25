@@ -642,6 +642,17 @@ var sqliteRowMethods = []PyMethodDef{
 	{MlName: "keys", MlMeth: methNoargs(sqliteRowKeys), MlFlags: METH_NOARGS, MlDoc: "keys($self, /)\n--\n\nReturns the keys of the row."},
 }
 
+var sqliteRow_slots = TypeSlots{
+	PyMappingMethods: PyMappingMethods{
+		MpLength:    sqliteRowLength,
+		MpSubscript: sqliteRowSubscript,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqLength: sqliteRowLength,
+		SqItem:   sqliteRowItem,
+	},
+}
+
 func init() {
 	sqlitePrepareProtocolType = TypeObject{
 		TpName:      "sqlite3.PrepareProtocol",
@@ -669,14 +680,7 @@ func init() {
 		TpRichcompare: sqliteRowRichcompare,
 		TpIter:        sqliteRowIter,
 		TpNew:         sqliteRowNew,
-		PyMappingMethods: PyMappingMethods{
-			MpLength:    sqliteRowLength,
-			MpSubscript: sqliteRowSubscript,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqLength: sqliteRowLength,
-			SqItem:   sqliteRowItem,
-		},
+		TypeSlots:     &sqliteRow_slots,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
 		layout: layoutOf[sqliteRow](0),

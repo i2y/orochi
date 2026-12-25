@@ -3676,36 +3676,40 @@ func bytearray_iter(ts *ThreadState, seq Value) Value {
 	return valueOf(it)
 }
 
+var byteArray_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbRemainder: bytearray_mod,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqLength:        bytearray_length,
+		SqConcat:        PyByteArray_Concat,
+		SqRepeat:        bytearray_repeat,
+		SqItem:          bytearray_getitem,
+		SqAssItem:       bytearray_setitem,
+		SqContains:      bytearray_contains,
+		SqInplaceConcat: bytearray_iconcat,
+		SqInplaceRepeat: bytearray_irepeat,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       bytearray_length,
+		MpSubscript:    bytearray_subscript,
+		MpAssSubscript: bytearray_ass_subscript,
+	},
+	PyBufferProcs: PyBufferProcs{
+		BfGetbuffer:     bytearray_getbuffer,
+		BfReleasebuffer: bytearray_releasebuffer,
+	},
+}
+
 func init() {
 	PyByteArray_Type = TypeObject{
 		TpName:      "bytearray",
 		TpBasicsize: 64, // sizeof(PyByteArrayObject)
 		TpItemsize:  0,
 		TpRepr:      bytearray_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbRemainder: bytearray_mod,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqLength:        bytearray_length,
-			SqConcat:        PyByteArray_Concat,
-			SqRepeat:        bytearray_repeat,
-			SqItem:          bytearray_getitem,
-			SqAssItem:       bytearray_setitem,
-			SqContains:      bytearray_contains,
-			SqInplaceConcat: bytearray_iconcat,
-			SqInplaceRepeat: bytearray_irepeat,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       bytearray_length,
-			MpSubscript:    bytearray_subscript,
-			MpAssSubscript: bytearray_ass_subscript,
-		},
-		TpStr:      bytearray_str,
-		TpGetattro: PyObject_GenericGetAttr,
-		PyBufferProcs: PyBufferProcs{
-			BfGetbuffer:     bytearray_getbuffer,
-			BfReleasebuffer: bytearray_releasebuffer,
-		},
+		TypeSlots:   &byteArray_slots,
+		TpStr:       bytearray_str,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE |
 			_Py_TPFLAGS_MATCH_SELF,
 		TpDoc:         bytearray_doc,

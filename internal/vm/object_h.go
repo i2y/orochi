@@ -133,9 +133,26 @@ type PyBufferProcs struct {
 	BfReleasebuffer releasebufferproc
 }
 
+// TypeSlots are the method suites of a type (as_number, as_sequence, as_mapping,
+// as_async and as_buffer of C's PyHeapTypeObject). orochi: most classes fill the
+// same slots of the suites as their base, and few of them, so they share the
+// TypeSlots of the base (typeslots_share.go). The slots of a type are read as
+// its fields (t.NbAdd) and written through OwnSlots only.
+type TypeSlots struct {
+	PyNumberMethods
+	PySequenceMethods
+	PyMappingMethods
+	PyAsyncMethods
+	PyBufferProcs
+
+	// shared is set for good once several types have these slots, which nobody
+	// writes from then on.
+	shared bool
+}
+
 // TypeObject is a type: CPython's PyTypeObject, with the method suites of
-// PyHeapTypeObject embedded (orochi: by value, so every type has them; C
-// gives a static type that lacks one its base's, which comes to the same).
+// PyHeapTypeObject (orochi: every type has them once it is ready; C gives a
+// static type that lacks one its base's, which comes to the same).
 type TypeObject struct {
 	Object
 
@@ -199,11 +216,7 @@ type TypeObject struct {
 	fastIter     fastIterKind
 	TpVectorcall vectorcallfunc
 
-	PyNumberMethods
-	PySequenceMethods
-	PyMappingMethods
-	PyAsyncMethods
-	PyBufferProcs
+	*TypeSlots
 
 	// layout is how the Go structs of instances of the type are laid out.
 	layout *layout

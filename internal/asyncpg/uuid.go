@@ -170,7 +170,7 @@ func uuidSlots(t *vm.TypeObject) {
 		}
 		return u.hash
 	}
-	t.NbInt = func(ts *TS, self Value) Value { return vm.ObjectOf[uuidObject](self).int(ts) }
+	t.OwnSlots().NbInt = func(ts *TS, self Value) Value { return vm.ObjectOf[uuidObject](self).int(ts) }
 	t.TpMethods = []vm.PyMethodDef{
 		noargs("__reduce__", func(_ *TS, self Value) Value {
 			u := vm.ObjectOf[uuidObject](self)

@@ -1352,7 +1352,7 @@ func init() {
 		slots: func(t *TypeObject) {
 			t.TpDoc = typevar_doc
 			t.TpMethods = typevar_methods
-			t.NbOr = typevarobject_make_union
+			t.OwnSlots().NbOr = typevarobject_make_union
 			t.TpNew = typevar_new
 			t.TpRepr = typevar_repr
 			t.TpMembers = typevar_members
@@ -1813,7 +1813,7 @@ func init() {
 			t.TpGetset = paramspec_getset
 			// Unions of ParamSpecs have no defined meaning, but they were allowed
 			// by the Python implementation, so we allow them here too.
-			t.NbOr = typevarobject_make_union
+			t.OwnSlots().NbOr = typevarobject_make_union
 			t.TpNew = paramspec_new
 			t.TpRepr = paramspec_repr
 		},
@@ -2378,6 +2378,17 @@ const typealias_doc = "Type alias.\n" +
 // _PyTypeAlias_Type is typing.TypeAliasType.
 var _PyTypeAlias_Type TypeObject
 
+var typeAlias_slots = TypeSlots{
+	// typealias_as_number
+	PyNumberMethods: PyNumberMethods{
+		NbOr: _Py_union_type_or,
+	},
+	// typealias_as_mapping
+	PyMappingMethods: PyMappingMethods{
+		MpSubscript: typealias_subscript,
+	},
+}
+
 func init() {
 	_PyTypeAlias_Type = TypeObject{
 		TpName:      "typing.TypeAliasType",
@@ -2390,15 +2401,8 @@ func init() {
 		TpNew:       typealias_new,
 		TpIter:      unpack_iter,
 		TpRepr:      typealias_repr,
-		// typealias_as_number
-		PyNumberMethods: PyNumberMethods{
-			NbOr: _Py_union_type_or,
-		},
-		// typealias_as_mapping
-		PyMappingMethods: PyMappingMethods{
-			MpSubscript: typealias_subscript,
-		},
-		layout: layoutOf[typealiasobject](0),
+		TypeSlots:   &typeAlias_slots,
+		layout:      layoutOf[typealiasobject](0),
 	}
 	registerStaticType(&_PyTypeAlias_Type)
 }

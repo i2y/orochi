@@ -1037,22 +1037,26 @@ func complexDoubleMember(name string, field func(*PyComplexObject) float64, doc 
 	}
 }
 
+var complex_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbAdd:        complex_add,
+		NbSubtract:   complex_sub,
+		NbMultiply:   complex_mul,
+		NbPower:      complex_pow,
+		NbNegative:   complex_neg,
+		NbPositive:   complex_pos,
+		NbAbsolute:   complex_abs,
+		NbBool:       complex_bool,
+		NbTrueDivide: complex_div,
+	},
+}
+
 func init() {
 	PyComplex_Type = TypeObject{
-		TpName:      "complex",
-		TpBasicsize: 32, // sizeof(PyComplexObject)
-		TpRepr:      complex_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbAdd:        complex_add,
-			NbSubtract:   complex_sub,
-			NbMultiply:   complex_mul,
-			NbPower:      complex_pow,
-			NbNegative:   complex_neg,
-			NbPositive:   complex_pos,
-			NbAbsolute:   complex_abs,
-			NbBool:       complex_bool,
-			NbTrueDivide: complex_div,
-		},
+		TpName:        "complex",
+		TpBasicsize:   32, // sizeof(PyComplexObject)
+		TpRepr:        complex_repr,
+		TypeSlots:     &complex_slots,
 		TpHash:        complex_hash,
 		TpGetattro:    PyObject_GenericGetAttr,
 		TpFlags:       Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE,

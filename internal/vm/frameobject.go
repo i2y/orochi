@@ -2219,26 +2219,30 @@ func frame_repr(ts *ThreadState, op Value) Value {
 	return result
 }
 
+var frameLocalsProxy_slots = TypeSlots{
+	PyNumberMethods: PyNumberMethods{
+		NbOr:        framelocalsproxy_or,
+		NbInplaceOr: framelocalsproxy_inplace_or,
+	},
+	PySequenceMethods: PySequenceMethods{
+		SqContains: framelocalsproxy_contains,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       framelocalsproxy_length,
+		MpSubscript:    framelocalsproxy_getitem,
+		MpAssSubscript: framelocalsproxy_setitem,
+	},
+}
+
 func init() {
 	PyFrameLocalsProxy_Type = TypeObject{
 		TpName:      "FrameLocalsProxy",
 		TpBasicsize: 24, // sizeof(PyFrameLocalsProxyObject)
 		TpRepr:      framelocalsproxy_repr,
-		PyNumberMethods: PyNumberMethods{
-			NbOr:        framelocalsproxy_or,
-			NbInplaceOr: framelocalsproxy_inplace_or,
-		},
-		PySequenceMethods: PySequenceMethods{
-			SqContains: framelocalsproxy_contains,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       framelocalsproxy_length,
-			MpSubscript:    framelocalsproxy_getitem,
-			MpAssSubscript: framelocalsproxy_setitem,
-		},
-		TpGetattro: PyObject_GenericGetAttr,
-		TpSetattro: PyObject_GenericSetAttr,
-		TpFlags:    Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_MAPPING,
+		TypeSlots:   &frameLocalsProxy_slots,
+		TpGetattro:  PyObject_GenericGetAttr,
+		TpSetattro:  PyObject_GenericSetAttr,
+		TpFlags:     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_MAPPING,
 		TpDoc: "FrameLocalsProxy($frame)\n" +
 			"--\n" +
 			"\n" +

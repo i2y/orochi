@@ -281,11 +281,11 @@ func recordSlots(t *vm.TypeObject) {
 	}
 	t.TpRichcompare = recordCompare
 	t.TpIter = func(ts *TS, self Value) Value { return newRecordIter(ts, self) }
-	t.SqLength = func(_ *TS, self Value) int { return len(vm.ObjectOf[record](self).items) }
-	t.SqItem = func(ts *TS, self Value, i int) Value { return vm.ObjectOf[record](self).item(ts, i) }
-	t.SqContains = recordContains
-	t.MpLength = t.SqLength
-	t.MpSubscript = recordSubscript
+	t.OwnSlots().SqLength = func(_ *TS, self Value) int { return len(vm.ObjectOf[record](self).items) }
+	t.OwnSlots().SqItem = func(ts *TS, self Value, i int) Value { return vm.ObjectOf[record](self).item(ts, i) }
+	t.OwnSlots().SqContains = recordContains
+	t.OwnSlots().MpLength = t.SqLength
+	t.OwnSlots().MpSubscript = recordSubscript
 	t.TpMethods = []vm.PyMethodDef{
 		anyArgs("items", func(ts *TS, self Value) Value {
 			return vm.ValueOf(&recordIter{Object: vm.Object{ObType: stateOf(ts).recordItemsIter}, record: vm.ObjectOf[record](self)})

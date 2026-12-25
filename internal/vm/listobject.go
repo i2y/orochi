@@ -3957,28 +3957,32 @@ var (
 // orochi: length_hint_doc and reduce_doc are setobject.go's, setstate_doc
 // rangeobject.go's (C defines them in each file).
 
+var list_slots = TypeSlots{
+	PySequenceMethods: PySequenceMethods{
+		SqLength:        list_length,
+		SqConcat:        list_concat,
+		SqRepeat:        list_repeat,
+		SqItem:          list_item,
+		SqAssItem:       list_ass_item,
+		SqContains:      list_contains,
+		SqInplaceConcat: list_inplace_concat,
+		SqInplaceRepeat: list_inplace_repeat,
+	},
+	PyMappingMethods: PyMappingMethods{
+		MpLength:       list_length,
+		MpSubscript:    list_subscript,
+		MpAssSubscript: list_ass_subscript,
+	},
+}
+
 func init() {
 	PyList_Type = TypeObject{
 		TpName:      "list",
 		TpBasicsize: 40, // sizeof(PyListObject)
 		TpRepr:      list_repr,
-		PySequenceMethods: PySequenceMethods{
-			SqLength:        list_length,
-			SqConcat:        list_concat,
-			SqRepeat:        list_repeat,
-			SqItem:          list_item,
-			SqAssItem:       list_ass_item,
-			SqContains:      list_contains,
-			SqInplaceConcat: list_inplace_concat,
-			SqInplaceRepeat: list_inplace_repeat,
-		},
-		PyMappingMethods: PyMappingMethods{
-			MpLength:       list_length,
-			MpSubscript:    list_subscript,
-			MpAssSubscript: list_ass_subscript,
-		},
-		TpHash:     PyObject_HashNotImplemented,
-		TpGetattro: PyObject_GenericGetAttr,
+		TypeSlots:   &list_slots,
+		TpHash:      PyObject_HashNotImplemented,
+		TpGetattro:  PyObject_GenericGetAttr,
 		TpFlags: Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC |
 			Py_TPFLAGS_BASETYPE | Py_TPFLAGS_LIST_SUBCLASS |
 			_Py_TPFLAGS_MATCH_SELF | Py_TPFLAGS_SEQUENCE,
