@@ -129,8 +129,11 @@ func PyWeakref_Check(op Value) bool { return PyWeakref_CheckRef(op) || PyWeakref
 // whose head the object holds at tp_weaklistoffset.
 //
 // orochi: the list holds its weak references weakly (see the file's
-// comment): refs are weak pointers in CPython's list order, refs[0] being
-// the head. next skips the weak references that Go has collected and
+// comment): refs are weak pointers in the reverse of CPython's list order. The
+// last one is the head, where a weak reference with a callback joins, and where the
+// death of the referent begins, so that neither moves the others: many objects can
+// be watched through weak references to one. The functions count the places from the
+// head. next skips the weak references that Go has collected and
 // prunes them. The list may outlive the referent: the weak references in
 // it refer to it, and the cleanup of the referent queues it to its
 // interpreter.
@@ -164,8 +167,8 @@ type weakrefList struct {
 	maker uint32
 }
 
-// next returns the weak reference of l at index i or after it that Go has
-// not collected, with its index, removing the collected ones before it
+// next returns the weak reference of l at place i or after it that Go has
+// not collected, with its place, removing the collected ones before it
 // from l; it returns nil and -1 at the end of the list. A nil l is the
 // empty list.
 func (l *weakrefList) next(i int) (*PyWeakReference, int) {
@@ -173,26 +176,55 @@ func (l *weakrefList) next(i int) (*PyWeakReference, int) {
 		return nil, -1
 	}
 	for i < len(l.refs) {
-		if wr := l.refs[i].Value(); wr != nil {
+		at := len(l.refs) - 1 - i
+		if wr := l.refs[at].Value(); wr != nil {
 			return wr, i
 		}
-		l.refs = append(l.refs[:i], l.refs[i+1:]...)
+		if i == 0 {
+			l.refs[at] = weak.Pointer[PyWeakReference]{}
+			l.refs = l.refs[:at]
+		} else {
+			l.prune(at + 1)
+		}
 	}
 	return nil, -1
 }
 
-// insert puts wr in l at index i.
-func (l *weakrefList) insert(i int, wr *PyWeakReference) {
-	l.refs = append(l.refs, weak.Pointer[PyWeakReference]{})
-	copy(l.refs[i+1:], l.refs[i:])
-	l.refs[i] = weak.Make(wr)
+// prune removes the weak references that Go has collected from the first n of refs,
+// which are the last ones of the list.
+func (l *weakrefList) prune(n int) {
+	kept := l.refs[:0]
+	for i, ref := range l.refs {
+		if i >= n || ref.Value() != nil {
+			kept = append(kept, ref)
+		}
+	}
+	clear(l.refs[len(kept):])
+	l.refs = kept
 }
 
-// index returns the index of wr, which is in l.
-func (l *weakrefList) index(wr *PyWeakReference) int {
-	for i := range l.refs {
+// weakrefListPrunes is the length from which a list looks for the weak references
+// that Go has collected before it takes more memory.
+const weakrefListPrunes = 8
+
+// insert puts wr in l at place i.
+func (l *weakrefList) insert(i int, wr *PyWeakReference) {
+	if n := len(l.refs); n == cap(l.refs) && n >= weakrefListPrunes {
+		if l.prune(n - i); len(l.refs) > n/2 {
+			l.refs = slices.Grow(l.refs, n)
+		}
+	}
+	l.refs = append(l.refs, weak.Pointer[PyWeakReference]{})
+	at := len(l.refs) - 1 - i
+	copy(l.refs[at+1:], l.refs[at:])
+	l.refs[at] = weak.Make(wr)
+}
+
+// place returns the place of wr, which is in l.
+func (l *weakrefList) place(wr *PyWeakReference) int {
+	for i := len(l.refs) - 1; i >= 0; i-- {
 		if l.refs[i].Value() == wr {
-			return i
+			return len(l.refs) - 1 - i
 		}
 	}
 	panic("orochi: a weak reference is not in its list")
@@ -200,8 +232,8 @@ func (l *weakrefList) index(wr *PyWeakReference) int {
 
 // remove takes wr out of l.
 func (l *weakrefList) remove(wr *PyWeakReference) {
-	i := l.index(wr)
-	l.refs = append(l.refs[:i], l.refs[i+1:]...)
+	at := len(l.refs) - 1 - l.place(wr)
+	l.refs = slices.Delete(l.refs, at, at+1)
 }
 
 // _PyType_SUPPORTS_WEAKREFS reports whether the instances of t can be
@@ -443,9 +475,9 @@ func get_basic_refs(list *weakrefList, refp, proxyp **PyWeakReference) {
 
 /* Insert 'newref' in the list after 'prev'.  Both must be non-NULL. */
 func insert_after(newref, prev *PyWeakReference) {
-	// orochi: newref joins the list of prev at the index after prev's.
+	// orochi: newref joins the list of prev at the place after prev's.
 	list := prev.wrList
-	list.insert(list.index(prev)+1, newref)
+	list.insert(list.place(prev)+1, newref)
 	newref.wrList = list
 }
 
