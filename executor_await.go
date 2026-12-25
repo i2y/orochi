@@ -39,7 +39,7 @@ if 'asyncio' not in sys.modules:
         if name == '_asyncio' or str(name).startswith('asyncio.'):
             del sys.modules[name]
 
-import asyncio, contextvars, itertools
+import asyncio, collections, contextvars, functools
 from asyncio import base_events, constants, events, taskgroups, tasks
 
 CO_COROUTINE = 0x80
@@ -125,10 +125,10 @@ class Loop:
     exc = None  # the interrupt that ended the loop, which run() raises
     where = None  # the traceback of what waited when it came, after the end of the code
     waits = generators = ()
-    endings = ()  # the coroutines that finish() has made
+    endings = {}  # the coroutines that finish() has made
 
     def run(self, module, expr, namespace):
-        self.endings = []
+        self.endings = collections.defaultdict()
         self.loop = loop = asyncio.new_event_loop()
         events.set_event_loop(loop)
         context = contextvars.copy_context()
@@ -255,11 +255,11 @@ class Loop:
         The first interrupt cancels what work waits for. The handlers of all tasks
         run, within the grace."""
         if not asyncio.isfuture(work):
-            # One call makes the coroutine and puts it into the list, so that the
-            # interrupt comes before it or after it: release() closes the coroutine
-            # when nothing has awaited it.
-            self.endings.extend(itertools.starmap(work, [args]))
-            work = self.endings[-1]
+            # The dict makes the coroutine and keeps it without a look for the
+            # interrupt, as the end of a call and a loop over an iterator have:
+            # release() closes the coroutine when nothing has awaited it.
+            self.endings.default_factory = functools.partial(work, *args)
+            work = self.endings[len(self.endings)]
         future = tasks.ensure_future(work, loop=self.loop)
         left = None
         while True:
@@ -318,7 +318,7 @@ class Loop:
         close(loop)
         self.loop = None
         # Nothing may have begun those of finish().
-        for coro in (*self.endings, *[task.get_coro() for task in left]):
+        for coro in (*self.endings.values(), *[task.get_coro() for task in left]):
             try:
                 coro.close()
             except BaseException:
