@@ -1772,19 +1772,25 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   use (`internal/vm/static_shared.go`), and the objects that interpreters share have their
   hashes and other caches filled in before the first interpreter starts. docs/go-api.md lists
   the state that is the process's.
-- The code that every start runs (importlib, codecs, the encodings, `os` and what `site` imports)
-  is read from marshal data by the first interpreter only. When a second one is made, the data
-  that the first has read from the executable (the frozen modules and the embedded library, never
-  files or a library of the host's) becomes templates (`internal/vm/code_shared.go`), and it and all later
-  ones make their code objects from these. They share what no program can change: interned strs
+- The code of the executable (the frozen modules, the embedded library, the modules of a compiled
+  program; never files or a library of the host's) is read from marshal data once or twice per process.
+  Then it becomes templates (`internal/vm/code_shared.go`), and all interpreters that are made
+  later make their code objects from these: from what the first start has read (importlib, codecs,
+  the encodings, and what `site` imports) when the second interpreter is made, and from the code of any other
+  module after the second time that it is read. They share what no program can change: interned strs
   (with the names of the functions and constants of the built-in modules that every start makes),
   numbers, bytes, tuples and slices of such objects, all with their hashes filled in, the encoded
   instructions and positions, and the specialized instructions, of which each takes a copy when it
   first runs the code. Code objects, frozensets, strs that are not interned and the tuples that hold
   one of these are the interpreter's own. An interned str is the only one of its text in an
   interpreter, so the strs of the templates are in its table from the beginning: it takes the
-  newest templates when it is made and never others. A start that fails leaves nothing to them, and
-  the data of all templates is at most 4 MiB. The templates of a plain start are about 0.9 MB.
+  newest templates when it is made and never others. The names in the modules of the executable that
+  two interpreters have imported are therefore interned in the later ones, which a program can see
+  (`sys.intern(s) is s`); no other name passes from one to another. The next set of templates is made when
+  there is a quarter more to add, or after sixteen interpreters, and an interpreter that is made at
+  that moment waits for it (1 ms for a plain start, 14 ms for `asyncio`, `unittest` and twelve others).
+  The marshal data of all templates is at most 4 MiB. The templates of a plain start take about
+  0.8 MB, those of the fourteen modules 8 MB.
 - `NewWithContext` starts an interpreter in two steps. The first (`Config.InitMain` 0) runs no
   code of the program. The second (`Py_InitializeMain`: the encodings, the `.pth` files,
   `sitecustomize`) runs as the code of a `Run` does, under the cancellation of the context

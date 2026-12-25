@@ -2137,7 +2137,7 @@ func PyMarshal_ReadTrustedObjectFromString(ts *ThreadState, str string, static b
 	}
 	v := readTrusted(ts, str, true, read_object)
 	if !v.IsNULL() && PyCode_Check(v) {
-		noteStartCode(ts, str)
+		noteLibraryCode(ts, str)
 	}
 	return v
 }

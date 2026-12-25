@@ -1412,7 +1412,7 @@ func init_interp_main(tstate *ThreadState) PyStatus {
 	// orochi: the watcher of the builtins' dict (builtins_dict_watcher):
 	// see the top of the file.
 
-	startCodeRead(interp) // orochi: code_shared.go
+	interp.started = true // orochi: code_shared.go
 
 	return _PyStatus_OK()
 }

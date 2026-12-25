@@ -1380,7 +1380,7 @@ func intern_strings(ts *ThreadState, tuple *TupleObject) int {
 			return -1
 		}
 		// orochi: interpreters may share a tuple whose strs are interned
-		// (startShare), which nothing may write to.
+		// (codeShare), which nothing may write to.
 		if w := PyUnicode_InternMortal(ts, asStr(v)).value(); !Is(w, v) {
 			tuple.ObItem[i] = w
 		}
