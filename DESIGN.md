@@ -1045,6 +1045,11 @@ steps:
 - What is alive at exit is finalized itself, without stand-ins.
 - Young objects are alive in the first collection that finds them, with all they refer to, and
   that collection sets the size of the heap at the next one. The unwinding (below) bounds this too.
+- When there are more than 1,000 such objects and orochi paces the collector, not every collection
+  ends in a pass over them, which would take longer than the collection: there is one when the
+  program has allocated four times what its live heap was at the last one, or half of what the memory
+  limit (`GOMEMLIMIT`) leaves above that when this is less, or when something asked for the
+  collection (`passDue`).
 
 Memory that waits for finalizers (`internal/vm/finalize_unwind.go`): Go frees an object with a
 finalizer, and all that it refers to, only after the finalizer has run, so a payload under `k` such

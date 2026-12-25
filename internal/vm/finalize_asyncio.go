@@ -73,6 +73,7 @@ package vm
 import (
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"runtime/metrics"
 	"slices"
 	"strings"
@@ -136,6 +137,13 @@ type asyncReports struct {
 	coroSites [coroSitesLen]coroSite
 	// sentinel is set while a gcSentinel waits for the next collection.
 	sentinel bool
+	// demoted is the last demotion, by which afterCollection decides about the next.
+	demoted struct {
+		// tasks is the number of the tasks that it saw, and the others are what
+		// allocatedBytes, liveHeap and goCollections.begun were.
+		tasks                  int
+		allocated, live, begun uint64
+	}
 }
 
 // coroRecord is what the warning about a coroutine that was never awaited
@@ -185,12 +193,52 @@ func (fs *finalizerState) armSentinel(ts *ThreadState) {
 // afterCollection runs, at a safe point, after a collection of Go's.
 func (fs *finalizerState) afterCollection(ts *ThreadState) {
 	fs.sentinel = false
+	if !fs.passDue() {
+		fs.armSentinel(ts)
+		return
+	}
 	fs.queueDeadReports(ts)
 	fs.demote(ts)
 	if fs.reportsWait(ts) {
 		fs.armSentinel(ts)
 		fs.unwindIfGrown(ts)
 	}
+}
+
+const (
+	// passFew is the number of objects up to which each collection ends in a pass
+	// over them.
+	passFew = 1000
+	// passRoom is how many times the live heap a program allocates between two
+	// passes over more objects than that.
+	passRoom = 4
+)
+
+// passDue reports whether the collection that has ended is to be followed by a
+// demotion and a look for the dead. Both go over all coroutines and tasks that
+// wait, and take longer than the collection when these are most of the heap. In a
+// program whose collector orochi paces (gcpace.go), which can have a collection
+// each time that its heap has grown by a half, there is such a pass when it has
+// allocated passRoom times its live heap at the last one, or when something
+// asked for the collection, as gc.collect() does. What dies waits for its message
+// until then, and what is young stays in the heap, so the heap of now would be the
+// wrong measure, and a collection that Go starts to keep the memory limit (GOMEMLIMIT)
+// would free nothing of it: with a limit there is a pass at the latest when the program
+// has allocated half of what the limit leaves.
+func (fs *finalizerState) passDue() bool {
+	if len(fs.young)+len(fs.awaitables)+len(fs.youngFutures)+len(fs.coros)+len(fs.futures)+fs.demoted.tasks <= passFew || !gcPaced() {
+		return true
+	}
+	return goCollections.begun.Load() != fs.demoted.begun || allocatedBytes()-fs.demoted.allocated >= bytesToPass(fs.demoted.live, debug.SetMemoryLimit(-1))
+}
+
+// bytesToPass returns how many bytes a program allocates between two passes when its
+// live heap was live at the first, under Go's memory limit.
+func bytesToPass(live uint64, limit int64) uint64 {
+	if limit < 0 || uint64(limit) <= live {
+		return 0
+	}
+	return min(passRoom*live, (uint64(limit)-live)/2)
 }
 
 // reportsWait reports whether there is an object whose end can need a message: a
@@ -1209,6 +1257,7 @@ func (c *excCopier) copyGlobals(ts *ThreadState, globals *DictObject) *DictObjec
 // after a collection. The next collection finds the dead among them.
 func (fs *finalizerState) demote(ts *ThreadState) {
 	clear(fs.coroSites[:])
+	fs.demoted.tasks, fs.demoted.allocated, fs.demoted.live, fs.demoted.begun = 0, allocatedBytes(), liveHeap(), goCollections.begun.Load()
 	fs.registerYoung(ts, false)
 
 	// The copy of an exception can run the program's code (the __eq__ of a key
@@ -1238,6 +1287,7 @@ func (fs *finalizerState) demote(ts *ThreadState) {
 	running := runningTasks(ts)
 	fs.forTaskLists(ts, func(head *asyncioTaskNode) {
 		for node := head.next; node != head; node = node.next {
+			fs.demoted.tasks++
 			if node.young != nil {
 				fs.demoteTask(ts, get_asyncio_state_by_def(ts, objectValue(node.young)), node, running)
 			}

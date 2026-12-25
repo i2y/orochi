@@ -1,7 +1,10 @@
 package vm
 
 import (
+	"math"
 	"runtime"
+	"runtime/debug"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -422,6 +425,115 @@ drop()
 	}
 	if err := g.run(g.ts, "loop.close()"); err != "" {
 		t.Fatal(err)
+	}
+}
+
+// TestAsyncioPassesAreRare: in a program whose collector orochi paces, a collection
+// that finds many coroutines ends in a pass over them only when something asked for
+// it or when the program has allocated enough since the last one.
+func TestAsyncioPassesAreRare(t *testing.T) {
+	gcPace.Lock()
+	started := gcPace.started
+	gcPace.started = true
+	gcPace.Unlock()
+	paced := func(on bool) {
+		gcPace.Lock()
+		gcPace.started = on
+		gcPace.Unlock()
+	}
+	defer paced(started)
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	g := newGILTest(t)
+	fs := &g.ts.interp.fin
+	run := func(src string) {
+		t.Helper()
+		if err := g.run(g.ts, src); err != "" {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, young, recorded int) {
+		t.Helper()
+		if len(fs.young) != young || len(fs.coros) != recorded {
+			t.Errorf("%s: %d young coroutines and %d recorded, want %d and %d", what, len(fs.young), len(fs.coros), young, recorded)
+		}
+		if !fs.sentinel {
+			t.Errorf("%s: nothing waits for the next collection", what)
+		}
+	}
+	runtime.GC() // else the live heap is not known
+	run("async def f(): pass\nfew = [f() for i in range(3)]")
+	fs.afterCollection(g.ts)
+	check("few", 0, 3)
+
+	run("many = [f() for i in range(" + strconv.Itoa(2*passFew) + ")]")
+	fs.afterCollection(g.ts)
+	check("many", 2*passFew, 3)
+	goCollections.begun.Add(1) // as collectGoGarbage
+	fs.afterCollection(g.ts)
+	check("a collection that was asked for", 0, 2*passFew+3)
+
+	run("more = [f() for i in range(5)]")
+	fs.afterCollection(g.ts)
+	check("little is allocated", 5, 2*passFew+3)
+	fs.demoted.allocated = allocatedBytes() - passRoom*fs.demoted.live
+	fs.afterCollection(g.ts)
+	check("much is allocated", 0, 2*passFew+8)
+
+	run("near = [f() for i in range(5)]")
+	limit := debug.SetMemoryLimit(int64(fs.demoted.live))
+	fs.afterCollection(g.ts)
+	debug.SetMemoryLimit(limit)
+	check("the heap is at the memory limit", 0, 2*passFew+13)
+
+	run("last = [f() for i in range(5)]")
+	paced(false)
+	fs.afterCollection(g.ts)
+	check("a program that sets its percentage", 0, 2*passFew+18)
+	run("for c in few + many + more + near + last: c.close()")
+
+	// Tasks that wait count too.
+	paced(true)
+	run(`
+import asyncio
+loop = asyncio.new_event_loop()
+async def waits(fut): await fut
+async def start(): pass
+fut = loop.create_future()
+tasks = [loop.create_task(waits(fut)) for i in range(` + strconv.Itoa(passFew+100) + `)]
+loop.run_until_complete(start())
+`)
+	goCollections.begun.Add(1)
+	fs.afterCollection(g.ts)
+	check("tasks", 0, 0)
+	run("more = [f() for i in range(5)]")
+	fs.afterCollection(g.ts)
+	check("many tasks", 5, 0)
+	run(`
+for c in more: c.close()
+fut.set_result(None)
+loop.run_until_complete(asyncio.gather(*tasks))
+loop.close()
+`)
+}
+
+func TestBytesToPass(t *testing.T) {
+	const mb = 1 << 20
+	for _, c := range []struct {
+		live  uint64
+		limit int64
+		want  uint64
+	}{
+		{100 * mb, math.MaxInt64, 400 * mb},
+		{100 * mb, 2000 * mb, 400 * mb},
+		{100 * mb, 500 * mb, 200 * mb},
+		{100 * mb, 102 * mb, mb},
+		{100 * mb, 100 * mb, 0},
+		{100 * mb, 50 * mb, 0},
+		{100 * mb, 0, 0},
+	} {
+		if got := bytesToPass(c.live, c.limit); got != c.want {
+			t.Errorf("live %d MB, limit %d: %d bytes, want %d", c.live/mb, c.limit, got, c.want)
+		}
 	}
 }
 
