@@ -853,7 +853,8 @@ func (p *intrPipe) interrupt_call() {
 		}
 	}
 	c.interrupting = true
-	go p.interrupt_run(c.number)
+	number := c.number
+	go run_guard_shared(func() { p.interrupt_run(number) }, no_run)
 }
 
 // interrupt_run sends intr_signal to the thread of the call of p with the
