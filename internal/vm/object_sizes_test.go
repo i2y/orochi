@@ -21,6 +21,7 @@ func TestObjectSizes(t *testing.T) {
 		{"str of 9 to 24 bytes", unsafe.Sizeof(strWith[[2]uint64]{}), 64},
 		{"FutureObj", unsafe.Sizeof(FutureObj{}), 144},
 		{"TaskObj", unsafe.Sizeof(TaskObj{}), 192},
+		{"ElementObject", unsafe.Sizeof(ElementObject{}), 64},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
 	} {
 		if x.size > x.most {
@@ -210,5 +211,33 @@ async def main():
 loop.run_until_complete(main())
 loop.close()
 print(errors)
+`)
+}
+
+// TestElementFields compares elements with CPython whose tag, text and tail are
+// ints and floats, which are not objects of their own, and texts of several pieces.
+func TestElementFields(t *testing.T) {
+	checkSameAsCPython(t, `
+import copy, gc, pickle, xml.etree.ElementTree as ET
+def show(e): print(repr(e.tag), repr(e.text), repr(e.tail), type(e.tag).__name__, type(e.text).__name__, type(e.tail).__name__)
+for value in 5, 1.5, -0.0, None, 'text', [1], ['a', 'b'], 1 << 80:
+    e = ET.Element('a')
+    e.tag = value; e.text = value; e.tail = value
+    show(e); show(copy.copy(e)); show(copy.deepcopy(e)); show(pickle.loads(pickle.dumps(e)))
+    print(e.text is e.text, sorted(type(x).__name__ for x in gc.get_referents(e) if type(x) is not type))
+    p = ET.Element('p'); p.append(e)
+    print(p.find('text') is e, [x is e for x in p.iter(value)])
+for name in 'tag', 'text', 'tail':
+    try: delattr(e, name)
+    except AttributeError as x: print(x)
+root = ET.fromstring('<r>one&amp;two\n three<b>x\ny</b>tail\n <!-- c -->more<b/>\n</r>')
+for e in root.iter(): show(e)
+for f in copy.copy, copy.deepcopy, lambda e: pickle.loads(pickle.dumps(e)):
+    r = f(ET.fromstring('<r>one&amp;two\n three<b>x\ny</b>tail\n </r>'))
+    for e in r.iter(): show(e)
+    print(ET.tostring(r))
+e = ET.Element('a'); e.__setstate__({'tag': 'z', '_children': [], 'attrib': {}, 'text': ['p', 'q'], 'tail': 3})
+show(e)
+e.clear(); show(e)
 `)
 }

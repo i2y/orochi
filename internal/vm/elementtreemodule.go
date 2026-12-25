@@ -28,7 +28,7 @@
 //     xml.etree.ElementPath and pyexpat's table), which the types of every
 //     module object, being the same, use.
 //   - The tagged pointers of ElementObject (the join flag in the lowest bit
-//     of text and tail) are a Value and a bool, textJoin and tailJoin;
+//     of text and tail) are a valueRef and a bool, textJoin and tailJoin;
 //     JOIN_GET, JOIN_OBJ, JOIN_SET and _set_joined_ptr work on the pairs.
 //   - Without reference counts, _PyObject_IsUniquelyReferenced is always
 //     false: deepcopy() takes no fast path for an object that nothing else
@@ -197,7 +197,7 @@ type ElementObject struct {
 	Object
 
 	/* element tag (a string). */
-	tag Value
+	tag valueRef
 
 	/* text before first child.  note that this is a tagged pointer in C;
 	   here the join flag is textJoin (see the header).  the join flag is
@@ -205,13 +205,13 @@ type ElementObject struct {
 	   assigned to the attribute by application code; the former should be
 	   joined before being returned to the user, the latter should be left
 	   intact. */
-	text     Value
-	textJoin bool
+	text valueRef
 
 	/* text after this element, in parent.  note that this is a tagged
 	   pointer in C; the join flag is tailJoin. */
-	tail     Value
-	tailJoin bool
+	tail valueRef
+
+	textJoin, tailJoin bool
 
 	extra *ElementObjectExtra
 
@@ -264,10 +264,10 @@ func create_new_element(ts *ThreadState, tag Value, attrib Value) Value {
 	}
 	self := _Element_CAST(op)
 	self.extra = nil
-	self.tag = tag
-	self.text = Py_None
+	self.tag = valueRefOf(tag)
+	self.text = valueRefOf(Py_None)
 	self.textJoin = false
-	self.tail = Py_None
+	self.tail = valueRefOf(Py_None)
 	self.tailJoin = false
 	self.weakreflist = nil
 
@@ -284,10 +284,10 @@ func element_new(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwds *Di
 	op := PyType_GenericAlloc(ts, type_, 0) // type->tp_alloc(type, 0)
 	if !op.IsNULL() {
 		e := _Element_CAST(op)
-		e.tag = Py_None
-		e.text = Py_None
+		e.tag = valueRefOf(Py_None)
+		e.text = valueRefOf(Py_None)
 		e.textJoin = false
-		e.tail = Py_None
+		e.tail = valueRefOf(Py_None)
 		e.tailJoin = false
 		e.extra = nil
 		e.weakreflist = nil
@@ -394,10 +394,10 @@ func element_init(ts *ThreadState, self Value, args *TupleObject, kwds *DictObje
 	}
 
 	/* Replace the objects already pointed to by tag, text and tail. */
-	self_elem.tag = tag
+	self_elem.tag = valueRefOf(tag)
 
-	self_elem.text, self_elem.textJoin = Py_None, false
-	self_elem.tail, self_elem.tailJoin = Py_None, false
+	self_elem.text, self_elem.textJoin = valueRefOf(Py_None), false
+	self_elem.tail, self_elem.tailJoin = valueRefOf(Py_None), false
 
 	return 0
 }
@@ -486,7 +486,7 @@ func element_get_attrib(self *ElementObject) Value {
 func element_get_text(ts *ThreadState, self *ElementObject) Value {
 	/* return new reference to text attribute */
 
-	res := self.text
+	res := self.text.value()
 
 	if self.textJoin {
 		if PyList_CheckExact(res) {
@@ -494,7 +494,7 @@ func element_get_text(ts *ThreadState, self *ElementObject) Value {
 			if tmp.IsNULL() {
 				return NULL
 			}
-			self.text, self.textJoin = tmp, false
+			self.text, self.textJoin = valueRefOf(tmp), false
 			res = tmp
 		}
 	}
@@ -505,7 +505,7 @@ func element_get_text(ts *ThreadState, self *ElementObject) Value {
 func element_get_tail(ts *ThreadState, self *ElementObject) Value {
 	/* return new reference to tail attribute */
 
-	res := self.tail
+	res := self.tail.value()
 
 	if self.tailJoin {
 		if PyList_CheckExact(res) {
@@ -513,7 +513,7 @@ func element_get_tail(ts *ThreadState, self *ElementObject) Value {
 			if tmp.IsNULL() {
 				return NULL
 			}
-			self.tail, self.tailJoin = tmp, false
+			self.tail, self.tailJoin = valueRefOf(tmp), false
 			res = tmp
 		}
 	}
@@ -620,8 +620,8 @@ func _elementtree_Element_clear(ts *ThreadState, self Value) Value {
 func _elementtree_Element_clear_impl(ts *ThreadState, self *ElementObject) Value {
 	clear_extra(self)
 
-	self.text, self.textJoin = Py_None, false
-	self.tail, self.tailJoin = Py_None, false
+	self.text, self.textJoin = valueRefOf(Py_None), false
+	self.tail, self.tailJoin = valueRefOf(Py_None), false
 
 	return Py_None
 }
@@ -651,7 +651,7 @@ func _elementtree_Element___copy___impl(ts *ThreadState, self *ElementObject, cl
 	if self.extra != nil {
 		attrib = self.extra.attrib
 	}
-	op := create_new_element(ts, self.tag, attrib)
+	op := create_new_element(ts, self.tag.value(), attrib)
 	if op.IsNULL() {
 		return NULL
 	}
@@ -711,7 +711,7 @@ func _elementtree_Element___deepcopy___impl(ts *ThreadState, self *ElementObject
 	}
 	// The deepcopy() helper takes care of incrementing the refcount
 	// of the object to copy so to avoid use-after-frees.
-	tag := deepcopy(ts, st, self.tag, memo)
+	tag := deepcopy(ts, st, self.tag.value(), memo)
 	if tag.IsNULL() {
 		return NULL
 	}
@@ -732,17 +732,17 @@ func _elementtree_Element___deepcopy___impl(ts *ThreadState, self *ElementObject
 	}
 	element = _Element_CAST(elementValue)
 
-	text := deepcopy(ts, st, self.text, memo)
+	text := deepcopy(ts, st, self.text.value(), memo)
 	if text.IsNULL() {
 		return NULL
 	}
-	element.text, element.textJoin = text, self.textJoin
+	element.text, element.textJoin = valueRefOf(text), self.textJoin
 
-	tail := deepcopy(ts, st, self.tail, memo)
+	tail := deepcopy(ts, st, self.tail.value(), memo)
 	if tail.IsNULL() {
 		return NULL
 	}
-	element.tail, element.tailJoin = tail, self.tailJoin
+	element.tail, element.tailJoin = valueRefOf(tail), self.tailJoin
 
 	if self.extra != nil {
 		expected_count := self.extra.length
@@ -890,11 +890,11 @@ func _elementtree_Element___getstate___impl(ts *ThreadState, self *ElementObject
 		key   string
 		value Value
 	}{
-		{PICKLED_TAG, self.tag},
+		{PICKLED_TAG, self.tag.value()},
 		{PICKLED_CHILDREN, children.value()},
 		{PICKLED_ATTRIB, attrib},
-		{PICKLED_TEXT, self.text},
-		{PICKLED_TAIL, self.tail},
+		{PICKLED_TEXT, self.text.value()},
+		{PICKLED_TAIL, self.tail.value()},
 	} {
 		if PyDict_SetItemString(ts, d, kv.key, kv.value) < 0 {
 			return NULL
@@ -918,18 +918,18 @@ func element_setstate_from_attributes(ts *ThreadState, st *elementtreestate,
 		return NULL
 	}
 
-	self.tag = tag
+	self.tag = valueRefOf(tag)
 
 	if !text.IsNULL() {
-		self.text, self.textJoin = text, PyList_CheckExact(text)
+		self.text, self.textJoin = valueRefOf(text), PyList_CheckExact(text)
 	} else {
-		self.text, self.textJoin = Py_None, false
+		self.text, self.textJoin = valueRefOf(Py_None), false
 	}
 
 	if !tail.IsNULL() {
-		self.tail, self.tailJoin = tail, PyList_CheckExact(tail)
+		self.tail, self.tailJoin = valueRefOf(tail), PyList_CheckExact(tail)
 	} else {
-		self.tail, self.tailJoin = Py_None, false
+		self.tail, self.tailJoin = valueRefOf(Py_None), false
 	}
 
 	/* Handle ATTRIB and CHILDREN. */
@@ -1178,7 +1178,7 @@ func _elementtree_Element_find_impl(ts *ThreadState, self *ElementObject, cls *T
 
 	for i := 0; self.extra != nil && i < self.extra.length; i++ {
 		item := self.extra.children[i]
-		tag := _Element_CAST(item).tag
+		tag := _Element_CAST(item).tag.value()
 		rc := PyObject_RichCompareBool(ts, tag, path, Py_EQ)
 		if rc > 0 {
 			return item
@@ -1238,7 +1238,7 @@ func _elementtree_Element_findtext_impl(ts *ThreadState, self *ElementObject, cl
 
 	for i := 0; self.extra != nil && i < self.extra.length; i++ {
 		item := self.extra.children[i]
-		tag := _Element_CAST(item).tag
+		tag := _Element_CAST(item).tag.value()
 		rc := PyObject_RichCompareBool(ts, tag, path, Py_EQ)
 		if rc > 0 {
 			text := element_get_text(ts, _Element_CAST(item))
@@ -1299,7 +1299,7 @@ func _elementtree_Element_findall_impl(ts *ThreadState, self *ElementObject, cls
 
 	for i := 0; self.extra != nil && i < self.extra.length; i++ {
 		item := self.extra.children[i]
-		tag := _Element_CAST(item).tag
+		tag := _Element_CAST(item).tag.value()
 		rc := PyObject_RichCompareBool(ts, tag, path, Py_EQ)
 		if rc != 0 && (rc < 0 || PyList_Append(ts, out, item) < 0) {
 			return NULL
@@ -1711,13 +1711,13 @@ func _elementtree_Element_remove_impl(ts *ThreadState, self *ElementObject, sube
 
 func element_repr(ts *ThreadState, op Value) Value {
 	self := _Element_CAST(op)
-	if self.tag.IsNULL() {
+	if self.tag.isNULL() {
 		return PyUnicode_FromFormat(ts, "<Element at %p>", op)
 	}
 
 	status := Py_ReprEnter(ts, op)
 	if status == 0 {
-		res := PyUnicode_FromFormat(ts, "<Element %R at %p>", self.tag, op)
+		res := PyUnicode_FromFormat(ts, "<Element %R at %p>", self.tag.value(), op)
 		Py_ReprLeave(ts, op)
 		return res
 	}
@@ -2015,7 +2015,7 @@ func element_ass_subscr(ts *ThreadState, op Value, item Value, value Value) int 
 
 func element_tag_getter(ts *ThreadState, op Value, closure any) Value {
 	self := _Element_CAST(op)
-	return self.tag
+	return self.tag.value()
 }
 
 func element_text_getter(ts *ThreadState, op Value, closure any) Value {
@@ -2053,7 +2053,7 @@ func element_tag_setter(ts *ThreadState, op, value Value, closure any) int {
 		return -1
 	}
 	self := _Element_CAST(op)
-	self.tag = value
+	self.tag = valueRefOf(value)
 	return 0
 }
 
@@ -2062,7 +2062,7 @@ func element_text_setter(ts *ThreadState, op, value Value, closure any) int {
 		return -1
 	}
 	self := _Element_CAST(op)
-	self.text, self.textJoin = value, false
+	self.text, self.textJoin = valueRefOf(value), false
 	return 0
 }
 
@@ -2071,7 +2071,7 @@ func element_tail_setter(ts *ThreadState, op, value Value, closure any) int {
 		return -1
 	}
 	self := _Element_CAST(op)
-	self.tail, self.tailJoin = value, false
+	self.tail, self.tailJoin = valueRefOf(value), false
 	return 0
 }
 
@@ -2216,7 +2216,7 @@ func elementiter_next(ts *ThreadState, op Value) Value {
 			return NULL
 		}
 		if it.gettext {
-			if !Is(elem.tag, Py_None) && !PyUnicode_Check(elem.tag) {
+			if !Is(elem.tag.value(), Py_None) && !PyUnicode_Check(elem.tag.value()) {
 				continue
 			}
 			text = element_get_text(ts, elem)
@@ -2227,7 +2227,7 @@ func elementiter_next(ts *ThreadState, op Value) Value {
 			return elem.value()
 		}
 
-		rc = PyObject_RichCompareBool(ts, elem.tag, it.sought_tag, Py_EQ)
+		rc = PyObject_RichCompareBool(ts, elem.tag.value(), it.sought_tag, Py_EQ)
 		if rc > 0 {
 			return elem.value()
 		}
@@ -2502,13 +2502,13 @@ func _elementtree__set_factories_impl(ts *ThreadState, module Value, comment_fac
 // (dest) with the join flag in it; here dest and destJoin point to the two
 // fields, and are nil unless element is an exact Element.
 func treebuilder_extend_element_text_or_tail(ts *ThreadState, st *elementtreestate, element Value,
-	data *Value, dest *Value, destJoin *bool,
+	data *Value, dest *valueRef, destJoin *bool,
 	name Value) int {
 	/* Fast paths for the "almost always" cases. */
 	if Element_CheckExact(element) {
-		dest_obj := *dest
+		dest_obj := dest.value()
 		if Is(dest_obj, Py_None) {
-			*dest, *destJoin = *data, PyList_CheckExact(*data)
+			*dest, *destJoin = valueRefOf(*data), PyList_CheckExact(*data)
 			*data = NULL
 			return 0
 		} else if *destJoin {
@@ -2552,7 +2552,7 @@ func treebuilder_flush_data(ts *ThreadState, self *TreeBuilderObject) int {
 	st := self.state
 	if self.last_for_tail.IsNULL() {
 		element := self.last
-		var dest *Value
+		var dest *valueRef
 		var destJoin *bool
 		if Element_CheckExact(element) {
 			e := _Element_CAST(element)
@@ -2563,7 +2563,7 @@ func treebuilder_flush_data(ts *ThreadState, self *TreeBuilderObject) int {
 			dest, destJoin, st.str_text)
 	}
 	element := self.last_for_tail
-	var dest *Value
+	var dest *valueRef
 	var destJoin *bool
 	if Element_CheckExact(element) {
 		e := _Element_CAST(element)
