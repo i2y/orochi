@@ -163,6 +163,66 @@ t(con.execute, 'pragma integrity_check')
 `)
 }
 
+// TestSqlite3FunctionsInCompilation checks that a callback cannot make another
+// function of one that the statement calls while SQLite compiles it. What it would
+// call then is a function that needs, or lacks, the context of an aggregate.
+func TestSqlite3FunctionsInCompilation(t *testing.T) {
+	checkRaisesHere(t, sqliteGuardPrologue+`
+class A:
+    def step(self, *args): pass
+    def finalize(self): return 'A'
+    inverse = step
+    value = finalize
+def change():
+    for change in ((con.create_aggregate, 'f', 1, A), (con.create_function, 'g', 1, str), (con.create_window_function, 'f', 1, A), (con.create_window_function, 'g', 1, None),
+                   (con.create_function, 'sum', 1, str), (con.create_function, 'new', 1, str)):
+        try: change[0](*change[1:])
+        except sqlite3.OperationalError as e: errors.add(f'{change[0].__name__}: {e}')
+        else: errors.add(f'{change[0].__name__}: made {change[1]}')
+def call(*args):
+    global n
+    n -= 1
+    if not n: change()
+    return 0
+for hook in 'set_authorizer', 'set_progress_handler':
+    results, errors = set(), set()
+    for q in 'select f(a), g(a) from t', 'select sum(a), f(a) from t group by a having g(a) > 1', 'select g(a) over (order by f(a)) from t', 'insert into t select f(a) from t returning f(a)':
+        for i in range(1, 60):
+            con = sqlite3.connect(':memory:', isolation_level=None)
+            con.create_function('f', 1, abs); con.create_window_function('g', 1, A)
+            con.executescript('create table t(a); insert into t values (1), (2)')
+            n = i
+            getattr(con, hook)(call, *[1] * (hook != 'set_authorizer'))
+            results.add(str(con.execute(q).fetchall()))
+            n = 0
+            getattr(con, hook)(None, *[1] * (hook != 'set_authorizer'))
+            con.create_function('f', 1, str) # nothing is compiled any more
+            assert con.execute('select f(1)').fetchall() == [('1',)]
+            con.close()
+    print(*sorted(errors), *sorted(results), sep='\n')
+`, `create_aggregate: Error creating aggregate
+create_function: Error creating function
+create_window_function: database is locked
+[('A',), ('A',)]
+[(1, 'A')]
+[(1, 1), (2, 2)]
+[(1,), (2,)]
+create_aggregate: Error creating aggregate
+create_aggregate: made f
+create_function: Error creating function
+create_function: made g
+create_function: made new
+create_function: made sum
+create_window_function: database is locked
+create_window_function: made f
+create_window_function: made g
+[('A',), ('A',)]
+[(1, 'A')]
+[(1, 1), (2, 2)]
+[(1,), (2,)]
+`)
+}
+
 // TestSqlite3SchemaChangeInCompilation checks an authorizer that uses its
 // connection after another connection changed the schema of the database.
 func TestSqlite3SchemaChangeInCompilation(t *testing.T) {
