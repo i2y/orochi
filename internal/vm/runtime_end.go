@@ -411,6 +411,9 @@ func (g *guardedRuns) do(wi weak.Pointer[Interpreter], f func()) {
 	defer debug.SetPanicOnFault(set)
 	defer func() {
 		if r := recover(); r != nil {
+			if set {
+				wild_fault_goes_on(r)
+			}
 			fault, _ := fault_of(r, set, 0)
 			if fault == nil {
 				panic_again(r)
@@ -427,6 +430,18 @@ func (g *guardedRuns) end() {
 			run_end_by(interp.runtime, f.fault)
 		} else {
 			report_fault(f.fault)
+		}
+	}
+}
+
+// wild_fault_goes_on raises r again when it is a fault at an address that no mistake with
+// a nil pointer gives. A boundary inside of another one calls it: whether that ends the
+// process depends on the setting of debug.SetPanicOnFault that the goroutine had before
+// orochi's, which the outer one knows.
+func wild_fault_goes_on(r any) {
+	if err, ok := r.(runtime.Error); ok && !is_mapped_fault(r) {
+		if fault := (interface{ Addr() uintptr })(nil); errors.As(err, &fault) {
+			panic_again(r)
 		}
 	}
 }
@@ -648,7 +663,7 @@ var orochiModule = strings.TrimSuffix(reflect.TypeFor[runExit]().PkgPath(), "/in
 // panic_origin returns whose code the panic began in that the calling deferred
 // function, or a caller of it, has recovered as r, and the frame that tells it:
 // the innermost one that is not of Go's own library, where a call with wrong
-// arguments can panic.
+// arguments can panic. r is nil when nobody has recovered the panic yet.
 func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 	switch p := r.(type) {
 	case *GreenletPanic:
@@ -657,7 +672,8 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 		return panicOfHost, frame
 	}
 	var pcs [64]uintptr
-	panicked := false
+	panicked, first := false, false
+	_, mistake := r.(runtime.Error)
 	for skip := 1; ; skip += len(pcs) {
 		n := runtime.Callers(skip, pcs[:])
 		if n == 0 {
@@ -667,17 +683,27 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 			frame, more = frames.Next()
 			if !panicked {
 				panicked = frame.Function == "runtime.gopanic"
+				first = panicked
 				continue
 			}
 			pkg, function := function_package(frame.Function)
+			if first && r == nil {
+				// The runtime itself raises the errors of the runtime.
+				mistake = pkg == "runtime" || strings.HasPrefix(pkg, "internal/runtime/")
+			}
+			first = false
 			if function == "panic_goes_on" || function == "panic_again" {
 				return panicOfHost, frame // raised again
 			}
 			if name, ok := strings.CutPrefix(pkg, orochiModule); ok && (name == "" || name[0] == '/') {
 				if name == "" {
+					if function == "panicAgain" {
+						panicked = false // the frames of the first panic follow
+						continue
+					}
 					// The package of the host panics with a text when the host uses it
 					// wrongly, and its guardRun raises the panics of the host again.
-					if _, mistake := r.(runtime.Error); !mistake || strings.Contains(function, "guardRun.") {
+					if !mistake || strings.Contains(function, "guardRun.") {
 						return panicOfHost, frame
 					}
 				}
@@ -701,8 +727,8 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 // function_package divides the name of a function in a runtime.Frame into the
 // path of its package and the rest.
 func function_package(name string) (pkg, function string) {
-	if strings.HasPrefix(name, "type:") {
-		return "runtime", name // the compiler's own, to compare or hash values
+	if strings.HasPrefix(name, "type:") || strings.HasPrefix(name, "go:") {
+		return "runtime", name // the compiler's own, as those that compare or hash values
 	}
 	last := strings.LastIndexByte(name, '/') + 1
 	i := strings.IndexByte(name[last:], '.')
@@ -713,12 +739,12 @@ func function_package(name string) (pkg, function string) {
 }
 
 // in_standard_library reports whether pkg is the path of a package of Go's own
-// library: the first element of the path has no dot, as those of most modules
-// have, and none of the program's modules without a dot (plainModules) has it.
+// library: the first element of the path is one of the library's, and none of the
+// program's modules without a dot (plainModules) has it.
 func in_standard_library(pkg string, modules []string) bool {
 	pkg = strings.TrimSuffix(pkg, "_test")
 	first, _, _ := strings.Cut(pkg, "/")
-	if first == "main" || first == "command-line-arguments" || strings.Contains(first, ".") || strings.Contains(first, "%2e") {
+	if !strings.Contains(standardLibrary, " "+first+" ") {
 		return false
 	}
 	for _, m := range modules {
@@ -728,6 +754,15 @@ func in_standard_library(pkg string, modules []string) bool {
 	}
 	return true
 }
+
+// standardLibrary are the first elements of the paths of the packages of Go's library,
+// each between spaces. A program can be built without the list of its modules, so that
+// the lack of a dot alone tells nothing.
+const standardLibrary = " archive arena bufio bytes cmp compress container context crypto" +
+	" database debug embed encoding errors expvar flag fmt go hash html image index internal" +
+	" io iter log maps math mime net os path plugin reflect regexp runtime simd slices sort" +
+	" strconv strings structs sync syscall testing text time unicode unique unsafe uuid" +
+	" vendor weak "
 
 // plainModules returns the paths of the program's modules whose first element has
 // no dot.

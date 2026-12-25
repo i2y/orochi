@@ -5,7 +5,9 @@ package vm
 import (
 	"encoding/binary"
 	"fmt"
+	"go/build"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -352,7 +354,7 @@ func TestPanicOrigin(t *testing.T) {
 		"command-line-arguments.TestX":                          {"command-line-arguments", "TestX", false},
 		"shop/internal/cart.(*Cart).Add":                        {"shop/internal/cart", "(*Cart).Add", false},
 		"shop_test.TestCart":                                    {"shop_test", "TestCart", false},
-		"shopping.F":                                            {"shopping", "F", true},
+		"shopping.F":                                            {"shopping", "F", false},
 		"example.com/app/internal/vm.(*T).F":                    {"example.com/app/internal/vm", "(*T).F", false},
 		"example%2ecom.F":                                       {"example%2ecom", "F", false},
 		"gopkg.in/yaml%2ev3.Unmarshal":                          {"gopkg.in/yaml%2ev3", "Unmarshal", false},
@@ -383,6 +385,46 @@ func TestPanicOrigin(t *testing.T) {
 			}()
 			f()
 		}()
+	}
+}
+
+// TestStandardLibrary checks that standardLibrary has the packages of the Go that is
+// there.
+func TestStandardLibrary(t *testing.T) {
+	entries, err := os.ReadDir(filepath.Join(build.Default.GOROOT, "src"))
+	if err != nil {
+		t.Skip(err)
+	}
+	for _, e := range entries {
+		switch name := e.Name(); name {
+		case "builtin", "cmd", "testdata": // none is in a program
+		default:
+			if e.IsDir() && !in_standard_library(name, nil) {
+				t.Errorf("%s is missing", name)
+			}
+		}
+	}
+}
+
+// wildFault is the error of an access to an address that nobody has mapped.
+type wildFault struct{}
+
+func (wildFault) RuntimeError() {}
+func (wildFault) Error() string { return "a wild address" }
+func (wildFault) Addr() uintptr { return 1 << 50 }
+
+// TestGuardedRunsWildFault checks that a boundary inside of that of a thread leaves the
+// fault at a wild address to it.
+func TestGuardedRunsWildFault(t *testing.T) {
+	ts := newGuardedThreadState(t)
+	wi := interpreterWeakPointer(ts.interp)
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true)) // as in a thread
+	var runs guardedRuns
+	if r := panicOf(func() { runs.do(wi, func() { panic(wildFault{}) }) }); r != any(wildFault{}) || len(runs.faults) != 0 {
+		t.Errorf("the fault became %v, and %d faults of runs", r, len(runs.faults))
+	}
+	if r := panicOf(func() { runs.do(wi, mistake) }); r != nil || len(runs.faults) != 1 {
+		t.Errorf("the mistake became %v, and %d faults of runs", r, len(runs.faults))
 	}
 }
 

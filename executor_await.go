@@ -482,7 +482,7 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 				// it: nobody would wait for that panic then.
 				if v := recover(); v != nil {
 					if !x.panicked.Swap(true) {
-						panic(v)
+						panicAgain(v)
 					}
 					<-ctx.Done()
 					failure = errors.New("tool " + tool.Name + " panicked after another tool did")
@@ -493,6 +493,10 @@ func (e *Executor) asyncTool(tool *Tool) *HostFunction {
 		}, nil
 	})
 }
+
+// panicAgain raises v again, which the calling deferred function has recovered. Its
+// name tells internal/vm (panic_origin) that the frames of the first panic say whose it is.
+func panicAgain(v any) { panic(v) }
 
 // beginCall begins a call of tool, whose context is ctx, in the Execute whose
 // context is execute and in the event loop with the number loop: it is in the queue

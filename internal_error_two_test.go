@@ -150,3 +150,20 @@ func TestCloseContextHostPanic(t *testing.T) {
 		t.Fatal("Close did not return")
 	}
 }
+
+// TestInternalErrorAsyncTool makes a mistake in the code of this package on the goroutine
+// of an asynchronous tool: it is not the host's, although the package raises it again.
+func TestInternalErrorAsyncTool(t *testing.T) {
+	var none *Executor
+	e := newTestExecutor(t, ExecOptions{Tools: []Tool{{Name: "wrong", Async: true, Call: func(context.Context, string) (string, error) {
+		return fmt.Sprint(none.closed), nil
+	}}}})
+	res := execute(t, e, "import tools\nawait tools.wrong()")
+	var mistake *InternalError
+	if res.Stop != StopCrash || !errors.As(res.Crash, &mistake) || !strings.Contains(mistake.where, "TestInternalErrorAsyncTool") {
+		t.Errorf("%s\n%v", resultJSON(res), res.Crash)
+	}
+	if res = execute(t, e, "1 + 1"); res.Value != "2" {
+		t.Errorf("the next Execute: %s", resultJSON(res))
+	}
+}
