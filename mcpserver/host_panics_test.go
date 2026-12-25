@@ -108,6 +108,57 @@ func (w *batchPanics) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// steps is an input whose reads are functions, and then at its end.
+type steps []func(p []byte) int
+
+func (s *steps) Read(p []byte) (int, error) {
+	if len(*s) == 0 {
+		return 0, io.EOF
+	}
+	step := (*s)[0]
+	*s = (*s)[1:]
+	return step(p), nil
+}
+
+// panicsOnce is an output that panics with the answer 2, and counts the writes from then on.
+type panicsOnce struct{ writes atomic.Int32 }
+
+func (w *panicsOnce) Write(p []byte) (int, error) {
+	if w.writes.Load() != 0 {
+		w.writes.Add(1)
+	}
+	if strings.Contains(string(p), `"id":2`) {
+		w.writes.Add(1)
+		panic("mine")
+	}
+	return len(p), nil
+}
+
+// TestHostPanicOfOutput: an output that has panicked gets nothing more, as the answer to a
+// message that comes later.
+func TestHostPanicOfOutput(t *testing.T) {
+	logged, answered, output := make(chan struct{}), make(chan struct{}), &panicsOnce{}
+	opts := Options{Logf: func(string, ...any) { close(logged) }}
+	input := &steps{
+		func(p []byte) int {
+			// The call panics in the worker, while the input is read.
+			return copy(p, requestText(1, "initialize", initializeParams("2025-06-18"))+"\n"+notificationText("notifications/initialized", nil)+"\n"+requestText(2, "tools/call", map[string]any{"name": "run_python", "arguments": map[string]any{"code": "1"}})+"\n")
+		},
+		func(p []byte) int { <-logged; return copy(p, requestText(3, "ping", nil)+"\n") },
+		func([]byte) int { close(answered); return 0 }, // the ping has been handled
+	}
+	defer func() {
+		if r := recover(); r != "mine" {
+			t.Errorf("Serve panics with %v", r)
+		}
+		<-answered
+		if n := output.writes.Load(); n != 1 {
+			t.Errorf("%d writes", n)
+		}
+	}()
+	t.Errorf("Serve returned %v", Serve(context.Background(), input, output, opts))
+}
+
 // TestHostPanics: the panic of a tool, the input, the output or the Logf of the host's goes
 // out of Serve, which has ended its goroutines and the session, also when Logf is slow.
 func TestHostPanics(t *testing.T) {
