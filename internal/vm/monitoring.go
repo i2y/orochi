@@ -122,6 +122,10 @@ const (
 	// monWrapWarmup is on an instruction that has disabled an event of its operation:
 	// it runs once more in its general form (monPendingWarmup).
 	monWrapWarmup = 1 << 8
+	// monWrapOpcodesEnd is on the instructions of executing code that has the opcode
+	// events of sys.settrace while nothing traces: the first one that runs ends them
+	// (endOpcodeEvents).
+	monWrapOpcodesEnd = 1 << 9
 )
 
 // The values of a frame's monPending.
@@ -190,7 +194,8 @@ type pyCodeMonitoring struct {
 	// C has specialized none of its FOR_ITERs then (instrumentCode).
 	unentered bool
 	// idle is set when no tool has events and the wrappers are only those of the
-	// FOR_ITERs that have not run since (monitoringDeinstrumentAll).
+	// FOR_ITERs that have not run since, and monWrapOpcodesEnd
+	// (monitoringDeinstrumentAll).
 	idle bool
 	// specialized is the uninstrumented runtime instruction array. generic
 	// is its generalized form and the operand template of instrumented code.
@@ -472,14 +477,14 @@ func updateCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 		// INSTRUMENTED_RESUME becomes RESUME again.
 		md.resumed = nil
 	}
-	instrumentCode(co, md, general)
+	instrumentCode(co, md, general, false)
 	monitoringRegisterCode(interp, co, md)
 	md.version = interp.monitoring.version
 }
 
 // instrumentCode makes co's executable array for the event sets md.active. general
-// has the instructions of generalOnce.
-func instrumentCode(co *PyCodeObject, md *pyCodeMonitoring, general []int) {
+// has the instructions of generalOnce, and opcodesEnd puts monWrapOpcodesEnd on all.
+func instrumentCode(co *PyCodeObject, md *pyCodeMonitoring, general []int, opcodesEnd bool) {
 	md.made = md.active
 	md.localChanged = false
 	md.idle = false
@@ -525,7 +530,11 @@ func instrumentCode(co *PyCodeObject, md *pyCodeMonitoring, general []int) {
 		}
 	}
 	for pc := first; pc < len(wrap); pc++ {
-		if wrap[pc] = md.wrapOf(co, pc, wrap[pc]); wrap[pc] != 0 {
+		wrap[pc] = md.wrapOf(co, pc, wrap[pc])
+		if opcodesEnd && !isLineResume(co, md.generic, pc) && !isCheckedMove(md.generic, pc) {
+			wrap[pc] |= monWrapOpcodesEnd
+		}
+		if wrap[pc] != 0 {
 			any = true
 		}
 	}
@@ -587,7 +596,7 @@ func updateWaitingCode(interp *Interpreter, co *PyCodeObject) {
 		}
 		general := md.generalOnce(co)
 		md.active = made
-		instrumentCode(co, md, general)
+		instrumentCode(co, md, general, false)
 		monitoringRegisterCode(interp, co, md)
 	}
 	updateActiveMonitors(interp, co, md)
@@ -714,7 +723,7 @@ func (md *pyCodeMonitoring) rewrap(co *PyCodeObject, pc int) {
 	if !md.inPlace || uint(pc) >= uint(len(md.wrappers)) || md.wrappers[pc] == 0 {
 		return
 	}
-	wrap := md.wrapOf(co, pc, md.wrappers[pc])
+	wrap := md.wrapOf(co, pc, md.wrappers[pc]) | md.wrappers[pc]&monWrapOpcodesEnd
 	md.wrappers[pc] = wrap
 	if wrap != 0 {
 		return
@@ -744,6 +753,31 @@ func (md *pyCodeMonitoring) unwrap(co *PyCodeObject, pc int) {
 	}
 	in.Cache = now.Cache
 	*now = in
+}
+
+// endOpcodeEvents ends the opcode events of sys.settrace in co, which has
+// monWrapOpcodesEnd: an instruction runs while nothing traces. C calls the callback of
+// the event then, sys_trace_instruction_func, which does this. So the next trace
+// function has opcode events only where a frame gets frame.f_trace_opcodes, or is
+// entered or resumed with it.
+func (md *pyCodeMonitoring) endOpcodeEvents(co *PyCodeObject) {
+	md.localEvents[PY_MONITORING_SYS_TRACE_ID] &^= 1 << PY_MONITORING_EVENT_INSTRUCTION
+	md.made[PY_MONITORING_EVENT_INSTRUCTION] &^= 1 << PY_MONITORING_SYS_TRACE_ID
+	some := false
+	for pc := range md.wrappers {
+		md.wrappers[pc] &^= monWrapOpcodesEnd
+		some = some || md.wrappers[pc] != 0
+	}
+	if !some || co.coAOT != nil {
+		// Compiled code is not given up for a FOR_ITER that has not run.
+		restoreCodeInstructions(co, md)
+		return
+	}
+	for pc := range md.wrappers {
+		if md.wrappers[pc] == 0 {
+			md.unwrap(co, pc)
+		}
+	}
 }
 
 // generalOnce returns the instructions that C has not specialized when they run the
@@ -899,7 +933,8 @@ func executingFrames(interp *Interpreter, only *PyCodeObject, f func(frame *_PyI
 // events on a code object that has not been deleted. The opcode events of
 // sys.settrace are none while no thread has a trace function: nothing is called for
 // them, and those of a function that never runs again would keep monitoring on, and
-// the whole program slow. The code object keeps them for the next trace function.
+// the whole program slow. Code that is executing keeps them for the next trace function,
+// or until its next instruction (monWrapOpcodesEnd).
 func monitoringAnyEvents(interp *Interpreter) bool {
 	if monitoringGlobalEvents(interp) {
 		return true
@@ -919,13 +954,25 @@ func monitoringGlobalEvents(interp *Interpreter) bool {
 
 // monitoringDeinstrumentAll restores every instrumented code object, once no
 // tool has events. Only the FOR_ITERs that have not run since they had one stay
-// wrapped until they do, as C keeps that in their counters.
+// wrapped until they do, as C keeps that in their counters, and code with the opcode
+// events of sys.settrace that is executing, until its next instruction.
 func monitoringDeinstrumentAll(interp *Interpreter) {
 	waiting := codeOfWaitingGreenlets(interp)
 	for _, co := range interp.monitoring.instrumented {
 		md := co.coMonitoring
 		general := slices.DeleteFunc(md.generalOnce(co), func(pc int) bool { return md.generic[pc].Op != bytecode.OpForIter })
 		made, waits := md.made, waiting[co] && !md.localChanged
+		opcodes := md.localEvents[PY_MONITORING_SYS_TRACE_ID]&(1<<PY_MONITORING_EVENT_INSTRUCTION) != 0 &&
+			md.localVersions[PY_MONITORING_SYS_TRACE_ID] == interp.monitoring.toolVersions[PY_MONITORING_SYS_TRACE_ID] &&
+			co.coFlags&CO_NO_MONITORING_EVENTS == 0
+		if opcodes && !codeExecutes(interp, co) {
+			// A frame that begins or is resumed asks for them again, and no other
+			// can run: so code that nobody runs loses them now.
+			md.localEvents[PY_MONITORING_SYS_TRACE_ID] &^= 1 << PY_MONITORING_EVENT_INSTRUCTION
+			made[PY_MONITORING_EVENT_INSTRUCTION] &^= 1 << PY_MONITORING_SYS_TRACE_ID
+			opcodes = false
+		}
+		changed := opcodes && md.localChanged
 		restoreCodeInstructions(co, md)
 		md.active = [_PY_MONITORING_LOCAL_EVENTS]uint8{}
 		if !waits {
@@ -933,12 +980,12 @@ func monitoringDeinstrumentAll(interp *Interpreter) {
 			md.disabled = nil
 			md.disabledRows = [_PY_MONITORING_LOCAL_EVENTS]uint8{}
 		}
-		if len(general) != 0 && co.coAOT == nil {
-			instrumentCode(co, md, general)
+		if opcodes || len(general) != 0 && co.coAOT == nil {
+			instrumentCode(co, md, general, opcodes)
 			md.idle = true
 		}
 		md.made = made
-		md.localChanged = false
+		md.localChanged = changed
 		md.version = 0
 		md.registered = false
 	}
@@ -948,6 +995,15 @@ func monitoringDeinstrumentAll(interp *Interpreter) {
 	HEAD_LOCK(interp)
 	defer HEAD_UNLOCK(interp)
 	executingFrames(interp, nil, func(frame *_PyInterpreterFrame, _ *PyCodeObject, _ bool) { monitoringForgetStore(frame) })
+}
+
+// codeExecutes reports whether a frame of co is on the stack of a thread or waits in a
+// greenlet.
+func codeExecutes(interp *Interpreter, co *PyCodeObject) (executes bool) {
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	executingFrames(interp, co, func(*_PyInterpreterFrame, *PyCodeObject, bool) { executes = true })
+	return executes
 }
 
 // codeOfWaitingGreenlets returns the code of the functions that wait in greenlets
@@ -1003,8 +1059,12 @@ func monitoringVersionChanged(ts *ThreadState) {
 	was := interp.monitoring.active
 	now := monitoringAnyEvents(interp)
 	if !now {
-		if was {
+		if was || len(interp.monitoring.instrumented) != 0 {
+			// Without an event before, a frame that does not run has got
+			// f_trace_opcodes.
 			monitoringDeinstrumentAll(interp)
+		}
+		if was {
 			monitoringSetActive(interp, false)
 		}
 		return
@@ -1983,12 +2043,16 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	}
 	if !ts.monitoringActive {
 		// The first run of a FOR_ITER since it had events: C calls a generator there.
+		// Or the first of code that still has opcode events.
 		monitoringForgetStore(frame)
 		frame.monPending = 0
 		if md.wrappers[pc]&monWrapWarmup != 0 {
 			frame.monPending = monPendingWarmup
 		}
 		md.rewrap(co, pc)
+		if pc < len(md.wrappers) && md.wrappers[pc]&monWrapOpcodesEnd != 0 && ts.tracing == 0 {
+			md.endOpcodeEvents(co)
+		}
 		frame.instrPtr = pc
 		frame.monNext = 0
 		return pc, monStepRun
