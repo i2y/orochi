@@ -90,16 +90,29 @@ func currentStartShare() *startShare {
 	return s.share.Load()
 }
 
-// isLibraryCode reports whether the marshal data data, which the start of the
-// interpreter of ts reads, is in the memory of the embedded library. The
-// interpreters share the code of the executable only, not that of files or of a
-// library that the host gives.
-func isLibraryCode(ts *ThreadState, data string) bool {
-	if !ts.interp.startReading {
-		return false
+// noteLibraryCode remembers that the start of the interpreter of ts is about to
+// read the marshal data of pyc, the contents of a bytecode file, if pyc is in the
+// memory of the embedded library. The interpreters share the code of the
+// executable only, not that of files or of a library that the host gives.
+func noteLibraryCode(ts *ThreadState, pyc Value) {
+	interp := ts.interp
+	if !interp.startReading || !PyBytes_Check(pyc) {
+		return
 	}
-	library, ok := ts.interp.config.EmbeddedStdlib.(interface{ OwnsString(string) bool })
-	return ok && library.OwnsString(data)
+	interp.startLibraryCode = ""
+	data := PyBytes_AS_STRING(pyc)
+	if library, ok := interp.config.EmbeddedStdlib.(interface{ OwnsString(string) bool }); ok && len(data) > 16 && library.OwnsString(data) {
+		interp.startLibraryCode = data[16:]
+	}
+}
+
+// isLibraryCode reports whether data is what noteLibraryCode has remembered last:
+// the importer unmarshals a copy of that.
+func isLibraryCode(ts *ThreadState, data string) bool {
+	interp := ts.interp
+	known := interp.startLibraryCode
+	interp.startLibraryCode = ""
+	return known != "" && data == known
 }
 
 // noteStartCode remembers that the start of the interpreter of ts has read the
@@ -114,7 +127,7 @@ func noteStartCode(ts *ThreadState, data string) {
 // An interpreter whose start fails gives nothing.
 func startCodeRead(interp *Interpreter) {
 	reads := interp.startReads
-	interp.startReading, interp.startReads = false, nil
+	interp.startReading, interp.startReads, interp.startLibraryCode = false, nil, ""
 	if len(reads) == 0 {
 		return
 	}

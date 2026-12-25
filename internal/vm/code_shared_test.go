@@ -468,17 +468,67 @@ func startWith(t *testing.T, during func(ts *ThreadState)) *ThreadState {
 	return ts
 }
 
-// ownsAll is a library that says of all data that it is of its own memory.
-type ownsAll struct{ fs.FS }
-
-func (ownsAll) OwnsString(string) bool { return true }
-
 // loadsOfLibrary is marshal.loads of a code object of the embedded library.
 func loadsOfLibrary(ts *ThreadState, data string, allow int) Value {
-	library := &ts.interp.config.EmbeddedStdlib
-	defer func(old fs.FS) { *library = old }(*library)
-	*library = ownsAll{}
+	if ts.interp.startReading {
+		ts.interp.startLibraryCode = data
+	}
 	return marshal_loads_impl(ts, NULL, strings.Clone(data), true, allow)
+}
+
+// ownsPyc is a library whose memory is the string pyc.
+type ownsPyc struct {
+	fs.FS
+	pyc string
+}
+
+func (l *ownsPyc) OwnsString(data string) bool {
+	return unsafe.StringData(data) == unsafe.StringData(l.pyc) && len(data) == len(l.pyc)
+}
+
+// TestStartCodeOfTheLibrary: the code of a bytecode file that _embedded_code gets
+// in the memory of the embedded library makes a template when marshal.loads reads
+// a copy of it next, and no other does.
+func TestStartCodeOfTheLibrary(t *testing.T) {
+	inFreshProcess(t, func(t *testing.T) {
+		const name = "encodings/__pycache__/library.orochi-315.pyc"
+		noted := func(ts *ThreadState) int { return len(ts.interp.startReads) }
+		ts := startWith(t, func(ts *ThreadState) {
+			pyc := func(text string) string {
+				co := marshalTestCompile(t, ts, "x = '"+strings.Repeat(text, codeDataMin)+"'\n", "library.py")
+				return strings.Repeat("h", 16) + PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
+			}
+			library := &ownsPyc{pyc: pyc("l")}
+			config := &ts.interp.config
+			defer func(old fs.FS) { config.EmbeddedStdlib = old }(config.EmbeddedStdlib)
+			config.EmbeddedStdlib = library
+			// read is _code_from_pyc_data of the importer: a call of _embedded_code
+			// with the contents given, and marshal.loads of the rest of data.
+			read := func(what, given, data string, want int) {
+				t.Helper()
+				before := noted(ts)
+				if !Is(embeddedStdlibCode(ts, NULL, []Value{PyUnicode_FromString(name), PyBytes_FromString(given)}), Py_None) {
+					t.Fatalf("%s: _embedded_code returned no None", what)
+				}
+				if marshal_loads_impl(ts, NULL, strings.Clone(data[16:]), false, 1).IsNULL() {
+					t.Fatal(formatExceptionForPanic(ts))
+				}
+				if got := noted(ts) - before; got != want {
+					t.Errorf("%s: %d code objects noted, want %d", what, got, want)
+				}
+			}
+			host := pyc("h")
+			read("the library", library.pyc, library.pyc, 1)
+			read("a copy of the library", strings.Clone(library.pyc), library.pyc, 0)
+			read("a file of the host", host, host, 0)
+			read("the library, then other data", library.pyc, host, 0)
+			before := noted(ts)
+			if marshal_loads_impl(ts, NULL, library.pyc[16:], false, 1).IsNULL() || noted(ts) != before {
+				t.Error("marshal.loads on its own notes a code object")
+			}
+		})
+		defer Py_FinalizeEx(ts)
+	})
 }
 
 // TestStartCodeOfTheHost: code that a start reads from elsewhere than the

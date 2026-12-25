@@ -267,6 +267,9 @@ func embeddedRead(ts *ThreadState, fsys fs.FS, args []Value) (v Value, name stri
 // marshal.loads, which verifies it.
 func embeddedStdlibCode(ts *ThreadState, self Value, args []Value) Value {
 	config := &ts.interp.config.PyConfig
+	if len(args) == 2 {
+		noteLibraryCode(ts, args[1])
+	}
 	return embeddedCode(ts, config.EmbeddedStdlibTrusted && config.EmbeddedStdlib != nil, args)
 }
 

@@ -230,6 +230,9 @@ type Interpreter struct {
 	// start (code_shared.go).
 	startReads   []string
 	startReading bool
+	// startLibraryCode is the marshal data of the embedded library that the start
+	// reads next (noteLibraryCode), or "".
+	startLibraryCode string
 
 	// fin is the state of the finalizers of the interpreter's objects
 	// (finalize.go).
