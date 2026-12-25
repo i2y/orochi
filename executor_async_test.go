@@ -534,6 +534,14 @@ await asyncio.sleep(0)`
 				t.Fatalf("after %s\n%s", code, resultJSON(res))
 			}
 		}
+		// A deadline can come before the code begins, which has no exception then.
+		timeUp := func(e *Executor, code string, res *Result) {
+			t.Helper()
+			begun := execute(t, e, "globals().pop('begun', None)").Value == "1"
+			if res.Stop != StopTime || res.SessionLost || res.Exception == nil && begun || res.Exception != nil && res.Exception.Type != "KeyboardInterrupt" {
+				t.Errorf("%s\n%s\nwant %q", code, resultJSON(res), StopTime)
+			}
+		}
 		checkStop(t, execute(t, e, setup), StopFinished, "")
 		checkStop(t, execute(t, short, setup), StopFinished, "")
 		checkStop(t, execute(t, none, setup), StopFinished, "")
@@ -550,10 +558,7 @@ await asyncio.sleep(0)`
 				}
 				goesOn(none, c.code)
 			}
-			res := i.executeLimited(t, short, c.code, 30*time.Millisecond)
-			if res.Stop != StopTime || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" {
-				t.Errorf("%s\n%s\nwant %q", c.code, resultJSON(res), StopTime)
-			}
+			timeUp(short, c.code, i.executeLimited(t, short, "begun = 1\n"+c.code, 30*time.Millisecond))
 			goesOn(short, c.code)
 		}
 		// The end of the grace ends the wait for a thread that does not end, for which
@@ -602,9 +607,10 @@ asyncio.create_task(sleep)`
 		e = shortGrace(t, mk, ExecOptions{Limits: Limits{Timeout: timeout}})
 		for range 3 {
 			for _, code := range []string{"import asyncio\nawait asyncio.sleep(3600)", "async def f():\n    while True: pass\nawait f()"} {
-				res := waitExecute(t, goExecute(context.Background(), e, code))
-				if res.Stop != StopTime || res.SessionLost || res.Exception == nil || res.Exception.Type != "KeyboardInterrupt" || res.Duration < timeout {
-					t.Errorf("%s\n%s\nwant %q", code, resultJSON(res), StopTime)
+				res := waitExecute(t, goExecute(context.Background(), e, "begun = 1\n"+code))
+				timeUp(e, code, res)
+				if res.Duration < timeout {
+					t.Errorf("%s\nended after %v", code, res.Duration)
 				}
 			}
 		}
