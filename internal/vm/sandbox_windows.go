@@ -18,6 +18,10 @@ func (f *sandboxFiles) init(read, write []string) error {
 
 func (f *sandboxFiles) close() {}
 
+func (f *sandboxFiles) keep() bool { return false }
+
+func (f *sandboxFiles) unkeep() {}
+
 func (sb *Sandbox) readFile(path string) ([]byte, error) {
 	return nil, errors.New("orochi: the sandbox is not implemented on windows")
 }

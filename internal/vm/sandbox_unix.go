@@ -89,11 +89,12 @@ type sandboxFiles struct {
 	mixed bool
 	byID  map[sandboxID]*sandboxEntry
 
-	// mu guards refs and closed: an operation holds a reference to the
+	// mu guards refs, kept and closed: an operation holds a reference to the
 	// descriptors of the entries while it runs (as Go's os.Root does),
-	// and the last one after close closes them.
+	// and the last one after close closes them. kept counts the calls of keep.
 	mu     sync.Mutex
 	refs   int
+	kept   int
 	closed bool
 }
 
@@ -230,19 +231,41 @@ func (f *sandboxFiles) closeEntries() {
 func (f *sandboxFiles) close() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.closed {
-		return
-	}
 	f.closed = true
-	if f.refs == 0 {
+	f.closeUnused()
+}
+
+// closeUnused closes the entries when nothing uses them any more. The caller
+// holds f.mu.
+func (f *sandboxFiles) closeUnused() {
+	if f.closed && f.refs == 0 && f.kept == 0 {
 		f.closeEntries()
 	}
+}
+
+// keep lets operations begin after close too, until unkeep (run_keep_files). It
+// reports false when the entries are closed.
+func (f *sandboxFiles) keep() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed && f.kept == 0 {
+		return false
+	}
+	f.kept++
+	return true
+}
+
+func (f *sandboxFiles) unkeep() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.kept--
+	f.closeUnused()
 }
 
 func (f *sandboxFiles) incref() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.closed {
+	if f.closed && f.kept == 0 {
 		return errSandboxDenied
 	}
 	f.refs++
@@ -253,9 +276,7 @@ func (f *sandboxFiles) decref() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.refs--
-	if f.closed && f.refs == 0 {
-		f.closeEntries()
-	}
+	f.closeUnused()
 }
 
 // sbRetry calls fn until it does not fail with EINTR.

@@ -151,6 +151,7 @@ func sqliteCloseDB(ts *ThreadState, db uintptr) {
 	if !sqliteDBClosing(ts, db) {
 		return // orochi: sqlite3end.go
 	}
+	defer sqliteDBCloses(ts)() // orochi: sqlite3end.go
 	tls := sqliteThreadTLS(ts)
 	if sqlite3.Xsqlite3_next_stmt(tls, db, 0) != 0 {
 		sqliteDBStays(ts, db) // orochi: sqlite3end.go

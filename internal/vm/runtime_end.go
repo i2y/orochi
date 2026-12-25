@@ -100,6 +100,11 @@ type runEnd struct {
 	// (sqliteBackupLeft), and caches what sqliteLeaveOpen records.
 	backups []uintptr
 	caches  []uintptr
+	// closes counts the threads that are closing a database, which databases
+	// does not have any more.
+	closes int
+	// keeps is the sandbox whose files run_keep_files keeps, or nil.
+	keeps *Sandbox
 	// finalized is set when the finalization of the main interpreter is over
 	// (run_finalized).
 	finalized atomic.Bool
@@ -1125,9 +1130,10 @@ func run_finalized(ts *ThreadState) {
 	if rt.end.ch == nil || sqliteEndRelease == nil {
 		return // the process ends
 	}
+	run_keep_files(ts.interp)
 	rt.end.finalized.Store(true)
 	open := false
-	with_lock(&rt.end.mu, func() { open = len(rt.end.databases) != 0 })
+	with_lock(&rt.end.mu, func() { open = len(rt.end.databases) != 0 || rt.end.closes != 0 })
 	for wait := time.Duration(0); !sqliteEndRelease(rt, ts) && open && wait < finalizedWait; wait += time.Millisecond {
 		time.Sleep(time.Millisecond)
 	}
@@ -1135,6 +1141,30 @@ func run_finalized(ts *ThreadState) {
 
 // finalizedWait is how long run_finalized waits for the threads.
 const finalizedWait = 100 * time.Millisecond
+
+// run_keep_files lets the threads of the run of interp that are still in SQLite use
+// the files of its sandbox when the host has released the sandbox: the last of
+// them rolls back what was not committed, which removes the journal. sqliteEndRelease,
+// which the caller calls next, calls run_unkeep_files when no thread is in SQLite.
+func run_keep_files(interp *Interpreter) {
+	sb, e := interp.sandbox, &interp.runtime.end
+	if sb == nil {
+		return
+	}
+	with_lock(&e.mu, func() {
+		if e.keeps == nil && sb.files.keep() {
+			e.keeps = sb
+		}
+	})
+}
+
+func run_unkeep_files(rt *_PyRuntimeState) {
+	var sb *Sandbox
+	with_lock(&rt.end.mu, func() { sb, rt.end.keeps = rt.end.keeps, nil })
+	if sb != nil {
+		sb.files.unkeep()
+	}
+}
 
 // take takes what the finalization of interp, which is at its end, has left. A
 // sandbox closes the descriptors of its code itself.
@@ -1239,6 +1269,7 @@ func PyRuntime_CloseEnded(ts *ThreadState) {
 	if sqliteEndRelease != nil {
 		// The threads that are in SQLite end soon: the end of the run has
 		// interrupted them.
+		p.do(func() { run_keep_files(ts.interp) })
 		p.do(func() {
 			for wait := time.Duration(0); !sqliteEndRelease(rt, ts) && wait < time.Second; wait += time.Millisecond {
 				time.Sleep(time.Millisecond)

@@ -30,6 +30,7 @@
 package vm
 
 import (
+	"runtime"
 	"runtime/debug"
 	"sync"
 	"sync/atomic"
@@ -74,6 +75,15 @@ func sqliteDBClosing(ts *ThreadState, db uintptr) bool {
 	_, ok := e.databases[db]
 	delete(e.databases, db)
 	return ok
+}
+
+// sqliteDBCloses counts a thread of the run of ts that closes a database, for
+// run_finalized, until the caller calls the function that it returns.
+func sqliteDBCloses(ts *ThreadState) (closed func()) {
+	e := &ts.interp.runtime.end
+	count := func(n int) { with_lock(&e.mu, func() { e.closes += n }) }
+	count(1)
+	return func() { count(-1) }
 }
 
 // sqliteDBStays records db, which the caller closes next, until SQLite frees it,
@@ -396,6 +406,7 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	if busy {
 		return false
 	}
+	defer run_unkeep_files(rt)
 	e := &rt.end
 	e.mu.Lock()
 	databases, backups, caches := e.databases, e.backups, e.caches
@@ -408,6 +419,7 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	// The TLS of ts, whose sandbox says which files SQLite may delete.
 	tls := sqliteThreadTLS(ts)
+	defer runtime.KeepAlive(ts) // the TLS knows it by a weak pointer
 	tlss[tls.ID] = tls
 	sqliteHeirs.Store(tls.ID, tlss)
 	sqliteHeirCount.Add(1)

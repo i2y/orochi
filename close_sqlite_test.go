@@ -180,13 +180,111 @@ def endless(c): # a statement that is under way when it sets started
 			if err := mustExec(t, other, code+check); err != nil {
 				t.Errorf("%s, in a sandbox %v: the file after Close: %v", c.name, sandboxed, err)
 			}
-			if _, err := os.Stat(path + "-journal"); err == nil {
+			if !comesTrue(func() bool { return !exists(path + "-journal") }) {
 				t.Errorf("%s, in a sandbox %v: the journal is left", c.name, sandboxed)
 			}
 			if !comesTrue(func() bool { return descriptorsOf(path) == 0 }) {
 				t.Errorf("%s, in a sandbox %v: the file stays open", c.name, sandboxed)
 			}
 		}
+	}
+}
+
+func exists(path string) bool {
+	_, err := os.Lstat(path)
+	return err == nil
+}
+
+// TestCloseWithSandboxedThreadInSQLite closes interpreters whose thread is in a function
+// of the host that a statement of SQLite calls, and lets the thread go on when the sandbox
+// is released. The thread then rolls back its transaction as the sandbox allows it: the
+// journal goes away, but no file outside, where the name of the directory leads now.
+func TestCloseWithSandboxedThreadInSQLite(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		others  bool // another sandbox is in use
+		renamed bool // the directory of the database is another one then
+		fault   bool // a fault has ended the interpreter
+	}{
+		{name: "alone"},
+		{name: "beside another sandbox", others: true},
+		{name: "in a renamed directory", renamed: true},
+		{name: "in a renamed directory beside another sandbox", others: true, renamed: true},
+		{name: "after a fault beside another sandbox", others: true, fault: true},
+		{name: "after a fault in a renamed directory", renamed: true, fault: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sandboxed := func(allowed Sandbox, modules ...*Module) *testInterpreter {
+				return startTestInterpreter(t, func(o *Options) {
+					noSandbox(o)
+					o.Sandbox, o.Modules = &allowed, modules
+				})
+			}
+			if c.others {
+				other := sandboxed(Sandbox{})
+				defer mustReturn(t, "Close", func() { other.Close() })
+			}
+			top, outside := t.TempDir(), t.TempDir()
+			dir := filepath.Join(top, "dir")
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			path, foreign := filepath.Join(dir, "db"), filepath.Join(outside, "db-journal")
+			if err := os.WriteFile(foreign, []byte("not SQLite's"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			threads := interpreterThreads()
+			called, goes := make(chan struct{}), make(chan struct{})
+			it := sandboxed(Sandbox{Write: []string{top}}, NewModule("host", Members{"waits": Func("waits", func(th *Thread, args Args) (Object, error) {
+				close(called)
+				th.Detach(func() { <-goes })
+				return None, nil
+			})}))
+			if err := mustExec(t, it, "import sqlite3, threading, host\n"+
+				"def f():\n"+
+				"  c = sqlite3.connect("+pyStr(path)+", isolation_level=None); c.execute('create table t(x)'); c.create_function('waits', 0, host.waits)\n"+
+				"  c.execute('begin'); c.execute('insert into t values (1)'); c.execute('select waits()')\n"+
+				"threading.Thread(target=f, daemon=True).start()\n"); err != nil {
+				t.Fatalf("%v\n%s", err, it.stderr.String())
+			}
+			<-called
+			if !exists(path + "-journal") {
+				t.Fatal("no journal")
+			}
+			if c.fault {
+				if err := it.Exec(context.Background(), "RW = "+pyStr(top)+faultPrelude+"cut()[0]"); !errors.Is(err, ErrInterpreterEnded) {
+					t.Errorf("error %v, want ErrInterpreterEnded", err)
+				}
+			}
+			mustReturn(t, "Close", func() {
+				if err := it.Close(); err != nil {
+					t.Errorf("Close: %v", err)
+				}
+			})
+			own := path
+			if c.renamed {
+				own = filepath.Join(top, "old", "db")
+				if err := errors.Join(os.Rename(dir, filepath.Dir(own)), os.Symlink(outside, dir)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			close(goes)
+			if !comesTrue(func() bool { return threadsLeft(threads) == "" }) {
+				t.Fatal("the thread does not end")
+			}
+			if descriptorsOf(own) != 0 {
+				t.Error("the database is open")
+			}
+			if left := exists(own + "-journal"); left != c.renamed {
+				t.Errorf("the journal is left: %v", left)
+			}
+			if !exists(foreign) {
+				t.Error("a file outside the sandbox is gone")
+			}
+			if n := descriptorsOf(top); n != 0 {
+				t.Errorf("the directory of the sandbox has %d descriptors", n)
+			}
+		})
 	}
 }
 

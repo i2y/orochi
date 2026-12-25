@@ -91,7 +91,7 @@ func sqliteSandboxHooksReady() bool { return sqliteSyscalls.ok }
 // sqliteSandboxOf returns the sandbox of the interpreter whose thread calls
 // SQLite with tls, or nil.
 func sqliteSandboxOf(tls *libc.TLS) *Sandbox {
-	if sandboxLive.Load() == 0 {
+	if !sandboxMade.Load() {
 		return nil
 	}
 	if ts := sqliteTSOfTLS(tls); ts != nil {
