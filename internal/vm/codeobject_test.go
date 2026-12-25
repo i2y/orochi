@@ -350,6 +350,7 @@ for co in sorted(walk(mod), key=lambda c: (c.co_firstlineno, c.co_qualname)):
 // does not print such a line, or orochi prints CPython's.
 func checkSameAsCPythonExcept(t *testing.T, differences map[string]struct{ got, reason string }, src string) {
 	t.Helper()
+	src = withoutImportCallbacks(src)
 	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
 	gotOut, gotErr, gotStatus := runOrochi(src)
 	lines := strings.Split(wantOut, "\n")

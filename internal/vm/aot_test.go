@@ -728,6 +728,7 @@ func aotRun(dir, prog string) string {
 // the counts of the compiled run.
 func aotCompare(t *testing.T, prog string) (string, aotCounts) {
 	t.Helper()
+	prog = vm.WithoutImportCallbacks(prog)
 	registerAOT(t)
 	compiled, interpreted := aotDirs(t)
 	aotResetCounts()

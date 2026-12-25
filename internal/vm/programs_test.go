@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -1089,10 +1090,28 @@ func runCPythonFull(t testing.TB, src string) (string, string, int) {
 	return stdout.String(), stderr.String(), status
 }
 
+// withoutImportCallbacks returns src without the calls that importlib makes after an
+// import when src records calls. The locks of an import have weak references, whose
+// callbacks CPython calls as the import ends. Here they come after a collection, at any
+// moment, so also between the calls that src records. The collection is for the locks of
+// the imports before src. The line is the empty first one of src: the numbers of the
+// lines stay.
+func withoutImportCallbacks(src string) string {
+	if !strings.HasPrefix(src, "\n") || !recordsCalls.MatchString(src) || strings.Contains(src, "__future__") {
+		return src
+	}
+	return `exec("import gc, sys, _weakref as w, _frozen_importlib as i; i._blocking_on._KeyedRef.remove = None; ` +
+		`m = i._weakref = type(sys)('m'); m._remove_dead_weakref = w._remove_dead_weakref; m.ref = lambda lock, cb: w.ref(lock); ` +
+		`i._module_locks.clear(); gc.collect()", {})` + src
+}
+
+var recordsCalls = regexp.MustCompile(`\b(settrace|setprofile|monitoring)\b`)
+
 // checkSameAsCPython runs src with orochi and with CPython and fails the
 // test when their standard output, standard error or exit status differ.
 func checkSameAsCPython(t *testing.T, src string) {
 	t.Helper()
+	src = withoutImportCallbacks(src)
 	wantOut, wantErr, wantStatus := runCPythonFull(t, src)
 	gotOut, gotErr, gotStatus := runOrochi(src)
 	if gotStatus == wantStatus && gotOut == wantOut && gotErr == wantErr {

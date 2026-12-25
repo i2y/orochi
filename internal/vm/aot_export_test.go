@@ -15,6 +15,9 @@ import (
 // RunOrochi is runOrochi for package vm_test.
 func RunOrochi(src string) (stdout, stderr string, status int) { return runOrochi(src) }
 
+// WithoutImportCallbacks is withoutImportCallbacks for package vm_test.
+func WithoutImportCallbacks(src string) string { return withoutImportCallbacks(src) }
+
 // RunOrochiWith is RunOrochi with built-in modules that only this run has.
 func RunOrochiWith(src string, modules ...BuiltinModule) (stdout, stderr string, status int) {
 	var out, errs bytes.Buffer

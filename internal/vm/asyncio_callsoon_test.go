@@ -211,7 +211,8 @@ def in_thread(debug):
     finally: loop.set_debug(False)
 print(in_thread(False), in_thread(True)); loop._ready.clear(); log.clear()
 
-# tracing sees the methods
+# tracing sees the methods, and no __del__ of a loop that was dropped above
+gc.collect()
 def names(set_hook):
     seen = []
     def hook(frame, event, arg):
