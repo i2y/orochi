@@ -354,6 +354,16 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 			}
 			return sslOpResult{err: errSSLPumpRaised}, true
 		}
+		// Whether the operation has finished is looked at before the BIO:
+		// what it wrote before it finished is there then. The other way
+		// round, one that wrote and finished in between returned with its
+		// last records unsent.
+		finished := false
+		select {
+		case <-op.done:
+			finished = true
+		default:
+		}
 		if h := sslTestHookPump.Load(); h != nil {
 			(*h)("read", e)
 		}
@@ -361,12 +371,8 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		// not hold the read up.
 		outputPending := !deferred && sslBIOLen(e.transport.outbio) != 0
 
-		select {
-		case <-op.done:
-			if !outputPending {
-				return op.result, true
-			}
-		default:
+		if finished && !outputPending {
+			return op.result, true
 		}
 
 		// inputUnchanged means the engine is blocked for input and no bytes

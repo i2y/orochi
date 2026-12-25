@@ -253,6 +253,77 @@ for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
 	}
 }
 
+// A large write returns when its records are in the socket, also when the
+// goroutine that writes them puts them into the outgoing BIO and ends right
+// after a pass of the pump has found that BIO empty: a write that returned
+// then left them there, and the peer waited for them until this side used
+// the connection again. The hook holds the goroutine back until the first
+// pass has looked, and that pass until the operation has finished.
+func TestSSLSocketWriteEndsAfterFlushSameAsCPython(t *testing.T) {
+	type client struct {
+		once   sync.Once
+		looked chan struct{}
+	}
+	var clients sync.Map // *sslEngine to *client
+	var raced atomic.Int32
+	hook := func(where string, e *sslEngine) {
+		if e.serverSide || !sslTestHandshakeComplete(e) {
+			return
+		}
+		v, _ := clients.LoadOrStore(e, &client{looked: make(chan struct{})})
+		c := v.(*client)
+		if where == "write" {
+			select {
+			case <-c.looked:
+			case <-time.After(10 * time.Second):
+			}
+			return
+		}
+		e.output.mu.Lock()
+		op := e.output.op
+		e.output.mu.Unlock()
+		if op == nil {
+			return // not a pass of a write
+		}
+		c.once.Do(func() {
+			close(c.looked)
+			select {
+			case <-op.done:
+				if sslBIOLen(e.transport.outbio) != 0 {
+					raced.Add(1)
+				}
+			case <-time.After(10 * time.Second):
+			}
+		})
+	}
+	sslTestHookPump.Store(&hook)
+	defer sslTestHookPump.Store(nil)
+	checkSameAsCPython(t, sslSocketTestPrelude+`
+for version in (ssl.TLSVersion.TLSv1_3, ssl.TLSVersion.TLSv1_2):
+    cs, ss = socket_pair(version)
+    print(version.name, 'handshake', threaded_handshake(cs, ss))
+    cs.settimeout(10)
+    ss.settimeout(3)
+    got = []
+    def read():
+        n = 0
+        try:
+            while n < 100000: n += len(ss.recv(65536))
+        except Exception as e: got.append((type(e).__name__, str(e)))
+        got.append(n)
+    t = threading.Thread(target=read)
+    t.start()
+    cs.sendall(b'x' * 100000)
+    t.join()
+    print(version.name, got)
+    cs.close()
+    ss.close()
+`)
+	if n := raced.Load(); n != 2 {
+		t.Errorf("%d of 2 writes ended after the first pass looked for output", n)
+	}
+}
+
 // A read or write that times out leaves the connection as it was: its
 // version, cipher and peer certificate stay, and a write that timed out
 // completes when it is retried.
