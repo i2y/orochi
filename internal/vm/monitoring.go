@@ -760,7 +760,7 @@ func monitoringEnableChangedTools(md *pyCodeMonitoring, was *[_PY_MONITORING_LOC
 
 // monitoringRegisterCode records co as holding instrumentation or local events.
 func monitoringRegisterCode(interp *Interpreter, co *PyCodeObject, md *pyCodeMonitoring) {
-	if md.registered || (!md.inPlace && !monitoringHasLocalEvents(interp, md)) {
+	if md.registered || (!md.inPlace && !monitoringHasLocalEvents(interp, md, true)) {
 		return
 	}
 	md.registered = true
@@ -768,9 +768,12 @@ func monitoringRegisterCode(interp *Interpreter, co *PyCodeObject, md *pyCodeMon
 }
 
 // monitoringHasLocalEvents reports whether md holds local events that the
-// tools still own.
-func monitoringHasLocalEvents(interp *Interpreter, md *pyCodeMonitoring) bool {
+// tools still own, those of sys.settrace only with traced.
+func monitoringHasLocalEvents(interp *Interpreter, md *pyCodeMonitoring, traced bool) bool {
 	for tool := range md.localEvents {
+		if tool == PY_MONITORING_SYS_TRACE_ID && !traced {
+			continue
+		}
 		if md.localEvents[tool] != 0 && md.localVersions[tool] == interp.monitoring.toolVersions[tool] {
 			return true
 		}
@@ -844,13 +847,16 @@ func instrumentExecutingCode(interp *Interpreter, only *PyCodeObject) {
 }
 
 // monitoringAnyEvents reports whether a tool has global events, or local
-// events on a code object that has not been deleted.
+// events on a code object that has not been deleted. The opcode events of
+// sys.settrace are none while no thread has a trace function: nothing is called for
+// them, and those of a function that never runs again would keep monitoring on, and
+// the whole program slow. The code object keeps them for the next trace function.
 func monitoringAnyEvents(interp *Interpreter) bool {
 	if monitoringGlobalEvents(interp) {
 		return true
 	}
 	for _, co := range interp.monitoring.instrumented {
-		if monitoringHasLocalEvents(interp, co.coMonitoring) {
+		if monitoringHasLocalEvents(interp, co.coMonitoring, interp.sysTracingThreads != 0) {
 			return true
 		}
 	}

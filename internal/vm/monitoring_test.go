@@ -1457,3 +1457,123 @@ sys.setprofile(None)
 		t.Error("the code still stops for monitoring events")
 	}
 }
+
+// TestOpcodeTraceOfFunctionLeft: a function that had opcode events from a trace
+// function (frame.f_trace_opcodes) and never runs again does not keep monitoring on,
+// and with it the whole program slow, once no thread traces. The next trace function
+// finds the opcode events of a generator that waited meanwhile.
+func TestOpcodeTraceOfFunctionLeft(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	run := func(src string) {
+		t.Helper()
+		if PyRun_SimpleStringFlags(ts, []byte(src), nil) != 0 {
+			t.Fatal("the program failed")
+		}
+	}
+	check := func(what string, want bool) {
+		t.Helper()
+		if ts.monitoringActive != want {
+			t.Errorf("%s: monitoring is on: %v", what, !want)
+		}
+	}
+	run(`
+import sys
+events = []
+def tracer(frame, event, arg):
+    frame.f_trace_opcodes = True
+    events.append(event)
+    return tracer
+def once(): return 1
+def gen():
+    x = yield 1
+    yield x
+g = gen()
+sys.settrace(tracer); once(); next(g); sys.settrace(None)
+`)
+	check("after the trace function", false)
+	run("sys._getframe().f_trace_opcodes = True\n")
+	check("with f_trace_opcodes and no trace function", false)
+	run(`
+def tracer(frame, event, arg):
+    events.append(event)
+    return tracer
+events.clear()
+sys.settrace(tracer); next(g); sys.settrace(None)
+if 'opcode' not in events: raise Exception(events)
+`)
+	check("after the second trace function", false)
+}
+
+// TestOpcodeTraceEvents compares the events of trace functions with CPython's when
+// functions keep or get frame.f_trace_opcodes while nothing traces.
+func TestOpcodeTraceEvents(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+out = []
+def tracer(frame, event, arg):
+    if frame.f_code.co_filename != __file__: return None
+    if SETS: frame.f_trace_opcodes = OPCODES
+    name = frame.f_code.co_name
+    if event != 'opcode': out.append((name, event, frame.f_lineno - frame.f_code.co_firstlineno))
+    elif out[-1:] != [(name, 'opcode')]: out.append((name, 'opcode'))
+    return tracer
+def show(what):
+    print(what, out)
+    out.clear()
+def once():
+    x = 1
+    return x
+def gen():
+    x = yield 1
+    y = x
+    y = yield 2
+    y = yield 3
+def on(): sys.settrace(tracer)
+def off(): sys.settrace(None)
+
+# A function with opcode events that runs again after the trace function has gone.
+SETS = True
+for OPCODES in (True, False):
+    on(); once(); off(); once(); show(f'once {OPCODES}')
+    on(); once(); off(); show(f'once again {OPCODES}')
+# A generator that waits with opcode events while there is no trace function has them
+# when the next one comes, unless its code has run meanwhile.
+for between in (False, True):
+    SETS = OPCODES = True
+    g = gen()
+    on(); next(g); off(); show('begun')
+    SETS = False
+    if between: next(gen())
+    on(); next(g); next(g); off(); show(f'after {between}')
+# f_trace_opcodes of a frame while nothing traces.
+def sets():
+    f = sys._getframe()
+    f.f_trace = tracer
+    f.f_trace_opcodes = True
+    x = 1
+    on()
+    y = 2
+    off()
+    return f.f_trace_opcodes
+print(sets()); show('set before')
+def sets2():
+    f = sys._getframe()
+    f.f_trace = tracer
+    x = 1
+    f.f_trace_opcodes = True
+    sys.settrace(tracer)
+    y = 2
+    sys.settrace(None)
+    return f.f_trace_opcodes
+print(sets2()); show('set here')
+def helper():
+    sys._getframe(1).f_trace_opcodes = True
+    on()
+def called():
+    sys._getframe().f_trace = tracer
+    helper()
+    y = 2
+    off()
+called(); show('set by a callee')
+`)
+}

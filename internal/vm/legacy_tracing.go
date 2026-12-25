@@ -140,6 +140,10 @@ func _PyEval_SetOpcodeTrace(ts *ThreadState, frame *PyFrameObject, enable bool) 
 		if events&(1<<PY_MONITORING_EVENT_INSTRUCTION) != 0 {
 			return 0
 		}
+		if ts.interp.sysTracingThreads == 0 && frame.fFrame == ts.currentFrame {
+			// The next instruction would turn it off again, as nothing traces.
+			return 0
+		}
 		events |= 1 << PY_MONITORING_EVENT_INSTRUCTION
 	} else {
 		if events&(1<<PY_MONITORING_EVENT_INSTRUCTION) == 0 {
