@@ -380,8 +380,16 @@ func kqueue(ts *ThreadState) int {
 type _selectstate_kqueue struct {
 	kqueue_event_Type           *TypeObject
 	kqueue_queue_Type           *TypeObject
-	kqueue_open_list            _kqueue_list
 	kqueue_tracking_initialized bool
+	*_kqueue_tracking
+}
+
+// _kqueue_tracking is the part of the state that a kqueue object's cleanup holds. It
+// is a value of its own, as the types of the state refer to the module, and an
+// interpreter that ends without clearing its modules would stay in memory with the
+// kqueue objects that they refer to.
+type _kqueue_tracking struct {
+	kqueue_open_list _kqueue_list
 
 	// orochi: kqueue_open_list_mutex guards kqueue_open_list (see the
 	// header).
@@ -907,7 +915,7 @@ func kqueue_tracking_add(ts *ThreadState, state *_selectstate, self *kqueue_queu
 // kqueue_tracking_remove_lock_held removes self, the kqueue_queue_fds of
 // a kqueue object (orochi: see the header), from the list; the caller
 // holds kqueue_open_list_mutex.
-func kqueue_tracking_remove_lock_held(state *_selectstate, self *kqueue_queue_fds) {
+func kqueue_tracking_remove_lock_held(state *_kqueue_tracking, self *kqueue_queue_fds) {
 	listptr := &state.kqueue_open_list
 	for *listptr != nil {
 		item := *listptr
@@ -925,7 +933,7 @@ func kqueue_tracking_remove_lock_held(state *_selectstate, self *kqueue_queue_fd
 func kqueue_tracking_remove(state *_selectstate, self *kqueue_queue_Object) {
 	state.kqueue_open_list_mutex.Lock()
 	defer state.kqueue_open_list_mutex.Unlock() // orochi: see the header
-	kqueue_tracking_remove_lock_held(state, self.kqueue_queue_fds)
+	kqueue_tracking_remove_lock_held(state._kqueue_tracking, self.kqueue_queue_fds)
 }
 
 func kqueue_queue_internal_close(ts *ThreadState, self *kqueue_queue_Object) int {
@@ -969,7 +977,7 @@ func kqueue_queue_cleanup(c kqueue_queue_cleanup_arg) {
 // object.
 type kqueue_queue_cleanup_arg struct {
 	fds   *kqueue_queue_fds
-	state *_selectstate
+	state *_kqueue_tracking
 }
 
 func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
@@ -1024,7 +1032,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 
 	// orochi: see the header.
 	runtime.AddCleanup(self, guarded_cleanup(ts, kqueue_queue_cleanup),
-		kqueue_queue_cleanup_arg{fds: self.kqueue_queue_fds, state: state})
+		kqueue_queue_cleanup_arg{fds: self.kqueue_queue_fds, state: state._kqueue_tracking})
 	opened.taken()
 
 	return valueOf(self)
@@ -1437,7 +1445,7 @@ var kqueue_queue_Type_spec = PyType_Spec{
 
 // _select_exec_platform is the #ifdef HAVE_KQUEUE block of _select_exec.
 func _select_exec_platform(ts *ThreadState, m Value, state *_selectstate) int {
-	state.kqueue_open_list = nil
+	state._kqueue_tracking = new(_kqueue_tracking) // kqueue_open_list = NULL
 
 	state.kqueue_event_Type = PyType_FromModuleAndSpec(ts, m, &kqueue_event_Type_spec, nil)
 	if state.kqueue_event_Type == nil || PyModule_AddType(ts, m, state.kqueue_event_Type) < 0 {
