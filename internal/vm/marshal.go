@@ -1799,8 +1799,11 @@ func r_read_tuple(ts *ThreadState, n int, flag int, p *RFILE) Value {
 	var t *TupleObject
 	if n == 0 {
 		t = PyTuple_New(0)
+	} else if room := r_items_cap(n, p); room == n {
+		t = newTupleObject(n)
+		t.ObItem = t.ObItem[:0]
 	} else {
-		t = &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, 0, r_items_cap(n, p)), obHash: -1}
+		t = &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, 0, room), obHash: -1}
 	}
 	v := t.value()
 	if flag != 0 {

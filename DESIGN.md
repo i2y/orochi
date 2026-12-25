@@ -835,8 +835,8 @@ This section follows Ekuma's approach where Go and Python allow it.
   subclass that defines `__getitem__` or `__setitem__` are the driver's. These tests come after
   those for lists, tuples and dicts, where the instruction went to the driver before.
 - A small dict keys object (8, 16 and 32 slots) is one Go allocation with its indices and
-  entries (`dictKeysWith`), and a tuple of 3 to 16 items one allocation with its items
-  (`tupleWith`; `inlineItems` stays the last field of `TupleObject`). A Go allocation costs
+  entries (`dictKeysWith`), and a tuple of 1 to 16 items one allocation with its items
+  (`tupleWith`), also one read from a code object's file. A Go allocation costs
   13 ns for 64 bytes and 50 for 256 with pointers, so the number of allocations, not their
   size, is what an object's creation costs. A list is not given the same treatment: its items
   must be replaceable by a growth that follows CPython's `allocated` (visible in

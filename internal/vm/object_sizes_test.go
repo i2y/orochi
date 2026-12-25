@@ -2,6 +2,7 @@ package vm
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"unsafe"
@@ -26,6 +27,7 @@ func TestObjectSizes(t *testing.T) {
 		{"genFrame", unsafe.Sizeof(genFrame{}), 128},
 		{"PyFrameObject", unsafe.Sizeof(PyFrameObject{}), 176},
 		{"frameExtras", unsafe.Sizeof(frameExtras{}), 40},
+		{"TupleObject", unsafe.Sizeof(TupleObject{}), 40},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
 	} {
 		if x.size > x.most {
@@ -334,5 +336,97 @@ func TestFrameSizes(t *testing.T) {
 		if len(f.data.localsplus) != n || cap(f.data.localsplus) != n {
 			t.Errorf("%d variables: %d of %d", n, len(f.data.localsplus), cap(f.data.localsplus))
 		}
+	}
+}
+
+// TestTupleSizes: a tuple of up to 16 items is one object with them, whatever makes
+// it, and takes the size class that holds both.
+func TestTupleSizes(t *testing.T) {
+	ts := newTestThreadState(t)
+	const count = 1000
+	kept := make([]*TupleObject, count)
+	for n := 1; n <= 18; n++ {
+		items := make([]Value, n)
+		for i := range items {
+			items[i] = MakeInt(int64(i))
+		}
+		data := PyBytes_AS_STRING(PyMarshal_WriteObjectToString(ts, _PyTuple_FromArray(items).value(), 4))
+		for name, f := range map[string]func() *TupleObject{
+			"PyTuple_New": func() *TupleObject {
+				p := PyTuple_New(n)
+				copy(p.ObItem, items)
+				return p
+			},
+			"_PyTuple_FromArray": func() *TupleObject { return _PyTuple_FromArray(items) },
+			"marshal":            func() *TupleObject { return asTuple(PyMarshal_ReadObjectFromString(ts, data)) },
+		} {
+			for i := range kept {
+				kept[i] = f()
+			}
+			for _, p := range kept {
+				if len(p.ObItem) != n || cap(p.ObItem) != n || p.obHash != -1 || !slices.EqualFunc(p.ObItem, items, Is) {
+					t.Fatalf("%s of %d items: %d of %d", name, n, len(p.ObItem), cap(p.ObItem))
+				}
+				inside := uintptr(unsafe.Pointer(&p.ObItem[0]))-uintptr(unsafe.Pointer(p)) == unsafe.Sizeof(TupleObject{})
+				if inside != (n <= 16) {
+					t.Fatalf("%s of %d items: in the object: %v", name, n, inside)
+				}
+			}
+		}
+	}
+}
+
+// TestTuples compares tuples around the lengths at which they are made
+// differently with CPython: displays, slices, marshal data that is cut off or refers
+// to the tuple itself, and subclasses, also with a __del__.
+func TestTuples(t *testing.T) {
+	checkSameAsCPython(t, `
+import collections, copy, gc, marshal, pickle, sys
+class T(tuple): pass
+class S(tuple): __slots__ = ()
+class D(tuple):
+    def __del__(self): out.append(len(self))
+class W(tuple):
+    def __new__(cls, *a): return super().__new__(cls, a)
+out = []
+for n in 0, 1, 2, 3, 4, 15, 16, 17, 18, 40:
+    t = tuple(range(n))
+    N = collections.namedtuple('N', [f'f{i}' for i in range(n)])
+    parts = [t + t, t * 2, t[1:], t[:-1], t[::2], (*t, 'x'), tuple(list(t)), tuple(iter(t)), marshal.loads(marshal.dumps(t)), pickle.loads(pickle.dumps(t)),
+             copy.deepcopy((t, [])), T(t), S(t), W(*t), N(*t), T(t)[1:], eval(repr(t)), tuple(x for x in t)]
+    print(n, parts, [type(p).__name__ for p in parts], [hash(tuple(p)) == hash(p) for p in parts if p and type(p[-1]) is not list], sys.getsizeof(t), sys.getsizeof(T(t)), sys.getsizeof(S(t)))
+    print(t < t + (1,), t == tuple(range(n)), n in t, t.count(0), {t: 1}[tuple(range(n))])
+    d = D(t); del d
+    for i in range(3): gc.collect()
+    print(out)
+    data = marshal.dumps(tuple(map(str, t)))
+    for cut in range(1, len(data), 5):
+        try: marshal.loads(data[:cut]); print('loaded', cut)
+        except (EOFError, ValueError, TypeError) as e: print(type(e).__name__, end=' ')
+    print()
+for data in b'\xa9\x01r\x00\x00\x00\x00', b'\xa8\x02\x00\x00\x00Nr\x00\x00\x00\x00', b')\xff', b'(\x03\x00\x00\x00NN', b'(\xff\xff\xff\xffN':
+    try:
+        t = marshal.loads(data)
+        print(len(t), t[-1] is t)
+    except (EOFError, ValueError, TypeError) as e: print(type(e).__name__, e)
+def f(*a, **k): return a, k
+for n in range(18): print(f(*range(n), k=n))
+print(('%s ' * 3) % (1, 2, 3), divmod(7, 2), (1, 2) + (3,), max((3, 1), (2, 9)))
+`)
+}
+
+// TestMarshalHugeTuple: marshal data that says that a tuple has 1<<31 - 1 items, and
+// ends after one, makes no room for them. CPython is not asked: it takes 16 GB.
+func TestMarshalHugeTuple(t *testing.T) {
+	ts := newTestThreadState(t)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	v := PyMarshal_ReadObjectFromString(ts, "(\xff\xff\xff\x7fN")
+	runtime.ReadMemStats(&after)
+	if exc := PyErr_GetRaisedException(ts); !v.IsNULL() || exc.IsNULL() || Py_TYPE(exc) != PyExc_EOFError {
+		t.Error("the data did not raise EOFError")
+	}
+	if got := after.TotalAlloc - before.TotalAlloc; got > 1<<20 {
+		t.Errorf("%d bytes for a tuple of one item", got)
 	}
 }

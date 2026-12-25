@@ -431,12 +431,7 @@ func (t *codeTemplate) instantiate(ts *ThreadState) Value {
 			s.Object, s.data, s.hash, s.kind, s.ascii = o.str.Object, o.str.data, o.str.hash, o.str.kind, o.str.ascii
 			made[i] = &s.Object
 		case o.tuple != nil:
-			tup := &TupleObject{Object: Object{ObType: &PyTuple_Type}, obHash: -1}
-			if n := len(o.tuple.items); n <= len(tup.inlineItems) {
-				tup.ObItem = tup.inlineItems[:n:n]
-			} else {
-				tup.ObItem = make([]Value, n)
-			}
+			tup := newTupleObject(len(o.tuple.items))
 			copy(tup.ObItem, o.tuple.items)
 			for _, h := range o.tuple.holes {
 				tup.ObItem[h.at] = Value{O: made[h.own]}

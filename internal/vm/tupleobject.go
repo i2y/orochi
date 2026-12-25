@@ -16,8 +16,6 @@
 
 package vm
 
-import "unsafe"
-
 // TupleObject is a tuple: CPython's PyTupleObject.
 type TupleObject struct {
 	Object
@@ -25,11 +23,6 @@ type TupleObject struct {
 	ObItem []Value
 	// obHash caches the hash, or -1 until it is computed: C's ob_hash.
 	obHash Py_hash_t
-
-	// inlineItems backs tuples of one or two items. It makes the common
-	// argument and exception tuples one allocation rather than an object
-	// plus a separate backing array.
-	inlineItems [2]Value
 }
 
 // sizeofPyTupleObject is C's sizeof(PyTupleObject), with one item.
@@ -80,71 +73,74 @@ func _PyTuple_RESET_HASH_CACHE(op *TupleObject) {
    this function must not be called with size == 0 (unless from PyTuple_New()
    which wraps this function).
 */
-// orochi: the items are NULL. The overflow check is made with the size of
+// orochi: the items are NULL, and up to 16 are one allocation with the tuple. The overflow check is made with the size of
 // orochi's items (see sizeofValue).
 func newTupleObject(size int) *TupleObject {
 	var result *TupleObject
 	switch size {
+	case 1:
+		w := new(tupleWith[[1]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
+	case 2:
+		w := new(tupleWith[[2]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 3:
-		result = newTupleWith[[1]Value]()
+		w := new(tupleWith[[3]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 4:
-		result = newTupleWith[[2]Value]()
+		w := new(tupleWith[[4]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 5:
-		result = newTupleWith[[3]Value]()
+		w := new(tupleWith[[5]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 6:
-		result = newTupleWith[[4]Value]()
+		w := new(tupleWith[[6]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 7:
-		result = newTupleWith[[5]Value]()
+		w := new(tupleWith[[7]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 8:
-		result = newTupleWith[[6]Value]()
+		w := new(tupleWith[[8]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 9:
-		result = newTupleWith[[7]Value]()
+		w := new(tupleWith[[9]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 10:
-		result = newTupleWith[[8]Value]()
+		w := new(tupleWith[[10]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 11:
-		result = newTupleWith[[9]Value]()
+		w := new(tupleWith[[11]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 12:
-		result = newTupleWith[[10]Value]()
+		w := new(tupleWith[[12]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 13:
-		result = newTupleWith[[11]Value]()
+		w := new(tupleWith[[13]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 14:
-		result = newTupleWith[[12]Value]()
+		w := new(tupleWith[[14]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 15:
-		result = newTupleWith[[13]Value]()
+		w := new(tupleWith[[15]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	case 16:
-		result = newTupleWith[[14]Value]()
+		w := new(tupleWith[[16]Value])
+		result, w.ObItem = &w.TupleObject, w.items[:]
 	default:
-		result = new(TupleObject)
+		result = &TupleObject{ObItem: make([]Value, size)}
 	}
 	result.Object.ObType = &PyTuple_Type
-	switch {
-	case size <= len(result.inlineItems):
-		result.ObItem = result.inlineItems[:size]
-	case size <= maxInlineTupleItems:
-		// The items of inlineItems and those of the field after it in
-		// tupleWith are one array.
-		result.ObItem = unsafe.Slice(&result.inlineItems[0], size)
-	default:
-		result.ObItem = make([]Value, size)
-	}
 	_PyTuple_RESET_HASH_CACHE(result)
 	return result
 }
 
-// maxInlineTupleItems is the size of the longest tuple that newTupleObject
-// allocates together with its items.
-const maxInlineTupleItems = 16
-
-// tupleWith is a tuple of more than two items that is one allocation with
-// them: inlineItems, the last field of TupleObject, and more, which follows
-// it, are one array. A separate array cost the display (a, b, c) a second
-// allocation that C's tuple, which ends in its items, does not have.
+// tupleWith is a tuple that is one allocation with its items, as C's tuple,
+// which ends in its items: an array of their own costs the display (a, b, c) a
+// second allocation.
 type tupleWith[A any] struct {
 	TupleObject
-	more A
+	items A
 }
-
-func newTupleWith[A any]() *TupleObject { return &(&tupleWith[A]{}).TupleObject }
 
 func tuple_alloc(ts *ThreadState, size int) *TupleObject {
 	if size < 0 {
