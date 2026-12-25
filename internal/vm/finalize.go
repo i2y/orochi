@@ -680,6 +680,7 @@ func (fs *finalizerState) compactRegistry() {
 			live = append(live, e)
 		}
 	}
+	fs.unqueued = fs.unqueued || len(live) != len(fs.registry)
 	clear(fs.registry[len(live):])
 	fs.registry = live
 	fs.registryPass.done(len(live))

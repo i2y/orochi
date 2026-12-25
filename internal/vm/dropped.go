@@ -134,6 +134,9 @@ type droppedState struct {
 	// in time, and finalizersRan how many had run then.
 	finalizersSlow [2]bool
 	finalizersRan  [2]uint64
+	// unqueued is set when Go has found an object of the registry dead whose
+	// finalizer may not be in the queue yet.
+	unqueued bool
 	// looking is set while collectDropped looks, and fresh are the numbers of
 	// the objects that this look has found, that the program may have dropped,
 	// and that are not in kept: those for which a collection has run, and which
@@ -654,21 +657,20 @@ func generatorHolds(ts *ThreadState, addr uintptr) dropState {
 			}
 		}
 	}
-	dead := false
 	for i := len(fs.registry) - 1; i >= max(0, len(fs.registry)-1024); i-- {
 		e := &fs.registry[i]
 		if e.kind != finOther {
 			continue
 		}
 		if g := e.wp.Value(); g == nil {
-			dead = true
+			fs.unqueued = true
 		} else if state := look(g, e.seq); state != dropNone {
 			if found = state; fs.enough() {
 				return found
 			}
 		}
 	}
-	if dead && fs.finalizersWait() && fs.queuedNeeds(ts, func(o *Object) bool { return generatorHas(o, addr) }) {
+	if fs.waits(ts, func(o *Object) bool { return generatorHas(o, addr) }) {
 		return dropGone
 	}
 	return found
@@ -729,7 +731,6 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 	if finalizingElsewhere(ts, holds) {
 		return true, dropGone
 	}
-	dead := false
 	end := len(fs.registry)
 	if last < fs.nextSeq {
 		end = sort.Search(end, func(i int) bool { return fs.registry[i].seq > last })
@@ -744,7 +745,7 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 		}
 		o := e.wp.Value()
 		if o == nil {
-			dead = true
+			fs.unqueued = true
 			continue
 		}
 		if o.ObType.TpFlags&Py_TPFLAGS_HEAPTYPE == 0 {
@@ -764,13 +765,22 @@ func holderOf(ts *ThreadState, files fileObjects, after, last uint64, limit int)
 			}
 		}
 	}
-	if dead && fs.finalizersWait() && fs.queuedNeeds(ts, holds) {
+	if fs.waits(ts, holds) {
 		return true, dropGone
 	}
 	return found, state
 }
 
 const waitForGoMax = 100 * time.Millisecond
+
+// waits reports whether need accepts an object that waits for its finalizer. The
+// registry need not have it: it drops the entries of dead objects (compactRegistry).
+func (fs *finalizerState) waits(ts *ThreadState, need func(o *Object) bool) bool {
+	if fs.unqueued {
+		fs.finalizersWait()
+	}
+	return fs.finalizerQueueLen() > 0 && fs.queuedNeeds(ts, need)
+}
 
 // queuedNeeds reports whether need accepts an object of the queue, or whether that
 // may be so: in a finalizer, which can run no Python code of the queue, it looks at
@@ -801,7 +811,9 @@ func (fs *finalizerState) finalizersWait() bool {
 		}
 	}
 	fs.finalizersSlow = [2]bool{}
-	if !waitGoFinalizers(limit) {
+	if waitGoFinalizers(limit) {
+		fs.unqueued = false
+	} else {
 		queued, ran := goFinalizers()
 		for i := range ran {
 			fs.finalizersSlow[i] = ran[i] < queued[i]
@@ -843,17 +855,16 @@ func (m *holderMark) settle(ts *ThreadState, self *Object) {
 // may be theirs.
 func settleDatabases(ts *ThreadState) {
 	fs := &ts.interp.fin
-	if len(fs.databases) == 0 {
+	if fs.databases == nil { // empty when what is left of them is in the queue
 		return
 	}
 	pending := func() dropState {
 		state := dropNone
-		dead := false
 		live := fs.databases[:0]
 		for _, d := range fs.databases {
 			o := d.obj.Value()
 			if o == nil {
-				dead = true
+				fs.unqueued = true
 				continue
 			}
 			live = append(live, d)
@@ -864,7 +875,7 @@ func settleDatabases(ts *ThreadState) {
 		clear(fs.databases[len(live):])
 		fs.databases = live
 		changed := func(o *Object) bool { return isDatabase(o.ObType) && databaseChanged(ts, Value{O: o}) }
-		if state == dropNone && dead && fs.finalizersWait() && fs.queuedNeeds(ts, changed) {
+		if state == dropNone && fs.waits(ts, changed) {
 			state = dropGone
 		}
 		if state == dropNone && finalizingElsewhere(ts, changed) {
