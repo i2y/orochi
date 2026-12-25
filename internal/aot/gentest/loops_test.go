@@ -128,60 +128,49 @@ for i in range(12):
 `,
 	// A signal handler at the end of a call whose result is for a local finds the
 	// old value of it, also after it has raised, and the result replaces what the
-	// handler writes there.
+	// handler writes there. The call itself makes the signal pending, in one turn
+	// of the loop.
 	"results": `
-import signal, time
-seen = set()
-hits = 0
+import signal
+from _thread import interrupt_main
+does = ""
 def handler(sig, frame):
-    global hits
-    if frame is None or frame.f_code not in codes or frame.f_lineno != frame.f_code.co_firstlineno + 4:
-        return
-    hits += 1
-    seen.add(frame.f_locals["k"])
-    if hits % 3 == 1:
+    print(frame.f_code.co_name, frame.f_lineno - frame.f_code.co_firstlineno, frame.f_locals["k"], end="; ")
+    if does == "write":
         frame.f_locals["k"] = 1000
-    elif hits % 3 == 2:
+    elif does == "raise":
         raise ValueError
-def plain(n):
+def plain(calls):
     s = 0
-    for i in range(n):
-        k = -1
-        k = abs(i - 5)
-        s += k
+    for i in range(len(calls)):
+        k = i - 100
+        k = calls[i](15)
+        s += i if k is None else k
     return s
-def steps(n):
+def steps(calls):
     s = 0
-    for i in range(n):
-        k = -1
-        k = abs(i - 5)
-        s += k
+    for i in range(len(calls)):
+        k = i - 100
+        k = calls[i](15)
+        s += i if k is None else k
     yield s
+def first(calls):
+    return next(steps(calls))
 def frame_of(e, code):
     tb = e.__traceback__
     while tb.tb_frame.f_code is not code:
         tb = tb.tb_next
     return tb.tb_frame
-codes = [plain.__code__, steps.__code__]
-def run(call, code):
-    global hits
-    hits, raised, wrong = 0, 0, set()
-    end = time.monotonic() + 20
-    while hits < 60 and time.monotonic() < end:
-        try:
-            r = call(20000)
-            if r != 199890030:
-                wrong.add(r)
-        except ValueError as e:
-            raised += 1
-            seen.add(frame_of(e, code).f_locals["k"])
-    print(hits >= 60, raised >= 20, wrong, seen)
-if hasattr(signal, "setitimer"):
-    signal.signal(signal.SIGALRM, handler)
-    signal.setitimer(signal.ITIMER_REAL, 0.0003, 0.0003)
-    run(plain, plain.__code__)
-    run(lambda n: next(steps(n)), steps.__code__)
-    signal.setitimer(signal.ITIMER_REAL, 0)
+signal.signal(15, handler) # SIGTERM
+for call, code in (plain, plain.__code__), (first, steps.__code__):
+    for turn in 0, 1, 2, 37, 99:
+        calls = [abs] * 100
+        calls[turn] = interrupt_main
+        for does in "read", "write", "raise":
+            try:
+                print(does, call(calls))
+            except ValueError as e:
+                print(does, frame_of(e, code).f_locals["k"])
 `,
 	// Exceptions out of typed and of generic instructions, to handlers in the
 	// loop, around it and in the caller.
