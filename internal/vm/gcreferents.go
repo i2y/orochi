@@ -287,17 +287,18 @@ func gcTraverseBuiltin(s *gcReferentScanner, obj Value, typ *TypeObject) {
 	case PyType_FastSubclass(typ, Py_TPFLAGS_DICT_SUBCLASS):
 		// dict_traverse. orochi has no split tables.
 		d := asDict(obj)
-		entries := DK_ENTRIES(d.maKeys)
-		n := d.maKeys.dkNentries
+		n := int(d.maKeys.dkNentries)
 		if DK_IS_UNICODE(d.maKeys) {
+			entries := DK_UNICODE_ENTRIES(d.maKeys)
 			for i := 0; i < n; i++ {
 				s.visit(entries[i].meValue)
 			}
 		} else {
+			entries := DK_ENTRIES(d.maKeys)
 			for i := 0; i < n; i++ {
 				if !entries[i].meValue.IsNULL() {
 					s.visit(entries[i].meValue)
-					s.visit(entries[i].meKey.value())
+					s.visit(entries[i].key())
 				}
 			}
 		}
@@ -530,9 +531,8 @@ func (s *gcReferentScanner) visitItems(v Value) {
 		}
 	case PyDict_CheckExact(v):
 		d := asDict(v)
-		entries := DK_ENTRIES(d.maKeys)
-		for i := 0; i < d.maKeys.dkNentries; i++ {
-			e := &entries[i]
+		for i := 0; i < int(d.maKeys.dkNentries); i++ {
+			e := d.maKeys.slot(i)
 			if e.meValue.IsNULL() {
 				continue
 			}
@@ -542,7 +542,7 @@ func (s *gcReferentScanner) visitItems(v Value) {
 				s.visit(link.result)
 				continue
 			}
-			s.visit(e.meKey.value())
+			s.visit(d.maKeys.key(i))
 			s.visit(e.meValue)
 		}
 	case PySet_CheckExact(v):

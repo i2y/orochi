@@ -515,7 +515,9 @@ func cacheBuiltins(c *inlineCache) *DictObject {
 // cacheModuleAttr entry, which keep holds.
 // orochi: an entry that has a key has a value, since no table is split and
 // a deletion clears both: a hit compares the key alone.
-func cacheDictEntry(c *inlineCache) *PyDictKeyEntry { return (*PyDictKeyEntry)(c.entry.pointer()) }
+func cacheDictEntry(c *inlineCache) *PyDictUnicodeEntry {
+	return (*PyDictUnicodeEntry)(c.entry.pointer())
+}
 
 // attrCacheTypeValid reports whether c's exact-type and type-version guard
 // holds for tp.
@@ -850,7 +852,7 @@ func attrCacheShape(c *inlineCache, obj Value) (*instExt, bool) {
 
 // dictEntryForStr returns the entry of the exact str key in mp, when mp
 // still has a Unicode table and the key is present.
-func dictEntryForStr(ts *ThreadState, mp *DictObject, key Value) (*PyDictKeyEntry, bool) {
+func dictEntryForStr(ts *ThreadState, mp *DictObject, key Value) (*PyDictUnicodeEntry, bool) {
 	if !DK_IS_UNICODE(mp.maKeys) || !PyUnicode_CheckExact(key) {
 		return nil, false
 	}
@@ -864,14 +866,14 @@ func dictEntryForStr(ts *ThreadState, mp *DictObject, key Value) (*PyDictKeyEntr
 
 // dictEntryCacheHit reads a cached dict entry for key. valid is false when
 // the keys object or the entry no longer represents key.
-func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entry *PyDictKeyEntry, key Value) (Value, bool) {
+func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entry *PyDictUnicodeEntry, key Value) (Value, bool) {
 	if mp == nil || unsafe.Pointer(mp.maKeys) != keys {
 		return NULL, false
 	}
 	if entry == nil || entry.meValue.IsNULL() {
 		return NULL, false
 	}
-	if !entry.meKey.is(key) {
+	if entry.meKey != key.O {
 		return NULL, false
 	}
 	return entry.meValue, true
@@ -884,13 +886,13 @@ func dictEntryCacheHit(mp *DictObject, keys unsafe.Pointer, entry *PyDictKeyEntr
 // cacheStoreDictHint is only made for a type whose instances have a dict
 // pointer (so l is not nil, and obj is not an int or float held in a
 // Value). It is small enough to inline into evalFast.
-func instanceDictHintEntry(obj Value, l *layout, index int32, name Value) *PyDictKeyEntry {
+func instanceDictHintEntry(obj Value, l *layout, index int32, name Value) *PyDictUnicodeEntry {
 	if l.dictOffset == 0 {
 		return nil
 	}
 	if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
 		if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(index) < uint(dk.dkNentries) {
-			if ep := &dk.dkEntries[index]; ep.meKey.is(name) && !ep.meValue.IsNULL() {
+			if ep := unicodeEntryAt(dk.dkEntries, int(index)); ep.meKey == name.O && !ep.meValue.IsNULL() {
 				return ep
 			}
 		}
@@ -902,13 +904,13 @@ func instanceDictHintEntry(obj Value, l *layout, index int32, name Value) *PyDic
 // also when the instance dict is the dict of a type (an instance's __dict__
 // may be assigned any dict), which changes through insertdict
 // (typeDictWrite).
-func instanceDictHintStoreEntry(obj Value, l *layout, index int32, name Value) *PyDictKeyEntry {
+func instanceDictHintStoreEntry(obj Value, l *layout, index int32, name Value) *PyDictUnicodeEntry {
 	if l.dictOffset == 0 {
 		return nil
 	}
 	if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 		if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(index) < uint(dk.dkNentries) {
-			if ep := &dk.dkEntries[index]; ep.meKey.is(name) && !ep.meValue.IsNULL() {
+			if ep := unicodeEntryAt(dk.dkEntries, int(index)); ep.meKey == name.O && !ep.meValue.IsNULL() {
 				return ep
 			}
 		}
@@ -962,8 +964,8 @@ func instanceDictLacks(obj Value, l *layout, name *StrObject) bool {
 // validated the globals and builtins mutation versions. Reading the entry on
 // every hit is essential: replacing an existing builtin's value does not
 // change the key-set version, while inserting or deleting a name does.
-func builtinEntryCacheHit(entry *PyDictKeyEntry, name Value) (Value, bool) {
-	if entry == nil || entry.meValue.IsNULL() || !entry.meKey.is(name) {
+func builtinEntryCacheHit(entry *PyDictUnicodeEntry, name Value) (Value, bool) {
+	if entry == nil || entry.meValue.IsNULL() || entry.meKey != name.O {
 		return NULL, false
 	}
 	return entry.meValue, true
@@ -1826,7 +1828,7 @@ func storeDictWithCache(ts *ThreadState, mp *DictObject, name, value Value, c *i
 	if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) {
 		if unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
 			entry := cacheDictEntry(c)
-			if entry != nil && !entry.meValue.IsNULL() && entry.meKey.is(name) {
+			if entry != nil && !entry.meValue.IsNULL() && entry.meKey == name.O {
 				entry.meValue = value
 				return 0
 			}
@@ -1959,7 +1961,7 @@ func loadGlobalCacheMiss(ts *ThreadState, globals, builtins *DictObject, name Va
 }
 
 // fillGlobalCache publishes the entry of name in globals for a load of it.
-func fillGlobalCache(c *inlineCache, globals *DictObject, entry *PyDictKeyEntry, name Value) {
+func fillGlobalCache(c *inlineCache, globals *DictObject, entry *PyDictUnicodeEntry, name Value) {
 	if c.kind == cacheNever {
 		return
 	}
@@ -1976,7 +1978,7 @@ func fillGlobalCache(c *inlineCache, globals *DictObject, entry *PyDictKeyEntry,
 
 // fillBuiltinCache publishes the entry of name in builtins for a load of it in
 // a frame whose globals have no such name.
-func fillBuiltinCache(c *inlineCache, globals, builtins *DictObject, entry *PyDictKeyEntry, name Value) {
+func fillBuiltinCache(c *inlineCache, globals, builtins *DictObject, entry *PyDictUnicodeEntry, name Value) {
 	if c.kind == cacheNever {
 		return
 	}

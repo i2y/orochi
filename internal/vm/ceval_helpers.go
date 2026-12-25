@@ -589,7 +589,7 @@ func namesNoParameter(co *PyCodeObject, keywords []Value) bool {
 // a new dict of the same items. Nothing else has the dict.
 func kwargsNameNoParameter(fn *PyFunctionObject, kwdict *DictObject) bool {
 	co, dk := fn.funcCode, kwdict.maKeys
-	if co.coFlags&CO_VARKEYWORDS == 0 || dk.dkKind == DICT_KEYS_GENERAL || dk.dkNentries != kwdict.maUsed ||
+	if co.coFlags&CO_VARKEYWORDS == 0 || dk.dkKind == DICT_KEYS_GENERAL || int(dk.dkNentries) != kwdict.maUsed ||
 		dk.dkLog2Size != estimate_log2_keysize(kwdict.maUsed) {
 		return false
 	}

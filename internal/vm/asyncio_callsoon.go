@@ -117,7 +117,7 @@ func (h *dictEntryHint) holds(name *StrObject) bool {
 		return false
 	}
 	entries := DK_UNICODE_ENTRIES(dk)
-	return h.index < len(entries) && Is(entries[h.index].meValue, h.value) && entries[h.index].meKey.O == name.value().O
+	return h.index < len(entries) && Is(entries[h.index].meValue, h.value) && entries[h.index].meKey == name.value().O
 }
 
 // callSoonStock is loop.call_soon(function, arg, context=ctx), or without arg

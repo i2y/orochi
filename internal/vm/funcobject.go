@@ -173,8 +173,8 @@ func _PyDict_LoadBuiltinsFromGlobals(ts *ThreadState, globals *DictObject) *Dict
 // is the entry that had the key in the dict of the last call, which nearly always is the
 // same dict. Another entry there, or none, costs a lookup and no more.
 func dictGetNear(ts *ThreadState, mp *DictObject, key Value, near *int32, result *Value) int {
-	if i, entries := uint(*near), mp.maKeys.dkEntries; i < uint(len(entries)) {
-		if ep := &entries[i]; ep.meKey.O == key.O && !ep.meValue.IsNULL() {
+	if i, dk := uint(*near), mp.maKeys; i < uint(dk.dkNentries) && DK_IS_UNICODE(dk) {
+		if ep := unicodeEntryAt(dk.dkEntries, int(i)); ep.meKey == key.O && !ep.meValue.IsNULL() {
 			*result = ep.meValue
 			return 1
 		}

@@ -835,6 +835,15 @@ This section follows Ekuma's approach where Go and Python allow it.
   has memory of its own. What raises (an index out of range, a value that does not fit) and a
   subclass that defines `__getitem__` or `__setitem__` are the driver's. These tests come after
   those for lists, tuples and dicts, where the instruction went to the driver before.
+- The table of a dict has one of two kinds of entries, as in C: `PyDictUnicodeEntry` (24 bytes: the
+  key's object and the value) while all keys are exact strs, else `PyDictKeyEntry` (32: the hash,
+  or the number that a key held in a value is, and then a `PyDictUnicodeEntry`). So a cache that
+  holds the address of an entry reads the value without looking at the kind, and only what goes
+  from one entry to the next has to know it (`slot`, `dictKeysSlots`). `PyDictKeysObject` has
+  the address of the entries and their number (`dkRoom`), from which `DK_ENTRIES` and
+  `DK_UNICODE_ENTRIES` make a slice with its bounds checks; `generalEntryAt` and
+  `unicodeEntryAt` check nothing and take indices of the same table only. The counts have 32
+  bits: past 2**32 slots a dict raises `MemoryError`.
 - A small dict keys object (8, 16 and 32 slots) is one Go allocation with its indices and
   entries (`dictKeysWith`), and a tuple of 1 to 16 items one allocation with its items
   (`tupleWith`), also one read from a code object's file. A Go allocation costs

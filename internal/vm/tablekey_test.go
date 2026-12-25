@@ -15,7 +15,10 @@ func TestTableKey(t *testing.T) {
 		t.Errorf("an entry of a set has %d bytes, C's has %d", n, sizeofSetentry)
 	}
 	if n := unsafe.Sizeof(PyDictKeyEntry{}); n != 32 {
-		t.Errorf("an entry of a dict has %d bytes, want 32", n)
+		t.Errorf("an entry of a general table of a dict has %d bytes, want 32", n)
+	}
+	if n := unsafe.Sizeof(PyDictUnicodeEntry{}); n != 24 {
+		t.Errorf("an entry of a table of str keys has %d bytes, want 24", n)
 	}
 	const m = _PyHASH_MODULUS
 	keys := []Value{Py_None, Py_True, Py_False, PyUnicode_FromString("a"), PyTuple_Pack(MakeInt(1), MakeInt(2)), PyLong_FromUnsignedLongLong(math.MaxUint64)}

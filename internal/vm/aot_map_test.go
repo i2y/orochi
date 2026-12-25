@@ -18,9 +18,9 @@ type aotDictState struct {
 func aotDictStateOf(v Value) aotDictState {
 	d := asDict(v)
 	dk := d.maKeys
-	s := aotDictState{d.maUsed, int(dk.dkLog2Size), dk.dkNentries, dk.dkUsable, dk.dkKind, nil}
-	for _, e := range dk.dkEntries[:dk.dkNentries] {
-		s.items = append(s.items, e.meKey.value(), e.meValue)
+	s := aotDictState{d.maUsed, int(dk.dkLog2Size), int(dk.dkNentries), int(dk.dkUsable), dk.dkKind, nil}
+	for i := range int(dk.dkNentries) {
+		s.items = append(s.items, dk.key(i), dk.slot(i).meValue)
 	}
 	return s
 }

@@ -129,8 +129,8 @@ func TestDictSmallRoom(t *testing.T) {
 		if n <= dictSmallRoom {
 			want = n
 		}
-		if len(dk.dkEntries) != want || dk.dkUsable != 5-n || dk.dkNentries != n || dk.dkLog2Size != 3 {
-			t.Errorf("%d items: room for %d, want %d, usable %d", n, len(dk.dkEntries), want, dk.dkUsable)
+		if int(dk.dkRoom) != want || int(dk.dkUsable) != 5-n || int(dk.dkNentries) != n || dk.dkLog2Size != 3 {
+			t.Errorf("%d items: room for %d, want %d, usable %d", n, dk.dkRoom, want, dk.dkUsable)
 		}
 		version := d.maVersion
 		if n == 5 {
@@ -139,11 +139,11 @@ func TestDictSmallRoom(t *testing.T) {
 		if PyDict_SetItem(ts, d.value(), items[8], items[9]) != 0 {
 			t.Fatal("PyDict_SetItem failed")
 		}
-		if len(d.maKeys.dkEntries) != 5 || d.maKeys.dkUsable != 4-n || d.maKeys.dkNentries != n+1 || d.maVersion == version {
-			t.Errorf("%d items and one more: room for %d, usable %d, version %d after %d", n, len(d.maKeys.dkEntries), d.maKeys.dkUsable, d.maVersion, version)
+		if d.maKeys.dkRoom != 5 || int(d.maKeys.dkUsable) != 4-n || int(d.maKeys.dkNentries) != n+1 || d.maVersion == version {
+			t.Errorf("%d items and one more: room for %d, usable %d, version %d after %d", n, d.maKeys.dkRoom, d.maKeys.dkUsable, d.maVersion, version)
 		}
 		if n <= dictSmallRoom {
-			if d.maKeys == dk || !dk.dkEntries[0].meKey.IsNULL() || !dk.dkEntries[n-1].meValue.IsNULL() {
+			if d.maKeys == dk || !dk.key(0).IsNULL() || !dk.slot(n-1).meValue.IsNULL() {
 				t.Errorf("%d items and one more: the old table was not left empty", n)
 			}
 		}
@@ -153,7 +153,22 @@ func TestDictSmallRoom(t *testing.T) {
 			}
 		}
 	}
-	if n := unsafe.Sizeof(dictKeysWith[[8]int8, [3]PyDictKeyEntry]{}); n > 192 {
-		t.Errorf("a table for three entries has %d bytes, want at most 192", n)
+	for _, x := range []struct {
+		table      string
+		size, most uintptr // the size class
+	}{
+		{"1 str", unsafe.Sizeof(dictKeysWith[[8]int8, [1]PyDictUnicodeEntry]{}), 64},
+		{"2 strs", unsafe.Sizeof(dictKeysWith[[8]int8, [2]PyDictUnicodeEntry]{}), 96},
+		{"3 strs", unsafe.Sizeof(dictKeysWith[[8]int8, [3]PyDictUnicodeEntry]{}), 112},
+		{"5 strs", unsafe.Sizeof(dictKeysWith[[8]int8, [5]PyDictUnicodeEntry]{}), 160},
+		{"10 strs", unsafe.Sizeof(dictKeysWith[[16]int8, [10]PyDictUnicodeEntry]{}), 288},
+		{"21 strs", unsafe.Sizeof(dictKeysWith[[32]int8, [21]PyDictUnicodeEntry]{}), 576 - 8}, // and Go's header
+		{"1 key", unsafe.Sizeof(dictKeysWith[[8]int8, [1]PyDictKeyEntry]{}), 80},
+		{"5 keys", unsafe.Sizeof(dictKeysWith[[8]int8, [5]PyDictKeyEntry]{}), 208},
+		{"21 keys", unsafe.Sizeof(dictKeysWith[[32]int8, [21]PyDictKeyEntry]{}), 768 - 8},
+	} {
+		if x.size > x.most {
+			t.Errorf("a table for %s has %d bytes, want at most %d", x.table, x.size, x.most)
+		}
 	}
 }

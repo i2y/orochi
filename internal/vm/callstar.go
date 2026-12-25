@@ -138,12 +138,13 @@ func pushStarKeywords(ts *ThreadState, fn *PyFunctionObject, args []Value, kwarg
 	var slots [maxStarKeywords]int32
 	var values, restKeys, restValues [maxStarKeywords]Value
 	bound, rest := 0, 0
-	for i := range keys.dkEntries[:keys.dkNentries] {
-		entry := &keys.dkEntries[i]
+	entries := DK_UNICODE_ENTRIES(keys)[:keys.dkNentries]
+	for i := range entries {
+		entry := &entries[i]
 		if entry.meValue.IsNULL() {
 			continue // deleted
 		}
-		key := entry.meKey.value()
+		key := entry.key()
 		slot := parameterNamed(code, key)
 		if slot >= 0 {
 			slots[bound], values[bound] = int32(slot), entry.meValue
@@ -183,5 +184,5 @@ func copyLikeNew(d *DictObject) *DictObject {
 // likeNew reports whether the table of d is as large as that of a new dict of the
 // same items, without room that deleted ones have left.
 func likeNew(d *DictObject) bool {
-	return d.maKeys.dkNentries == d.maUsed && d.maKeys.dkLog2Size == estimate_log2_keysize(d.maUsed)
+	return int(d.maKeys.dkNentries) == d.maUsed && d.maKeys.dkLog2Size == estimate_log2_keysize(d.maUsed)
 }

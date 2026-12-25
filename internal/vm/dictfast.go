@@ -42,11 +42,11 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject, key 
 		for {
 			ix := int(*indexAt[T](indices, i))
 			if ix >= 0 {
-				epKey := ents[ix].meKey
-				if epKey.O == key.O {
+				ep := unicodeEntryAt(ents, ix)
+				if ep.meKey == key.O {
 					return ix
 				}
-				if es := epKey.str(); es.hash == hash && unicode_eq(es, ks) {
+				if es := ep.str(); es.hash == hash && unicode_eq(es, ks) {
 					return ix
 				}
 			} else if ix == DKIX_EMPTY {
@@ -60,12 +60,12 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject, key 
 		for {
 			ix := int(*indexAt[T](indices, i))
 			if ix >= 0 {
-				ep := &ents[ix]
-				if ep.meKey.O == smallIntObject {
-					if ep.meKey.N == key.N {
+				ep := generalEntryAt(ents, ix)
+				if ep.meKey == smallIntObject {
+					if ep.meHash == key.N {
 						return ix
 					}
-				} else if ep.meKey.hashIs(hash) {
+				} else if ep.tableKey().hashIs(hash) {
 					return dictProbeSlow
 				}
 			} else if ix == DKIX_EMPTY {
@@ -79,15 +79,15 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject, key 
 	for {
 		ix := int(*indexAt[T](indices, i))
 		if ix >= 0 {
-			ep := &ents[ix]
-			if ep.meKey.O == key.O {
+			ep := generalEntryAt(ents, ix)
+			if ep.meKey == key.O {
 				return ix
 			}
-			if ep.meKey.hashIs(hash) {
-				if ep.meKey.O.ObType != &PyUnicode_Type {
+			if ep.tableKey().hashIs(hash) {
+				if ep.meKey.ObType != &PyUnicode_Type {
 					return dictProbeSlow
 				}
-				if unicode_eq(ep.meKey.str(), ks) {
+				if unicode_eq(ep.str(), ks) {
 					return ix
 				}
 			}
@@ -105,7 +105,7 @@ func dictProbeIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject, key 
 func dictGetQuiet(d *DictObject, name *StrObject) (value Value, sure bool) {
 	ix := dictProbe(d.maKeys, name.value(), unicodeHash(name))
 	if ix >= 0 {
-		return d.maKeys.dkEntries[ix].meValue, true
+		return d.maKeys.slot(ix).meValue, true
 	}
 	return NULL, ix != dictProbeSlow
 }
@@ -136,13 +136,13 @@ func dictProbeObjectIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject
 		ix := int(*indexAt[T](indices, i))
 		if ix >= 0 {
 			// The key itself is found whatever its hash is now.
-			k := &ents[ix].meKey
+			k := generalEntryAt(ents, ix).tableKey()
 			if k.O == key.O && (!inValue || k.N == key.N) {
 				return ix
 			}
 			same := k.N == uint64(hash)
 			if k.number(small, float) {
-				same = tableNumberHash(*k) == hash
+				same = tableNumberHash(k) == hash
 			}
 			if same {
 				v := Value{O: k.O} // k.value()
@@ -188,6 +188,17 @@ func dictSetFast(mp *DictObject, key, value Value) bool {
 	} else {
 		return false
 	}
+	if dk.dkKind != DICT_KEYS_GENERAL {
+		switch log2 := dk.dkLog2Size; {
+		case log2 < 8:
+			return dictSetStrIndices[int8](mp, dk, key, hash, value)
+		case log2 < 16:
+			return dictSetStrIndices[int16](mp, dk, key, hash, value)
+		case log2 >= 32:
+			return dictSetStrIndices[int64](mp, dk, key, hash, value)
+		}
+		return dictSetStrIndices[int32](mp, dk, key, hash, value)
+	}
 	switch log2 := dk.dkLog2Size; {
 	case log2 < 8:
 		return dictSetIndices[int8](mp, dk, key, hash, value)
@@ -199,9 +210,9 @@ func dictSetFast(mp *DictObject, key, value Value) bool {
 	return dictSetIndices[int32](mp, dk, key, hash, value)
 }
 
+// dictSetIndices is dictSetFast for a general table.
 func dictSetIndices[T int8 | int16 | int32 | int64](mp *DictObject, dk *PyDictKeysObject, key Value, hash Py_hash_t, value Value) bool {
 	indices, ents := dk.dkIndices, dk.dkEntries
-	general := dk.dkKind == DICT_KEYS_GENERAL
 	mask := DK_MASK(dk)
 	perturb := uint(hash)
 	i := uint(hash) & mask
@@ -214,29 +225,21 @@ func dictSetIndices[T int8 | int16 | int32 | int64](mp *DictObject, dk *PyDictKe
 	for {
 		ix := int(*indexAt[T](indices, i))
 		if ix >= 0 {
-			ep := &ents[ix]
+			ep := generalEntryAt(ents, ix)
 			found := false
-			if ep.meKey.O == key.O {
-				found = !isInt || ep.meKey.N == key.N
+			if ep.meKey == key.O {
+				found = !isInt || ep.meHash == key.N
 			} else if isInt {
 				// An entry of another type of the same hash needs a rich
 				// comparison.
-				if ep.meKey.O != smallIntObject && ep.meKey.hashIs(hash) {
+				if ep.meKey != smallIntObject && ep.tableKey().hashIs(hash) {
 					return false
 				}
-			} else if general {
-				if ep.meKey.hashIs(hash) {
-					if ep.meKey.O.ObType != &PyUnicode_Type {
-						return false
-					}
-					found = unicode_eq(ep.meKey.str(), ks)
+			} else if ep.tableKey().hashIs(hash) {
+				if ep.meKey.ObType != &PyUnicode_Type {
+					return false
 				}
-			} else {
-				// A table of str keys holds nothing else, so the entry is a
-				// str here and only here: a general table's entry may be
-				// an int or any other object, which asStr must not see.
-				es := ep.meKey.str()
-				found = es.hash == hash && unicode_eq(es, ks)
+				found = unicode_eq(ep.str(), ks)
 			}
 			if found {
 				if !Is(ep.meValue, value) {
@@ -262,17 +265,59 @@ func dictSetIndices[T int8 | int16 | int32 | int64](mp *DictObject, dk *PyDictKe
 		i = mask & (i*5 + perturb + 1)
 	}
 	n := dk.dkNentries
-	if dk.dkUsable <= 0 || n >= len(ents) {
+	if dk.dkUsable == 0 || n >= dk.dkRoom {
 		return false
 	}
 	*indexAt[T](indices, uint(slot)) = T(n)
-	ep := &ents[n]
-	if general {
-		ep.meKey = newTableKey(key, hash)
-	} else {
-		ep.meKey = tableKey{O: key.O}
-	}
+	ep := generalEntryAt(ents, int(n))
+	ep.setKey(newTableKey(key, hash))
 	ep.meValue = value
+	dk.dkUsable--
+	dk.dkNentries++
+	mp.maUsed++
+	noteDictMutation(mp)
+	return true
+}
+
+// dictSetStrIndices is dictSetFast for a table of str keys, which holds nothing
+// else, and an exact str.
+func dictSetStrIndices[T int8 | int16 | int32 | int64](mp *DictObject, dk *PyDictKeysObject, key Value, hash Py_hash_t, value Value) bool {
+	indices, ents := dk.dkIndices, dk.dkEntries
+	mask := DK_MASK(dk)
+	perturb := uint(hash)
+	i := uint(hash) & mask
+	slot := -1 // the first slot that is not in use, where a new key goes
+	for {
+		ix := int(*indexAt[T](indices, i))
+		if ix >= 0 {
+			ep := unicodeEntryAt(ents, ix)
+			if ep.meKey == key.O || ep.str().hash == hash && unicode_eq(ep.str(), asStr(key)) {
+				if !Is(ep.meValue, value) {
+					if dictLazyStoreMustInvalidate(mp, value) {
+						return false // as in dictSetIndices
+					}
+					ep.meValue = value
+				}
+				return true
+			}
+		} else {
+			if slot < 0 {
+				slot = int(i)
+			}
+			if ix == DKIX_EMPTY {
+				break
+			}
+		}
+		perturb >>= PERTURB_SHIFT
+		i = mask & (i*5 + perturb + 1)
+	}
+	n := dk.dkNentries
+	if dk.dkUsable == 0 || n >= dk.dkRoom {
+		return false
+	}
+	*indexAt[T](indices, uint(slot)) = T(n)
+	ep := unicodeEntryAt(ents, int(n))
+	ep.meKey, ep.meValue = key.O, value
 	dk.dkUsable--
 	dk.dkNentries++
 	mp.maUsed++
@@ -327,8 +372,8 @@ next:
 		perturb := uint(hash)
 		i := uint(hash) & mask
 		for indices[i] >= 0 {
-			ep := &ents[indices[i]]
-			if es := ep.meKey.str(); es.hash == hash && (es == ks || unicode_eq(es, ks)) {
+			ep := unicodeEntryAt(ents, int(indices[i]))
+			if es := ep.str(); es.hash == hash && (es == ks || unicode_eq(es, ks)) {
 				ep.meValue = value
 				continue next
 			}
@@ -336,12 +381,12 @@ next:
 			i = mask & (i*5 + perturb + 1)
 		}
 		indices[i] = int8(used)
-		ep := &ents[used]
-		ep.meKey, ep.meValue = tableKey{O: key.O}, value
+		ep := unicodeEntryAt(ents, used) // there is room for n
+		ep.meKey, ep.meValue = key.O, value
 		used++
 	}
-	dk.dkUsable -= used
-	dk.dkNentries = used
+	dk.dkUsable -= uint32(used)
+	dk.dkNentries = uint32(used)
 	return &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: used}
 }
 
@@ -442,9 +487,18 @@ func setAddFast(so *PySetObject, key Value) bool {
 // each call, as mp may have changed since.
 func dictNextItem(mp *DictObject, pos int) (key, value Value, next int) {
 	keys := mp.maKeys
-	for n := keys.dkNentries; pos < n; pos++ {
-		if entry := &keys.dkEntries[pos]; !entry.meValue.IsNULL() {
-			return entry.meKey.value(), entry.meValue, pos + 1
+	n := int(keys.dkNentries)
+	if DK_IS_UNICODE(keys) {
+		for entries := DK_UNICODE_ENTRIES(keys); pos < n; pos++ {
+			if entry := &entries[pos]; !entry.meValue.IsNULL() {
+				return entry.key(), entry.meValue, pos + 1
+			}
+		}
+		return NULL, NULL, -1
+	}
+	for entries := DK_ENTRIES(keys); pos < n; pos++ {
+		if entry := &entries[pos]; !entry.meValue.IsNULL() {
+			return entry.key(), entry.meValue, pos + 1
 		}
 	}
 	return NULL, NULL, -1

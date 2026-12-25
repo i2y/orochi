@@ -273,8 +273,8 @@ func typeDictChanged(mp *DictObject) {
 func typeDictModified(o *typeDictOwner, mp *DictObject) {
 	if o.kept != nil {
 		dk := mp.maKeys
-		for i := 0; i < dk.dkNentries; i++ {
-			if v := dk.dkEntries[i].meValue; v.O != nil {
+		for i := 0; i < int(dk.dkNentries); i++ {
+			if v := dk.slot(i).meValue; v.O != nil {
 				o.kept[v.O] = struct{}{}
 			}
 		}
@@ -333,15 +333,41 @@ func asFrozenDict(v Value) *FrozenDictObject { return cast[FrozenDictObject](v.O
 // cache can hold an entry of it.)
 func noteDictMutation(mp *DictObject) { mp.maVersion += dictVersionIncrement }
 
-// PyDictKeyEntry is an entry of a table. orochi: it is also
-// PyDictUnicodeEntry, the entry of tables of str keys, which has no me_hash:
-// those tables leave the hash of the key 0 (the hash of an exact str is cached
-// in it), and _PyDict_KeysSize counts CPython's sizes of both.
-type PyDictKeyEntry struct {
-	/* Cached hash code of me_key. */ // orochi: in the key (tableKey)
-	meKey                             tableKey
-	meValue                           Value /* This field is only meaningful for combined tables */
+// PyDictUnicodeEntry is an entry of a table of str keys. orochi: an exact str
+// refers to its object and has its hash in it, so that the address is all there
+// is to a key.
+//
+// It is also the part of a PyDictKeyEntry that follows the hash. Code that has
+// the address of one, whatever the table, reads the value in the same way, and
+// the object of the key.
+type PyDictUnicodeEntry struct {
+	meKey   *Object
+	meValue Value /* This field is only meaningful for combined tables */
 }
+
+// PyDictKeyEntry is an entry of a general table.
+type PyDictKeyEntry struct {
+	/* Cached hash code of me_key. */
+	meHash uint64 // orochi: the N of the tableKey, which is not always the hash
+	PyDictUnicodeEntry
+}
+
+// key returns the key of an entry of a table of str keys, or NULL when the entry
+// was deleted.
+func (e *PyDictUnicodeEntry) key() Value { return Value{O: e.meKey} }
+
+// str returns the key, which must be a str.
+func (e *PyDictUnicodeEntry) str() *StrObject { return (*StrObject)(unsafe.Pointer(e.meKey)) }
+
+// tableKey returns the key with its hash.
+func (e *PyDictKeyEntry) tableKey() tableKey { return tableKey{N: e.meHash, O: e.meKey} }
+
+// setKey makes k the key of e.
+func (e *PyDictKeyEntry) setKey(k tableKey) { e.meHash, e.meKey = k.N, k.O }
+
+// key returns the key of an entry of a general table, or NULL when the entry was
+// deleted.
+func (e *PyDictKeyEntry) key() Value { return e.tableKey().value() }
 
 // DictKeysKind is the kind of the keys of a table.
 type DictKeysKind uint8
@@ -355,8 +381,9 @@ const (
 // PyDictKeysObject is struct _dictkeysobject. orochi: no dk_refcnt (the
 // only keys object a dict does not own alone is Py_EMPTY_KEYS, which is
 // compared by address), no dk_mutex and no dk_version; C's dk_indices, a
-// char array read as int8, int16, int32 or int64 by dk_log2_size, is one of
-// four typed slices, and dk_entries, which follows it in C, is a slice.
+// char array read as int8, int16, int32 or int64 by dk_log2_size, and
+// dk_entries, which follows it in C, are addresses. The counts have 32 bits,
+// which is enough for 2**dictMaxLog2Size slots.
 type PyDictKeysObject struct {
 	/* Size of the hash table (dk_indices). It must be a power of 2. */
 	dkLog2Size uint8
@@ -368,10 +395,14 @@ type PyDictKeysObject struct {
 	dkKind DictKeysKind
 
 	/* Number of usable entries in dk_entries. */
-	dkUsable int
+	dkUsable uint32
 
 	/* Number of used entries in dk_entries. */
-	dkNentries int
+	dkNentries uint32
+
+	// dkRoom is the number of entries at dkEntries: USABLE_FRACTION(dk_size), or
+	// less for a table that new_keys_room made. dkNentries is never more.
+	dkRoom uint32
 
 	/* Actual hash table of dk_size entries. It holds indices in dk_entries,
 	   or DKIX_EMPTY(-1) or DKIX_DUMMY(-2).
@@ -391,8 +422,17 @@ type PyDictKeysObject struct {
 	dkIndices unsafe.Pointer
 
 	/* "PyDictKeyEntry or PyDictUnicodeEntry dk_entries[USABLE_FRACTION(DK_SIZE(dk))];" */
-	dkEntries []PyDictKeyEntry
+	// orochi: the address of the first entry, never nil (DK_ENTRIES,
+	// DK_UNICODE_ENTRIES).
+	dkEntries unsafe.Pointer
 }
+
+// dictMaxLog2Size is the log2 of the size of the largest hash table: dkRoom
+// could not count the entries of one of twice the size.
+const dictMaxLog2Size = 32
+
+// dictMaxEntries is more than the entries of any table.
+const dictMaxEntries = 1 << 32
 
 // indicesOf returns the indices of dk as a slice. T is int8 for a dkLog2Size of
 // less than 8, int16 for one of less than 16, int64 for one of 32 or more, and
@@ -448,14 +488,59 @@ func DK_LOG_SIZE(dk *PyDictKeysObject) uint8 { return dk.dkLog2Size }
 // DK_SIZE is the size of dk's hash table.
 func DK_SIZE(dk *PyDictKeysObject) int { return 1 << DK_LOG_SIZE(dk) }
 
-// _DK_ENTRIES returns the entries of dk.
-func _DK_ENTRIES(dk *PyDictKeysObject) []PyDictKeyEntry { return dk.dkEntries }
-
 // DK_ENTRIES returns the entries of the general table dk.
-func DK_ENTRIES(dk *PyDictKeysObject) []PyDictKeyEntry { return _DK_ENTRIES(dk) }
+func DK_ENTRIES(dk *PyDictKeysObject) []PyDictKeyEntry {
+	return (*[dictMaxEntries]PyDictKeyEntry)(dk.dkEntries)[:dk.dkRoom:dk.dkRoom]
+}
 
 // DK_UNICODE_ENTRIES returns the entries of the table of str keys dk.
-func DK_UNICODE_ENTRIES(dk *PyDictKeysObject) []PyDictKeyEntry { return _DK_ENTRIES(dk) }
+func DK_UNICODE_ENTRIES(dk *PyDictKeysObject) []PyDictUnicodeEntry {
+	return (*[dictMaxEntries]PyDictUnicodeEntry)(dk.dkEntries)[:dk.dkRoom:dk.dkRoom]
+}
+
+// generalEntryAt returns the address of entry ix of the general table whose
+// entries are at the address entries. ix comes from the indices of that table, or
+// is less than its dkNentries: nothing checks it here.
+func generalEntryAt(entries unsafe.Pointer, ix int) *PyDictKeyEntry {
+	return (*PyDictKeyEntry)(unsafe.Add(entries, uintptr(ix)*unsafe.Sizeof(PyDictKeyEntry{})))
+}
+
+// unicodeEntryAt is generalEntryAt for a table of str keys.
+func unicodeEntryAt(entries unsafe.Pointer, ix int) *PyDictUnicodeEntry {
+	return (*PyDictUnicodeEntry)(unsafe.Add(entries, uintptr(ix)*unsafe.Sizeof(PyDictUnicodeEntry{})))
+}
+
+// dictKeysSlots returns the address of what the entries of dk have, whatever its
+// kind (slot), and the distance from one to the next, for loops over them.
+func dictKeysSlots(dk *PyDictKeysObject) (slots unsafe.Pointer, size uintptr) {
+	if dk.dkKind != DICT_KEYS_GENERAL {
+		return dk.dkEntries, unsafe.Sizeof(PyDictUnicodeEntry{})
+	}
+	return unsafe.Add(dk.dkEntries, unsafe.Offsetof(PyDictKeyEntry{}.PyDictUnicodeEntry)), unsafe.Sizeof(PyDictKeyEntry{})
+}
+
+// slotHash returns the meHash of the PyDictKeyEntry that slot is a part of: only
+// a general table has a key that is an int or a float held in a value.
+func slotHash(slot *PyDictUnicodeEntry) uint64 {
+	return *(*uint64)(unsafe.Add(unsafe.Pointer(slot), -int(unsafe.Offsetof(PyDictKeyEntry{}.PyDictUnicodeEntry))))
+}
+
+// slot returns what an entry of either kind of table has, the object of the key
+// and the value, of entry i of dk.
+func (dk *PyDictKeysObject) slot(i int) *PyDictUnicodeEntry {
+	if DK_IS_UNICODE(dk) {
+		return &DK_UNICODE_ENTRIES(dk)[i]
+	}
+	return &DK_ENTRIES(dk)[i].PyDictUnicodeEntry
+}
+
+// key returns the key of entry i of dk, or NULL when the entry was deleted.
+func (dk *PyDictKeysObject) key(i int) Value {
+	if DK_IS_UNICODE(dk) {
+		return DK_UNICODE_ENTRIES(dk)[i].key()
+	}
+	return DK_ENTRIES(dk)[i].key()
+}
 
 // DK_IS_UNICODE reports whether the keys of dk are all exact strs.
 func DK_IS_UNICODE(dk *PyDictKeysObject) bool { return dk.dkKind != DICT_KEYS_GENERAL }
@@ -704,6 +789,7 @@ var empty_keys_struct = PyDictKeysObject{
 	dkNentries:       0,                 /* dk_nentries */
 	dkIndices: unsafe.Pointer(&[8]int8{DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY,
 		DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY, DKIX_EMPTY}), /* dk_indices */
+	dkEntries: unsafe.Pointer(new([1]PyDictKeyEntry)), // room for none
 }
 
 // Py_EMPTY_KEYS is the keys of every empty dict that never had a key, or
@@ -743,19 +829,19 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	// indices and entries, as C's dk_indices and dk_entries follow the
 	// header; larger ones are three.
 	var dk *PyDictKeysObject
-	switch log2_size {
-	case 3:
-		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: emptyIndices8}
-		dk = &w.PyDictKeysObject
-		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-	case 4:
-		w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: emptyIndices16}
-		dk = &w.PyDictKeysObject
-		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-	case 5:
-		w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: emptyIndices32}
-		dk = &w.PyDictKeysObject
-		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
+	switch {
+	case log2_size == 3 && unicode:
+		dk = keysWith(&dictKeysWith[[8]int8, [5]PyDictUnicodeEntry]{indices: emptyIndices8})
+	case log2_size == 3:
+		dk = keysWith(&dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: emptyIndices8})
+	case log2_size == 4 && unicode:
+		dk = keysWith(&dictKeysWith[[16]int8, [10]PyDictUnicodeEntry]{indices: emptyIndices16})
+	case log2_size == 4:
+		dk = keysWith(&dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: emptyIndices16})
+	case log2_size == 5 && unicode:
+		dk = keysWith(&dictKeysWith[[32]int8, [21]PyDictUnicodeEntry]{indices: emptyIndices32})
+	case log2_size == 5:
+		dk = keysWith(&dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: emptyIndices32})
 	default:
 		dk = &PyDictKeysObject{}
 	}
@@ -767,7 +853,8 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 		dk.dkKind = DICT_KEYS_GENERAL
 	}
 	dk.dkNentries = 0
-	dk.dkUsable = usable
+	dk.dkUsable = uint32(usable)
+	dk.dkRoom = uint32(usable)
 	// memset(&dk->dk_indices[0], 0xff, ((size_t)1 << log2_bytes));
 	size := 1 << log2_size
 	if dk.dkIndices != nil {
@@ -783,7 +870,11 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 	}
 	// memset(&dk->dk_indices[(size_t)1 << log2_bytes], 0, entry_size * usable);
 	if dk.dkEntries == nil {
-		dk.dkEntries = make([]PyDictKeyEntry, usable)
+		if unicode {
+			dk.dkEntries = unsafe.Pointer(&make([]PyDictUnicodeEntry, usable)[0])
+		} else {
+			dk.dkEntries = unsafe.Pointer(&make([]PyDictKeyEntry, usable)[0])
+		}
 	}
 	return dk
 }
@@ -795,28 +886,33 @@ func new_keys_object(log2_size uint8, unicode bool) *PyDictKeysObject {
 // grows when C's does; the room for the other entries is made when the first of
 // them comes (dictMakeRoom).
 func new_keys_room(n int, unicode bool) *PyDictKeysObject {
-	var dk *PyDictKeysObject
-	switch n {
-	case 1:
-		w := &dictKeysWith[[8]int8, [1]PyDictKeyEntry]{indices: emptyIndices8}
-		dk = &w.PyDictKeysObject
-		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-	case 2:
-		w := &dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: emptyIndices8}
-		dk = &w.PyDictKeysObject
-		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-	case 3:
-		w := &dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: emptyIndices8}
-		dk = &w.PyDictKeysObject
-		dk.dkIndices, dk.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-	default:
+	if n < 1 || n > dictSmallRoom {
 		return new_keys_object(PyDict_LOG_MINSIZE, unicode)
 	}
-	dk.dkLog2Size, dk.dkLog2IndexBytes = PyDict_LOG_MINSIZE, PyDict_LOG_MINSIZE
+	var dk *PyDictKeysObject
 	if unicode {
+		switch n {
+		case 1:
+			dk = keysWith(&dictKeysWith[[8]int8, [1]PyDictUnicodeEntry]{indices: emptyIndices8})
+		case 2:
+			dk = keysWith(&dictKeysWith[[8]int8, [2]PyDictUnicodeEntry]{indices: emptyIndices8})
+		default:
+			dk = keysWith(&dictKeysWith[[8]int8, [3]PyDictUnicodeEntry]{indices: emptyIndices8})
+		}
 		dk.dkKind = DICT_KEYS_UNICODE
+	} else {
+		switch n {
+		case 1:
+			dk = keysWith(&dictKeysWith[[8]int8, [1]PyDictKeyEntry]{indices: emptyIndices8})
+		case 2:
+			dk = keysWith(&dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: emptyIndices8})
+		default:
+			dk = keysWith(&dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: emptyIndices8})
+		}
 	}
-	dk.dkUsable = USABLE_FRACTION(PyDict_MINSIZE)
+	dk.dkLog2Size, dk.dkLog2IndexBytes = PyDict_LOG_MINSIZE, PyDict_LOG_MINSIZE
+	dk.dkUsable = uint32(USABLE_FRACTION(PyDict_MINSIZE))
+	dk.dkRoom = uint32(n)
 	return dk
 }
 
@@ -827,7 +923,7 @@ const dictSmallRoom = 3
 // dictHasSmallRoom reports whether the table dk has less room than C's of its
 // size.
 func dictHasSmallRoom(dk *PyDictKeysObject) bool {
-	return dk.dkLog2Size == PyDict_LOG_MINSIZE && len(dk.dkEntries) <= dictSmallRoom
+	return dk.dkLog2Size == PyDict_LOG_MINSIZE && dk.dkRoom <= dictSmallRoom
 }
 
 // dictMakeRoom moves mp, whose table was made by new_keys_room, to a table with
@@ -846,22 +942,41 @@ func dictMakeRoom(mp *DictObject) {
 // room entries, or for all of 8 slots when that is more than dictSmallRoom.
 func cloneSmallKeys(okeys *PyDictKeysObject, room int) *PyDictKeysObject {
 	var keys *PyDictKeysObject
-	switch room {
-	case 1, 2:
-		w := &dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices)}
-		keys = &w.PyDictKeysObject
-		keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-	case 3:
-		w := &dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices)}
-		keys = &w.PyDictKeysObject
-		keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-	default:
-		w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices)}
-		keys = &w.PyDictKeysObject
-		keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
+	indices := (*[8]int8)(okeys.dkIndices)
+	switch {
+	case room <= 2:
+		room = 2
+	case room > dictSmallRoom:
+		room = USABLE_FRACTION(PyDict_MINSIZE)
 	}
-	for i := range okeys.dkEntries[:okeys.dkNentries] {
-		keys.dkEntries[i] = okeys.dkEntries[i]
+	if DK_IS_UNICODE(okeys) {
+		switch room {
+		case 2:
+			keys = keysWith(&dictKeysWith[[8]int8, [2]PyDictUnicodeEntry]{indices: *indices})
+		case 3:
+			keys = keysWith(&dictKeysWith[[8]int8, [3]PyDictUnicodeEntry]{indices: *indices})
+		default:
+			keys = keysWith(&dictKeysWith[[8]int8, [5]PyDictUnicodeEntry]{indices: *indices})
+		}
+		keys.dkRoom = uint32(room)
+		entries := DK_UNICODE_ENTRIES(keys)
+		for i := range DK_UNICODE_ENTRIES(okeys)[:okeys.dkNentries] {
+			entries[i] = *unicodeEntryAt(okeys.dkEntries, i)
+		}
+	} else {
+		switch room {
+		case 2:
+			keys = keysWith(&dictKeysWith[[8]int8, [2]PyDictKeyEntry]{indices: *indices})
+		case 3:
+			keys = keysWith(&dictKeysWith[[8]int8, [3]PyDictKeyEntry]{indices: *indices})
+		default:
+			keys = keysWith(&dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: *indices})
+		}
+		keys.dkRoom = uint32(room)
+		entries := DK_ENTRIES(keys)
+		for i := range DK_ENTRIES(okeys)[:okeys.dkNentries] {
+			entries[i] = *generalEntryAt(okeys.dkEntries, i)
+		}
 	}
 	keys.dkLog2Size, keys.dkLog2IndexBytes, keys.dkKind = okeys.dkLog2Size, okeys.dkLog2IndexBytes, okeys.dkKind
 	keys.dkUsable, keys.dkNentries = okeys.dkUsable, okeys.dkNentries
@@ -870,7 +985,11 @@ func cloneSmallKeys(okeys *PyDictKeysObject, room int) *PyDictKeysObject {
 
 // dictKeysBytes is the size of the indices and the entries of the table
 // that new_keys_object makes for 2**log2_size slots.
-func dictKeysBytes(log2_size uint8) int {
+func dictKeysBytes(log2_size uint8, unicode bool) int {
+	entryBytes := int(unsafe.Sizeof(PyDictKeyEntry{}))
+	if unicode {
+		entryBytes = int(unsafe.Sizeof(PyDictUnicodeEntry{}))
+	}
 	var indexBytes int
 	switch {
 	case log2_size < 8:
@@ -883,7 +1002,7 @@ func dictKeysBytes(log2_size uint8) int {
 		indexBytes = 4
 	}
 	size := 1 << log2_size
-	return size*indexBytes + USABLE_FRACTION(size)*int(unsafe.Sizeof(PyDictKeyEntry{}))
+	return size*indexBytes + USABLE_FRACTION(size)*entryBytes
 }
 
 // dictKeysWith is a table with its indices and entries in the same allocation.
@@ -891,6 +1010,12 @@ type dictKeysWith[I, E any] struct {
 	PyDictKeysObject
 	indices I
 	entries E
+}
+
+// keysWith returns the table of w with the addresses of its indices and entries.
+func keysWith[I, E any](w *dictKeysWith[I, E]) *PyDictKeysObject {
+	w.dkIndices, w.dkEntries = unsafe.Pointer(&w.indices), unsafe.Pointer(&w.entries)
+	return &w.PyDictKeysObject
 }
 
 /* Consumes a reference to the keys object */
@@ -926,40 +1051,43 @@ func newDict() *DictObject {
 // header and one for each of the indices and the entries.
 func clone_combined_dict_keys(orig *DictObject) *PyDictKeysObject {
 	okeys := orig.maKeys
+	if okeys == Py_EMPTY_KEYS {
+		return okeys
+	}
 	if okeys.dkLog2Size == PyDict_LOG_MINSIZE && okeys.dkNentries < dictSmallRoom {
 		// Room for one more: a copy often gets another item.
-		return cloneSmallKeys(okeys, okeys.dkNentries+1)
+		return cloneSmallKeys(okeys, int(okeys.dkNentries)+1)
 	}
 	if dictHasSmallRoom(okeys) {
 		return cloneSmallKeys(okeys, USABLE_FRACTION(PyDict_MINSIZE))
 	}
-	if len(okeys.dkEntries) == USABLE_FRACTION(1<<okeys.dkLog2Size) {
-		var keys *PyDictKeysObject
-		switch okeys.dkLog2Size {
-		case 3:
-			w := &dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices), entries: [5]PyDictKeyEntry(okeys.dkEntries)}
-			keys = &w.PyDictKeysObject
-			keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-		case 4:
-			w := &dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: *(*[16]int8)(okeys.dkIndices), entries: [10]PyDictKeyEntry(okeys.dkEntries)}
-			keys = &w.PyDictKeysObject
-			keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-		case 5:
-			w := &dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: *(*[32]int8)(okeys.dkIndices), entries: [21]PyDictKeyEntry(okeys.dkEntries)}
-			keys = &w.PyDictKeysObject
-			keys.dkIndices, keys.dkEntries = unsafe.Pointer(&w.indices), w.entries[:]
-		}
-		if keys != nil {
-			keys.dkLog2Size = okeys.dkLog2Size
-			keys.dkLog2IndexBytes = okeys.dkLog2IndexBytes
-			keys.dkKind = okeys.dkKind
-			keys.dkUsable = okeys.dkUsable
-			keys.dkNentries = okeys.dkNentries
-			return keys
-		}
+	var keys *PyDictKeysObject
+	unicode := DK_IS_UNICODE(okeys)
+	switch log2 := okeys.dkLog2Size; {
+	case log2 == 3 && unicode:
+		keys = keysWith(&dictKeysWith[[8]int8, [5]PyDictUnicodeEntry]{indices: *(*[8]int8)(okeys.dkIndices), entries: [5]PyDictUnicodeEntry(DK_UNICODE_ENTRIES(okeys))})
+	case log2 == 3:
+		keys = keysWith(&dictKeysWith[[8]int8, [5]PyDictKeyEntry]{indices: *(*[8]int8)(okeys.dkIndices), entries: [5]PyDictKeyEntry(DK_ENTRIES(okeys))})
+	case log2 == 4 && unicode:
+		keys = keysWith(&dictKeysWith[[16]int8, [10]PyDictUnicodeEntry]{indices: *(*[16]int8)(okeys.dkIndices), entries: [10]PyDictUnicodeEntry(DK_UNICODE_ENTRIES(okeys))})
+	case log2 == 4:
+		keys = keysWith(&dictKeysWith[[16]int8, [10]PyDictKeyEntry]{indices: *(*[16]int8)(okeys.dkIndices), entries: [10]PyDictKeyEntry(DK_ENTRIES(okeys))})
+	case log2 == 5 && unicode:
+		keys = keysWith(&dictKeysWith[[32]int8, [21]PyDictUnicodeEntry]{indices: *(*[32]int8)(okeys.dkIndices), entries: [21]PyDictUnicodeEntry(DK_UNICODE_ENTRIES(okeys))})
+	case log2 == 5:
+		keys = keysWith(&dictKeysWith[[32]int8, [21]PyDictKeyEntry]{indices: *(*[32]int8)(okeys.dkIndices), entries: [21]PyDictKeyEntry(DK_ENTRIES(okeys))})
+	}
+	if keys != nil {
+		keys.dkLog2Size = okeys.dkLog2Size
+		keys.dkLog2IndexBytes = okeys.dkLog2IndexBytes
+		keys.dkKind = okeys.dkKind
+		keys.dkUsable = okeys.dkUsable
+		keys.dkNentries = okeys.dkNentries
+		keys.dkRoom = okeys.dkRoom
+		return keys
 	}
 	// memcpy(keys, orig->ma_keys, keys_size);
-	keys := new(PyDictKeysObject)
+	keys = new(PyDictKeysObject)
 	*keys = *orig.maKeys
 	switch log2 := okeys.dkLog2Size; {
 	case log2 < 8:
@@ -971,8 +1099,18 @@ func clone_combined_dict_keys(orig *DictObject) *PyDictKeysObject {
 	default:
 		keys.dkIndices = cloneIndices[int32](okeys)
 	}
-	keys.dkEntries = append([]PyDictKeyEntry(nil), orig.maKeys.dkEntries...)
+	if unicode {
+		keys.dkEntries = cloneEntries(DK_UNICODE_ENTRIES(okeys))
+	} else {
+		keys.dkEntries = cloneEntries(DK_ENTRIES(okeys))
+	}
 	return keys
+}
+
+// cloneEntries returns the address of a copy of entries, of which there is at
+// least one.
+func cloneEntries[E PyDictKeyEntry | PyDictUnicodeEntry](entries []E) unsafe.Pointer {
+	return unsafe.Pointer(&append([]E(nil), entries...)[0])
 }
 
 // PyDict_New returns a new empty dict.
@@ -1005,13 +1143,12 @@ func lookdict_index(k *PyDictKeysObject, hash Py_hash_t, index int) int {
 // dictCheckLookup is the type of the comparisons do_lookup makes at the
 // entry ix: 1 when its key is key, 0 when not, or DKIX_ERROR,
 // DKIX_KEY_CHANGED or DKIX_ROOM_MADE.
-type dictCheckLookup func(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject, ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int
+type dictCheckLookup func(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject, ix int, key Value, hash Py_hash_t) int
 
 // do_lookup probes dk for key. orochi: CPython unrolls the loop once by
 // hand; here it runs as written.
 func do_lookup(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject, key Value, hash Py_hash_t,
 	check_lookup dictCheckLookup) int {
-	ep0 := _DK_ENTRIES(dk)
 	mask := DK_MASK(dk)
 	perturb := uint(hash)
 	i := uint(hash) & mask
@@ -1019,7 +1156,7 @@ func do_lookup(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject, key Value,
 	for {
 		ix = dictkeys_get_index(dk, i)
 		if ix >= 0 {
-			cmp := check_lookup(ts, mp, dk, ep0, ix, key, hash)
+			cmp := check_lookup(ts, mp, dk, ix, key, hash)
 			if cmp < 0 {
 				return cmp
 			} else if cmp != 0 {
@@ -1034,20 +1171,20 @@ func do_lookup(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject, key Value,
 }
 
 func compare_unicode_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
-	ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int {
-	ep := &ep0[ix]
+	ix int, key Value, hash Py_hash_t) int {
+	ep := unicodeEntryAt(dk.dkEntries, ix)
 
-	if ep.meKey.str().hash == hash {
+	if ep.str().hash == hash {
 		if dictHasSmallRoom(dk) {
 			dictMakeRoom(mp) // see compare_generic
 			return DKIX_ROOM_MADE
 		}
 		startkey := ep.meKey
-		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
+		cmp := PyObject_RichCompareBool(ts, Value{O: startkey}, key, Py_EQ)
 		if cmp < 0 {
 			return DKIX_ERROR
 		}
-		if dk == mp.maKeys && ep.meKey.same(startkey) {
+		if dk == mp.maKeys && ep.meKey == startkey {
 			return cmp
 		} else {
 			/* The dict was mutated, restart */
@@ -1063,11 +1200,10 @@ func unicodekeys_lookup_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysO
 }
 
 func compare_unicode_unicode(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
-	ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int {
-	ep := &ep0[ix]
-	ep_key := ep.meKey
-	if ep_key.O == key.O ||
-		(ep_key.str().hash == hash && unicode_eq(ep_key.str(), asStr(key))) {
+	ix int, key Value, hash Py_hash_t) int {
+	ep := unicodeEntryAt(dk.dkEntries, ix)
+	if ep.meKey == key.O ||
+		(ep.str().hash == hash && unicode_eq(ep.str(), asStr(key))) {
 		return 1
 	}
 	return 0
@@ -1078,16 +1214,16 @@ func unicodekeys_lookup_unicode(dk *PyDictKeysObject, key Value, hash Py_hash_t)
 	// instance tables are string-keyed, and the indirect comparison call was
 	// the center of their lookup. Unicode comparison cannot mutate the table
 	// or raise, so the probe loop is exactly do_lookup's.
-	ep0 := _DK_ENTRIES(dk)
+	ep0 := dk.dkEntries
 	mask := DK_MASK(dk)
 	perturb := uint(hash)
 	i := uint(hash) & mask
 	for {
 		ix := dictkeys_get_index(dk, i)
 		if ix >= 0 {
-			epKey := ep0[ix].meKey
-			if epKey.O == key.O ||
-				(epKey.str().hash == hash && unicode_eq(epKey.str(), asStr(key))) {
+			ep := unicodeEntryAt(ep0, ix)
+			if ep.meKey == key.O ||
+				(ep.str().hash == hash && unicode_eq(ep.str(), asStr(key))) {
 				return ix
 			}
 		} else if ix == DKIX_EMPTY {
@@ -1104,13 +1240,13 @@ func unicodekeys_lookup_unicode(dk *PyDictKeysObject, key Value, hash Py_hash_t)
 // another str: it compares that str with key and probes on. It sets
 // *value_addr, the value of the entry found or NULL.
 func unicodekeys_lookup_unicode_from(dk *PyDictKeysObject, key Value, hash Py_hash_t, i, perturb uint, ix int, value_addr *Value) int {
-	ep0 := DK_UNICODE_ENTRIES(dk)
+	ep0 := dk.dkEntries
 	mask := DK_MASK(dk)
 	for {
 		if ix >= 0 {
-			ep := &ep0[ix]
-			if ep.meKey.O == key.O ||
-				(ep.meKey.str().hash == hash && unicode_eq(ep.meKey.str(), asStr(key))) {
+			ep := unicodeEntryAt(ep0, ix)
+			if ep.meKey == key.O ||
+				(ep.str().hash == hash && unicode_eq(ep.str(), asStr(key))) {
 				*value_addr = ep.meValue
 				return ix
 			}
@@ -1125,12 +1261,12 @@ func unicodekeys_lookup_unicode_from(dk *PyDictKeysObject, key Value, hash Py_ha
 }
 
 func compare_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
-	ep0 []PyDictKeyEntry, ix int, key Value, hash Py_hash_t) int {
-	ep := &ep0[ix]
-	if ep.meKey.is(key) {
+	ix int, key Value, hash Py_hash_t) int {
+	ep := generalEntryAt(dk.dkEntries, ix)
+	if ep.tableKey().is(key) {
 		return 1
 	}
-	if ep.meKey.hashIs(hash) {
+	if ep.tableKey().hashIs(hash) {
 		// orochi: an __eq__ that adds an item leaves the dict its table in C
 		// when that has room, and the lookup goes on. So the table gets all
 		// its room before the comparison. The lookup starts again for it
@@ -1140,12 +1276,12 @@ func compare_generic(ts *ThreadState, mp *DictObject, dk *PyDictKeysObject,
 			dictMakeRoom(mp)
 			return DKIX_ROOM_MADE
 		}
-		startkey := ep.meKey
+		startkey := ep.tableKey()
 		cmp := PyObject_RichCompareBool(ts, startkey.value(), key, Py_EQ)
 		if cmp < 0 {
 			return DKIX_ERROR
 		}
-		if dk == mp.maKeys && ep.meKey.same(startkey) {
+		if dk == mp.maKeys && ep.tableKey().same(startkey) {
 			return cmp
 		} else {
 			/* The dict was mutated, restart */
@@ -1212,19 +1348,19 @@ When the key isn't found a DKIX_EMPTY is returned.
 func _Py_dict_lookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t, value_addr *Value) int {
 	dk := mp.maKeys
 	if dk.dkKind != DICT_KEYS_GENERAL && key.O.ObType == &PyUnicode_Type {
-		ep0 := DK_UNICODE_ENTRIES(dk)
+		ep0 := dk.dkEntries
 		mask := DK_MASK(dk)
 		perturb := uint(hash)
 		i := uint(hash) & mask
 		for {
 			ix := dictkeys_get_index(dk, i)
 			if ix >= 0 {
-				ep := &ep0[ix]
-				if ep.meKey.O == key.O {
+				ep := unicodeEntryAt(ep0, ix)
+				if ep.meKey == key.O {
 					*value_addr = ep.meValue
 					return ix
 				}
-				if ep.meKey.str().hash == hash {
+				if ep.str().hash == hash {
 					return unicodekeys_lookup_unicode_from(dk, key, hash, i, perturb, ix, value_addr)
 				}
 			} else if ix == DKIX_EMPTY {
@@ -1238,7 +1374,7 @@ func _Py_dict_lookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t,
 	if key.O == smallIntObject || (dk.dkKind == DICT_KEYS_GENERAL && key.O.ObType == &PyUnicode_Type) {
 		if ix := dictProbe(dk, key, hash); ix != dictProbeSlow {
 			if ix >= 0 {
-				*value_addr = dk.dkEntries[ix].meValue
+				*value_addr = dk.slot(ix).meValue
 			} else {
 				*value_addr = NULL
 			}
@@ -1274,7 +1410,7 @@ start:
 		}
 
 		if ix >= 0 {
-			*value_addr = DK_UNICODE_ENTRIES(dk)[ix].meValue
+			*value_addr = unicodeEntryAt(dk.dkEntries, ix).meValue
 		} else {
 			*value_addr = NULL
 		}
@@ -1292,7 +1428,7 @@ start:
 			}
 		}
 		if ix >= 0 {
-			*value_addr = DK_ENTRIES(dk)[ix].meValue
+			*value_addr = generalEntryAt(dk.dkEntries, ix).meValue
 		} else {
 			*value_addr = NULL
 		}
@@ -1367,25 +1503,25 @@ func insert_combined_dict(ts *ThreadState, mp *DictObject, hash Py_hash_t, key, 
 		}
 	}
 
-	if mp.maKeys.dkUsable <= 0 {
+	if mp.maKeys.dkUsable == 0 {
 		/* Need to resize. */
 		if insertion_resize(ts, mp, true) < 0 {
 			return -1
 		}
-	} else if mp.maKeys.dkNentries == len(mp.maKeys.dkEntries) {
+	} else if mp.maKeys.dkNentries == mp.maKeys.dkRoom {
 		dictMakeRoom(mp)
 	}
 
 	hashpos := find_empty_slot(mp.maKeys, hash)
-	dictkeys_set_index(mp.maKeys, hashpos, mp.maKeys.dkNentries)
+	dictkeys_set_index(mp.maKeys, hashpos, int(mp.maKeys.dkNentries))
 
 	if DK_IS_UNICODE(mp.maKeys) {
 		ep := &DK_UNICODE_ENTRIES(mp.maKeys)[mp.maKeys.dkNentries]
-		ep.meKey = tableKey{O: key.O}
+		ep.meKey = key.O
 		ep.meValue = value
 	} else {
 		ep := &DK_ENTRIES(mp.maKeys)[mp.maKeys.dkNentries]
-		ep.meKey = newTableKey(key, hash)
+		ep.setKey(newTableKey(key, hash))
 		ep.meValue = value
 	}
 	mp.maKeys.dkUsable--
@@ -1461,11 +1597,11 @@ func insert_first_of(mp *DictObject, key Value, hash Py_hash_t, value Value, n i
 	dictkeys_set_index(newkeys, hashpos, 0)
 	if unicode {
 		ep := &DK_UNICODE_ENTRIES(newkeys)[0]
-		ep.meKey = tableKey{O: key.O}
+		ep.meKey = key.O
 		ep.meValue = value
 	} else {
 		ep := &DK_ENTRIES(newkeys)[0]
-		ep.meKey = newTableKey(key, hash)
+		ep.setKey(newTableKey(key, hash))
 		ep.meValue = value
 	}
 	mp.maUsed++
@@ -1482,7 +1618,7 @@ Internal routine used by dictresize() to build a hashtable of entries.
 func build_indices_generic(keys *PyDictKeysObject, ep []PyDictKeyEntry, n int) {
 	mask := DK_MASK(keys)
 	for ix := 0; ix != n; ix++ {
-		hash := ep[ix].meKey.hash()
+		hash := ep[ix].tableKey().hash()
 		i := uint(hash) & mask
 		for perturb := uint(hash); dictkeys_get_index(keys, i) != DKIX_EMPTY; {
 			perturb >>= PERTURB_SHIFT
@@ -1492,10 +1628,10 @@ func build_indices_generic(keys *PyDictKeysObject, ep []PyDictKeyEntry, n int) {
 	}
 }
 
-func build_indices_unicode(keys *PyDictKeysObject, ep []PyDictKeyEntry, n int) {
+func build_indices_unicode(keys *PyDictKeysObject, ep []PyDictUnicodeEntry, n int) {
 	mask := DK_MASK(keys)
 	for ix := 0; ix != n; ix++ {
-		hash := ep[ix].meKey.str().hash
+		hash := ep[ix].str().hash
 		i := uint(hash) & mask
 		for perturb := uint(hash); dictkeys_get_index(keys, i) != DKIX_EMPTY; {
 			perturb >>= PERTURB_SHIFT
@@ -1536,8 +1672,8 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 
 	/* Allocate a new table. */
 	// orochi: new_keys_object's PyMem_Malloc fails past allocTooLarge's
-	// bound.
-	if allocTooLarge(dictKeysBytes(log2_newsize)) {
+	// bound, or where the table would have more entries than it can count.
+	if log2_newsize > dictMaxLog2Size || allocTooLarge(dictKeysBytes(log2_newsize, unicode)) {
 		PyErr_NoMemory(ts)
 		return -1
 	}
@@ -1550,7 +1686,7 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 		// generic -> generic
 		oldentries := DK_ENTRIES(oldkeys)
 		newentries := DK_ENTRIES(newkeys)
-		if oldkeys.dkNentries == numentries {
+		if int(oldkeys.dkNentries) == numentries {
 			copy(newentries, oldentries[:numentries])
 		} else {
 			ep := 0
@@ -1567,7 +1703,7 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 		oldentries := DK_UNICODE_ENTRIES(oldkeys)
 		if unicode { // combined unicode -> combined unicode
 			newentries := DK_UNICODE_ENTRIES(newkeys)
-			if oldkeys.dkNentries == numentries && mp.maKeys.dkKind == DICT_KEYS_UNICODE {
+			if int(oldkeys.dkNentries) == numentries && mp.maKeys.dkKind == DICT_KEYS_UNICODE {
 				copy(newentries, oldentries[:numentries])
 			} else {
 				ep := 0
@@ -1587,9 +1723,8 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 				for oldentries[ep].meValue.IsNULL() {
 					ep++
 				}
-				key := oldentries[ep].meKey
-				newentries[i].meKey = tableKey{N: uint64(key.str().hash), O: key.O}
-				newentries[i].meValue = oldentries[ep].meValue
+				newentries[i].meHash = uint64(oldentries[ep].str().hash)
+				newentries[i].PyDictUnicodeEntry = oldentries[ep]
 				ep++
 			}
 			build_indices_generic(newkeys, newentries, numentries)
@@ -1604,8 +1739,8 @@ func dictresize(ts *ThreadState, mp *DictObject, log2_newsize uint8, unicode boo
 	typeDictMoved(mp)
 	dictkeys_release(oldkeys)
 
-	mp.maKeys.dkUsable -= numentries
-	mp.maKeys.dkNentries = numentries
+	mp.maKeys.dkUsable -= uint32(numentries)
+	mp.maKeys.dkNentries = uint32(numentries)
 	return 0
 }
 
@@ -1620,7 +1755,11 @@ func dictkeys_release(keys *PyDictKeysObject) {
 	if keys == Py_EMPTY_KEYS {
 		return
 	}
-	clear(keys.dkEntries[:keys.dkNentries])
+	if DK_IS_UNICODE(keys) {
+		clear(DK_UNICODE_ENTRIES(keys)[:keys.dkNentries])
+	} else {
+		clear(DK_ENTRIES(keys)[:keys.dkNentries])
+	}
 }
 
 // dictLazyStoreInvalidate moves mp to a copy of its keys table before a
@@ -2069,7 +2208,7 @@ func _PyDict_SetItem_KnownHash(ts *ThreadState, op, key, value Value, hash Py_ha
 
 func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
 	if mp.maOwner != nil {
-		typeDictKeyChanged(mp, mp.maKeys.dkEntries[ix].meKey.value(), old_value, NULL)
+		typeDictKeyChanged(mp, mp.maKeys.key(ix), old_value, NULL)
 	}
 	hashpos := lookdict_index(mp.maKeys, hash, ix)
 
@@ -2078,11 +2217,11 @@ func delitem_common(mp *DictObject, hash Py_hash_t, ix int, old_value Value) {
 	dictkeys_set_index(mp.maKeys, uint(hashpos), DKIX_DUMMY)
 	if DK_IS_UNICODE(mp.maKeys) {
 		ep := &DK_UNICODE_ENTRIES(mp.maKeys)[ix]
-		ep.meKey = tableKey{}
+		ep.meKey = nil
 		ep.meValue = NULL
 	} else {
 		ep := &DK_ENTRIES(mp.maKeys)[ix]
-		ep.meKey = tableKey{} // and its hash
+		ep.setKey(tableKey{}) // and its hash
 		ep.meValue = NULL
 	}
 }
@@ -2249,7 +2388,7 @@ func _PyDict_Next(op Value, ppos *int, pkey, pvalue *Value, phash *Py_hash_t) bo
 
 	mp = asDict(op)
 	i = *ppos
-	n := mp.maKeys.dkNentries
+	n := int(mp.maKeys.dkNentries)
 	if i < 0 || i >= n {
 		return false
 	}
@@ -2261,7 +2400,7 @@ func _PyDict_Next(op Value, ppos *int, pkey, pvalue *Value, phash *Py_hash_t) bo
 		if i >= n {
 			return false
 		}
-		key = entries[i].meKey.value()
+		key = entries[i].key()
 		hash = unicode_get_hash(key)
 		value = entries[i].meValue
 	} else {
@@ -2272,8 +2411,8 @@ func _PyDict_Next(op Value, ppos *int, pkey, pvalue *Value, phash *Py_hash_t) bo
 		if i >= n {
 			return false
 		}
-		key = entries[i].meKey.value()
-		hash = entries[i].meKey.hash()
+		key = entries[i].key()
+		hash = entries[i].tableKey().hash()
 		value = entries[i].meValue
 	}
 	*ppos = i + 1
@@ -2977,12 +3116,12 @@ func dict_dict_merge(ts *ThreadState, mp, other *DictObject, override int, dupke
 		okeys := other.maKeys
 
 		// If other is clean, combined, and just allocated, just clone it.
-		if other.maUsed == okeys.dkNentries &&
+		if other.maUsed == int(okeys.dkNentries) &&
 			(DK_LOG_SIZE(okeys) == PyDict_LOG_MINSIZE ||
 				USABLE_FRACTION(DK_SIZE(okeys)/2) < other.maUsed) {
 			// orochi: the PyMem_Malloc of clone_combined_dict_keys fails
 			// past allocTooLarge's bound.
-			if allocTooLarge(dictKeysBytes(DK_LOG_SIZE(okeys))) {
+			if allocTooLarge(dictKeysBytes(DK_LOG_SIZE(okeys), DK_IS_UNICODE(okeys))) {
 				PyErr_NoMemory(ts)
 				return -1
 			}
@@ -3191,7 +3330,7 @@ func copy_lock_held(ts *ThreadState, o Value, asFrozendict bool) Value {
 	}
 
 	if isFunc(Py_TYPE(o).TpIter, getiterfunc(dict_iter)) &&
-		mp.maUsed >= (mp.maKeys.dkNentries*2)/3 {
+		mp.maUsed >= (int(mp.maKeys.dkNentries)*2)/3 {
 		/* Use fast-copy if:
 
 		   (1) type(mp) doesn't override tp_iter; and
@@ -3208,7 +3347,7 @@ func copy_lock_held(ts *ThreadState, o Value, asFrozendict bool) Value {
 		*/
 		// orochi: the PyMem_Malloc of clone_combined_dict_keys fails past
 		// allocTooLarge's bound.
-		if allocTooLarge(dictKeysBytes(DK_LOG_SIZE(mp.maKeys))) {
+		if allocTooLarge(dictKeysBytes(DK_LOG_SIZE(mp.maKeys), DK_IS_UNICODE(mp.maKeys))) {
 			return PyErr_NoMemory(ts)
 		}
 		keys := clone_combined_dict_keys(mp)
@@ -3278,12 +3417,12 @@ func dict_equal_lock_held(ts *ThreadState, a, b *DictObject) int {
 		return 0
 	}
 	/* Same # of entries -- check all of 'em.  Exit early on any diff. */
-	for i = 0; i < a.maKeys.dkNentries; i++ {
+	for i = 0; i < int(a.maKeys.dkNentries); i++ {
 		var key, aval Value
 		var hash Py_hash_t
 		if DK_IS_UNICODE(a.maKeys) {
 			ep := &DK_UNICODE_ENTRIES(a.maKeys)[i]
-			key = ep.meKey.value()
+			key = ep.key()
 			if key.IsNULL() {
 				continue
 			}
@@ -3291,9 +3430,9 @@ func dict_equal_lock_held(ts *ThreadState, a, b *DictObject) int {
 			aval = ep.meValue
 		} else {
 			ep := &DK_ENTRIES(a.maKeys)[i]
-			key = ep.meKey.value()
+			key = ep.key()
 			aval = ep.meValue
-			hash = ep.meKey.hash()
+			hash = ep.tableKey().hash()
 		}
 		if !aval.IsNULL() {
 			var cmp int
@@ -3689,27 +3828,27 @@ func dict_popitem_impl(ts *ThreadState, self *DictObject) Value {
 	typeDictWrite(self)
 	if DK_IS_UNICODE(self.maKeys) {
 		ep0 := DK_UNICODE_ENTRIES(self.maKeys)
-		i = self.maKeys.dkNentries - 1
+		i = int(self.maKeys.dkNentries) - 1
 		for i >= 0 && ep0[i].meValue.IsNULL() {
 			i--
 		}
 
-		key = ep0[i].meKey.value()
+		key = ep0[i].key()
 		hash = unicode_get_hash(key)
 		value = ep0[i].meValue
-		ep0[i].meKey = tableKey{}
+		ep0[i].meKey = nil
 		ep0[i].meValue = NULL
 	} else {
 		ep0 := DK_ENTRIES(self.maKeys)
-		i = self.maKeys.dkNentries - 1
+		i = int(self.maKeys.dkNentries) - 1
 		for i >= 0 && ep0[i].meValue.IsNULL() {
 			i--
 		}
 
-		key = ep0[i].meKey.value()
-		hash = ep0[i].meKey.hash()
+		key = ep0[i].key()
+		hash = ep0[i].tableKey().hash()
 		value = ep0[i].meValue
-		ep0[i].meKey = tableKey{N: math.MaxUint64} // me_hash = -1
+		ep0[i].setKey(tableKey{N: math.MaxUint64}) // me_hash = -1
 		ep0[i].meValue = NULL
 	}
 
@@ -3719,7 +3858,7 @@ func dict_popitem_impl(ts *ThreadState, self *DictObject) Value {
 	res.ObItem[0] = key
 	res.ObItem[1] = value
 	/* We can't dk_usable++ since there is DKIX_DUMMY in indices */
-	self.maKeys.dkNentries = i
+	self.maKeys.dkNentries = uint32(i)
 	self.maUsed--
 	noteDictMutation(self)
 	return res.value()
@@ -4014,7 +4153,7 @@ var (
 
 // load_keys_nentries returns the number of entries of the table of mp.
 func load_keys_nentries(mp *DictObject) int {
-	return mp.maKeys.dkNentries
+	return int(mp.maKeys.dkNentries)
 }
 
 func dictiter_new(dict *DictObject, itertype *TypeObject) Value {
@@ -4061,7 +4200,7 @@ func dictiter_iternextkey_lock_held(ts *ThreadState, d *DictObject, self Value) 
 
 	i = di.diPos
 	k = d.maKeys
-	n := k.dkNentries
+	n := int(k.dkNentries)
 	if DK_IS_UNICODE(k) {
 		entries := DK_UNICODE_ENTRIES(k)
 		for i < n && entries[i].meValue.IsNULL() {
@@ -4070,7 +4209,7 @@ func dictiter_iternextkey_lock_held(ts *ThreadState, d *DictObject, self Value) 
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey.value()
+		key = entries[i].key()
 	} else {
 		entries := DK_ENTRIES(k)
 		for i < n && entries[i].meValue.IsNULL() {
@@ -4079,7 +4218,7 @@ func dictiter_iternextkey_lock_held(ts *ThreadState, d *DictObject, self Value) 
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey.value()
+		key = entries[i].key()
 	}
 	// We found an element (key), but did not expect it
 	if di.len == 0 {
@@ -4123,7 +4262,7 @@ func dictiter_iternextvalue_lock_held(ts *ThreadState, d *DictObject, self Value
 	}
 
 	i = di.diPos
-	n := d.maKeys.dkNentries
+	n := int(d.maKeys.dkNentries)
 	if DK_IS_UNICODE(d.maKeys) {
 		entries := DK_UNICODE_ENTRIES(d.maKeys)
 		for i < n && entries[i].meValue.IsNULL() {
@@ -4187,7 +4326,7 @@ func dictiter_iternextitem_lock_held(ts *ThreadState, d *DictObject, self Value,
 
 	i = di.diPos
 
-	n := d.maKeys.dkNentries
+	n := int(d.maKeys.dkNentries)
 	if DK_IS_UNICODE(d.maKeys) {
 		entries := DK_UNICODE_ENTRIES(d.maKeys)
 		for i < n && entries[i].meValue.IsNULL() {
@@ -4196,7 +4335,7 @@ func dictiter_iternextitem_lock_held(ts *ThreadState, d *DictObject, self Value,
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey.value()
+		key = entries[i].key()
 		value = entries[i].meValue
 	} else {
 		entries := DK_ENTRIES(d.maKeys)
@@ -4206,7 +4345,7 @@ func dictiter_iternextitem_lock_held(ts *ThreadState, d *DictObject, self Value,
 		if i >= n {
 			goto fail
 		}
-		key = entries[i].meKey.value()
+		key = entries[i].key()
 		value = entries[i].meValue
 	}
 	// We found an element, but did not expect it
@@ -4267,7 +4406,7 @@ func dictreviter_iter_lock_held(ts *ThreadState, d *DictObject, self Value) Valu
 	if i < 0 {
 		goto fail
 	}
-	if i >= k.dkNentries {
+	if i >= int(k.dkNentries) {
 		goto fail
 	}
 	if DK_IS_UNICODE(k) {
@@ -4278,7 +4417,7 @@ func dictreviter_iter_lock_held(ts *ThreadState, d *DictObject, self Value) Valu
 				goto fail
 			}
 		}
-		key = entries[i].meKey.value()
+		key = entries[i].key()
 		value = entries[i].meValue
 	} else {
 		entries := DK_ENTRIES(k)
@@ -4288,7 +4427,7 @@ func dictreviter_iter_lock_held(ts *ThreadState, d *DictObject, self Value) Valu
 				goto fail
 			}
 		}
-		key = entries[i].meKey.value()
+		key = entries[i].key()
 		value = entries[i].meValue
 	}
 	// We found an element, but did not expect it

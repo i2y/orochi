@@ -157,7 +157,7 @@ type aotClosureState struct {
 type aotGlobalState struct {
 	epoch uint64
 	value Value
-	entry *PyDictKeyEntry
+	entry *PyDictUnicodeEntry
 	dict  *DictObject // the dict of entry
 	// direct is set when a store may write entry (mayCacheStore).
 	direct bool
@@ -343,7 +343,7 @@ func (env *aotEnv) file(path string) *aotFileState {
 // find returns the value of g now, and of a variable also its entry and the
 // dict of the entry. It returns NULL when there is none, or none that can be
 // looked up and watched without running Python code.
-func (env *aotEnv) find(ts *ThreadState, g *AOTGlobal, code *PyCodeObject) (v Value, entry *PyDictKeyEntry, mp *DictObject) {
+func (env *aotEnv) find(ts *ThreadState, g *AOTGlobal, code *PyCodeObject) (v Value, entry *PyDictUnicodeEntry, mp *DictObject) {
 	switch g.Kind {
 	case AOTGlobalConst:
 		if code.coAOT != g.Func {
@@ -422,7 +422,7 @@ func (env *aotEnv) find(ts *ThreadState, g *AOTGlobal, code *PyCodeObject) (v Va
 // entry returns the entry of name in mp, or nil when mp has none, and
 // watches the name. ok is false when the lookup could run Python code: mp is
 // no exact dict, or has keys that are not str.
-func (env *aotEnv) entry(ts *ThreadState, mp *DictObject, name *StrObject, how uint8) (entry *PyDictKeyEntry, ok bool) {
+func (env *aotEnv) entry(ts *ThreadState, mp *DictObject, name *StrObject, how uint8) (entry *PyDictUnicodeEntry, ok bool) {
 	if mp == nil || !PyDict_CheckExact(mp.value()) || !DK_IS_UNICODE(mp.maKeys) {
 		return nil, false
 	}

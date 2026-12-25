@@ -649,14 +649,14 @@ resume:
 					hit := false
 					if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 						if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-							if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+							if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 								v, hit = entry.meValue, true
 							}
 						}
 					} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 						cacheBuiltins(c) == frame.fBuiltins &&
 						frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
-						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+						if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 							v, hit = entry.meValue, true
 						}
 					}
@@ -690,7 +690,7 @@ resume:
 					// A lazy import object takes the generic store: the hit
 					// writes the entry without invalidating the dict's caches.
 					if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && !PyLazyImport_CheckExact(value) && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+						if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 							entry.meValue = value
 							stored = true
 						}
@@ -724,14 +724,14 @@ resume:
 				hit := false
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+						if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 							v, hit = entry.meValue, true
 						}
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
 					frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
-					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 						v, hit = entry.meValue, true
 					}
 				}

@@ -67,7 +67,7 @@ func staticStr(s string) *StrObject {
 // reserveStaticDict makes room for n more items in d, the template of the
 // dict of a static type. The table is the one that d would grow to.
 func reserveStaticDict(ts *ThreadState, d *DictObject, n int) {
-	if n <= d.maKeys.dkUsable || d.maUsed == 0 && n <= USABLE_FRACTION(PyDict_MINSIZE) {
+	if n <= int(d.maKeys.dkUsable) || d.maUsed == 0 && n <= USABLE_FRACTION(PyDict_MINSIZE) {
 		return
 	}
 	n += d.maUsed

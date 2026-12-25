@@ -1785,12 +1785,13 @@ func slotNamesOf(ts *ThreadState, t *TypeObject) slotNameSet {
 		if dict == nil || !DK_IS_UNICODE(dict.maKeys) {
 			return all
 		}
-		for i := range dict.maKeys.dkEntries[:dict.maKeys.dkNentries] {
-			e := &dict.maKeys.dkEntries[i]
-			if e.meValue.IsNULL() || e.meKey.IsNULL() {
+		entries := DK_UNICODE_ENTRIES(dict.maKeys)[:dict.maKeys.dkNentries]
+		for i := range entries {
+			e := &entries[i]
+			if e.meValue.IsNULL() || e.meKey == nil {
 				continue
 			}
-			key := e.meKey.str()
+			key := e.str()
 			if !key.ascii || len(key.data) < 6 || key.data[:2] != "__" {
 				continue
 			}

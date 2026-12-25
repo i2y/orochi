@@ -86,9 +86,9 @@ func interpObjreduce(ts *ThreadState) Value {
 func staticDictOf(ts *ThreadState, t *TypeObject) *DictObject {
 	tmpl := t.TpDict
 	d := asDict(new_dict(clone_combined_dict_keys(tmpl), tmpl.maUsed))
-	entries := d.maKeys.dkEntries[:d.maKeys.dkNentries]
-	for i := range entries {
-		entries[i].meValue = cloneStaticDictValue(ts, entries[i].meValue)
+	for i := range int(d.maKeys.dkNentries) {
+		e := d.maKeys.slot(i)
+		e.meValue = cloneStaticDictValue(ts, e.meValue)
 	}
 	// orochi: changes of the copy keep what it held (typeDictOwner).
 	d.maOwner = &typeDictOwner{kept: map[*Object]struct{}{}}

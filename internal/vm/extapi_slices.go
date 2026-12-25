@@ -18,14 +18,14 @@ func PyDict_AppendItems(op Value, items []DictItem) []DictItem {
 	if DK_IS_UNICODE(keys) {
 		for i := range DK_UNICODE_ENTRIES(keys)[:keys.dkNentries] {
 			if e := &DK_UNICODE_ENTRIES(keys)[i]; !e.meValue.IsNULL() {
-				items = append(items, DictItem{e.meKey.value(), e.meValue})
+				items = append(items, DictItem{e.key(), e.meValue})
 			}
 		}
 		return items
 	}
 	for i := range DK_ENTRIES(keys)[:keys.dkNentries] {
 		if e := &DK_ENTRIES(keys)[i]; !e.meValue.IsNULL() {
-			items = append(items, DictItem{e.meKey.value(), e.meValue})
+			items = append(items, DictItem{e.key(), e.meValue})
 		}
 	}
 	return items

@@ -99,7 +99,7 @@ func _odict_get_index_raw(ts *ThreadState, od *PyODictObject, key Value, hash Py
 	keys := od.odDict.maKeys
 	ix := _Py_dict_lookup(ts, &od.odDict, key, hash, &value)
 	if ix == DKIX_EMPTY {
-		return keys.dkNentries // index of new entry
+		return int(keys.dkNentries) // index of new entry
 	}
 	if ix < 0 {
 		return -1

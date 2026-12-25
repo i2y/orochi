@@ -950,17 +950,16 @@ func (s *memoryview_scan) dict(d *DictObject, depth int) bool {
 	if d.maKeys == nil {
 		return false
 	}
-	entries := DK_ENTRIES(d.maKeys)
-	entries = entries[:min(len(entries), d.maKeys.dkNentries, memoryviewScanItems)]
-	for i := range entries {
+	n := min(int(d.maKeys.dkNentries), memoryviewScanItems)
+	for i := range n {
 		s.budget--
-		if s.value(entries[i].meValue) {
+		if s.value(d.maKeys.slot(i).meValue) {
 			return true
 		}
 	}
 	if depth > 1 {
-		for i := range entries {
-			if s.near(entries[i].meValue, depth-1) {
+		for i := range n {
+			if s.near(d.maKeys.slot(i).meValue, depth-1) {
 				return true
 			}
 		}
@@ -1014,9 +1013,8 @@ func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 	if frame.fLocals != nil && frame.fGlobals != nil && Is(objectValue(frame.fLocals), frame.fGlobals.value()) {
 		d := frame.fGlobals
 		if d.maKeys != nil {
-			entries := DK_ENTRIES(d.maKeys)
-			for i := 0; i < d.maKeys.dkNentries && i < len(entries); i++ {
-				if (near || mayHoldExport(entries[i].meValue)) && s.variable(entries[i].meValue, near) {
+			for i := range int(d.maKeys.dkNentries) {
+				if v := d.maKeys.slot(i).meValue; (near || mayHoldExport(v)) && s.variable(v, near) {
 					return true
 				}
 			}

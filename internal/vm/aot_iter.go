@@ -198,8 +198,8 @@ func aotSteady(it Value) bool {
 		// A zip can end at another iterator before it comes to the step that
 		// finds more keys than the dict had.
 		left := 0
-		for i := di.diPos; i < di.diDict.maKeys.dkNentries; i++ {
-			if !di.diDict.maKeys.dkEntries[i].meValue.IsNULL() {
+		for i := di.diPos; i < int(di.diDict.maKeys.dkNentries); i++ {
+			if !di.diDict.maKeys.slot(i).meValue.IsNULL() {
 				left++
 			}
 		}

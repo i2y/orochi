@@ -6,13 +6,13 @@ import "unsafe"
 // has the hash beside the key (me_hash, setentry's hash). A Value has a second
 // word, which only ints and floats held in values use, whose hashes are
 // functions of it; the hash of every other key is kept there. So an entry of a
-// set is two words and one of a dict four, not three and five.
+// set is two words and one of a general table of a dict four, not three and five.
 //
 // It is a type of its own because such a key must never leave the table: a
 // Value whose N is not 0 is another object to Is. value gives the key itself.
 //
-// The zero tableKey is C's NULL key of hash 0. A table of str keys leaves the
-// hash 0, as C's PyDictUnicodeEntry has none.
+// The zero tableKey is C's NULL key of hash 0. The table of a dict whose keys are
+// all strs has none of these (PyDictUnicodeEntry).
 type tableKey struct {
 	_ [0]func()
 	N uint64

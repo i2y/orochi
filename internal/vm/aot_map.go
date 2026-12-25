@@ -43,8 +43,8 @@ func aotDictLookup(ts *ThreadState, mp *DictObject, key Value, hash Py_hash_t) i
 	for {
 		ix := dictkeys_get_index(dk, i)
 		if ix >= 0 {
-			if ep := &dk.dkEntries[ix]; ep.meKey.hashIs(hash) {
-				eq, ok := AOTSame(ts, ep.meKey.value(), key)
+			if ep := generalEntryAt(dk.dkEntries, ix); ep.tableKey().hashIs(hash) {
+				eq, ok := AOTSame(ts, ep.key(), key)
 				if !ok {
 					return aotNotSafe
 				}
@@ -73,7 +73,7 @@ func AOTDictFind(ts *ThreadState, d, key Value) (v Value, found, ok bool) {
 	if ix < 0 {
 		return NULL, false, ix == DKIX_EMPTY
 	}
-	return mp.maKeys.dkEntries[ix].meValue, true, true
+	return mp.maKeys.slot(ix).meValue, true, true
 }
 
 // AOTDictLen is len(d) of the dict d.
@@ -119,7 +119,7 @@ func AOTDictDelete(ts *ThreadState, d, key Value) bool {
 	if ix < 0 {
 		return false
 	}
-	delitem_common(mp, hash, ix, mp.maKeys.dkEntries[ix].meValue)
+	delitem_common(mp, hash, ix, mp.maKeys.slot(ix).meValue)
 	return true
 }
 
@@ -159,8 +159,8 @@ func aotKeysSafe(ts *ThreadState, mp *DictObject) bool {
 	if dk.dkKind != DICT_KEYS_GENERAL {
 		return true
 	}
-	for i := range dk.dkEntries[:dk.dkNentries] {
-		if key := dk.dkEntries[i].meKey.value(); !key.IsNULL() && !aotKeySafe(ts, key) {
+	for i := range DK_ENTRIES(dk)[:dk.dkNentries] {
+		if key := DK_ENTRIES(dk)[i].key(); !key.IsNULL() && !aotKeySafe(ts, key) {
 			return false
 		}
 	}
@@ -189,7 +189,7 @@ func AOTDictFrom(ts *ThreadState, d Value) (Value, bool) {
 // AOTDictCopy is d.copy() of the dict d.
 func AOTDictCopy(ts *ThreadState, d Value) (Value, bool) {
 	mp := asDict(d)
-	if mp.maUsed < (mp.maKeys.dkNentries*2)/3 && !aotKeysSafe(ts, mp) {
+	if mp.maUsed < (int(mp.maKeys.dkNentries)*2)/3 && !aotKeysSafe(ts, mp) {
 		// The copy inserts the keys one by one.
 		return NULL, false
 	}
@@ -437,9 +437,8 @@ func AOTDictNext(it Value) (k, v Value, state int) {
 		return NULL, NULL, AOTIterStop
 	}
 	dk := d.maKeys
-	entries := dk.dkEntries
-	i, n := di.diPos, dk.dkNentries
-	for i < n && entries[i].meValue.IsNULL() {
+	i, n := di.diPos, int(dk.dkNentries)
+	for i < n && dk.slot(i).meValue.IsNULL() {
 		i++
 	}
 	if i >= n {
@@ -452,7 +451,7 @@ func AOTDictNext(it Value) (k, v Value, state int) {
 	}
 	di.diPos = i + 1
 	di.len--
-	return entries[i].meKey.value(), entries[i].meValue, AOTIterItem
+	return dk.key(i), dk.slot(i).meValue, AOTIterItem
 }
 
 // aotDictChanged reports whether the next step of di raises RuntimeError.
@@ -463,8 +462,8 @@ func aotDictChanged(di *dictiterobject) bool {
 	}
 	if di.len == 0 {
 		// The step took as many keys as there were: no other one may come.
-		for i := di.diPos; i < d.maKeys.dkNentries; i++ {
-			if !d.maKeys.dkEntries[i].meValue.IsNULL() {
+		for i := di.diPos; i < int(d.maKeys.dkNentries); i++ {
+			if !d.maKeys.slot(i).meValue.IsNULL() {
 				return true
 			}
 		}

@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"strconv"
 	"testing"
 	"unsafe"
 )
@@ -107,10 +108,15 @@ print(c, K(3) in c, c[K(5)], sys.getsizeof(c))
 // (as new_keys_object makes them), so that a copy costs one allocation.
 func TestCloneCombinedDictKeys(t *testing.T) {
 	ts := &ThreadState{}
-	for _, n := range []int{1, 2, 3, 5, 6, 10, 11, 21, 22, 50, 85, 86, 200, 43690, 43691} {
+	for k, n := range []int{1, 2, 3, 5, 6, 10, 11, 21, 22, 50, 85, 86, 200, 43690, 43691, 1, 2, 3, 5, 6, 10, 11, 21, 22, 50, 85, 86, 200, 43690, 43691} {
+		strs := k >= 15
 		d := PyDict_New()
 		for i := 0; i < n; i++ {
-			if PyDict_SetItem(ts, d, MakeInt(int64(i)), MakeInt(int64(i*2))) != 0 {
+			key := MakeInt(int64(i))
+			if strs {
+				key = PyUnicode_FromString(strconv.Itoa(i))
+			}
+			if PyDict_SetItem(ts, d, key, MakeInt(int64(i*2))) != 0 {
 				t.Fatalf("SetItem failed")
 			}
 		}
@@ -123,18 +129,24 @@ func TestCloneCombinedDictKeys(t *testing.T) {
 			t.Errorf("n=%d: header differs: %+v vs %+v", n, keys, ok)
 			continue
 		}
+		if DK_IS_UNICODE(ok) != strs {
+			t.Fatalf("n=%d: kind %d", n, ok.dkKind)
+		}
 		// A copy of a small table has room for one more item, not for all.
-		want := len(ok.dkEntries)
+		want := int(ok.dkRoom)
 		if n < dictSmallRoom {
 			want = n + 1
 		}
-		if len(keys.dkEntries) != want || keys.dkIndices == ok.dkIndices {
+		if int(keys.dkRoom) != want || keys.dkIndices == ok.dkIndices {
 			t.Errorf("n=%d: table lengths differ", n)
 			continue
 		}
-		for i := range keys.dkEntries {
-			if a, b := keys.dkEntries[i], ok.dkEntries[i]; !a.meKey.same(b.meKey) || !Is(a.meValue, b.meValue) {
+		for i := range min(want, int(ok.dkRoom)) {
+			if !Is(keys.key(i), ok.key(i)) || !Is(keys.slot(i).meValue, ok.slot(i).meValue) {
 				t.Errorf("n=%d: entry %d differs", n, i)
+			}
+			if !strs && DK_ENTRIES(keys)[i].meHash != DK_ENTRIES(ok)[i].meHash {
+				t.Errorf("n=%d: hash %d differs", n, i)
 			}
 		}
 		for i := range uint(1) << ok.dkLog2Size {
@@ -142,11 +154,11 @@ func TestCloneCombinedDictKeys(t *testing.T) {
 				t.Errorf("n=%d: index %d differs", n, i)
 			}
 		}
-		if len(ok.dkEntries) > 0 && &keys.dkEntries[0] == &ok.dkEntries[0] {
+		if keys.dkEntries == ok.dkEntries {
 			t.Errorf("n=%d: entries shared", n)
 		}
-		keys.dkEntries[0].meValue = MakeInt(-1)
-		if ok.dkEntries[0].meValue.smallInt() == -1 {
+		keys.slot(0).meValue = MakeInt(-1)
+		if ok.slot(0).meValue.smallInt() == -1 {
 			t.Errorf("n=%d: a change of the clone reached the original", n)
 		}
 		// one allocation for the tables of 8, 16 and 32 slots
@@ -156,12 +168,16 @@ func TestCloneCombinedDictKeys(t *testing.T) {
 			a := uintptr(p)
 			return a >= start && a < start+4096
 		}
-		together := inBlock(unsafe.Pointer(&keys.dkEntries[0])) && inBlock(keys.dkIndices)
+		together := inBlock(keys.dkEntries) && inBlock(keys.dkIndices)
 		if small && ok.dkKind != DICT_KEYS_SPLIT && !together {
 			t.Errorf("n=%d: the clone is not one allocation", n)
 		}
 		// the original and the clone both still work as tables
-		if got := PyDict_GetItem(ts, d, MakeInt(int64(n-1))); got.smallInt() != int64((n-1)*2) {
+		last := MakeInt(int64(n - 1))
+		if strs {
+			last = PyUnicode_FromString(strconv.Itoa(n - 1))
+		}
+		if got := PyDict_GetItem(ts, d, last); got.smallInt() != int64((n-1)*2) {
 			t.Errorf("n=%d: original lookup gives %v", n, got)
 		}
 	}

@@ -17,7 +17,7 @@ type pythonCallGeneralCache struct {
 	defaults          *TupleObject
 	kwdefaults        *DictObject
 	kwdefaultsVersion uint64
-	kwentries         []*PyDictKeyEntry
+	kwentries         []*PyDictUnicodeEntry
 	// kwnames is the tuple of keyword names of a CALL_KW site (the
 	// instruction's constant), nil for a CALL, and kwslots the parameter
 	// that each keyword binds.
@@ -28,7 +28,7 @@ type pythonCallGeneralCache struct {
 // boundKeywordOnly stands in the kwentries of a keyword-call cache for a
 // keyword-only parameter that the call's keywords bind: its value is
 // written first and the keyword's replaces it.
-var boundKeywordOnly PyDictKeyEntry
+var boundKeywordOnly PyDictUnicodeEntry
 
 // makePythonCallGeneralCache builds the auxiliary guard of one positional
 // call shape. It returns nil when that shape cannot bind successfully
@@ -67,7 +67,7 @@ func makePythonCallGeneralCache(fn *PyFunctionObject, positional int) *pythonCal
 		if kd == nil || kd.maKeys.dkKind == DICT_KEYS_GENERAL {
 			return nil
 		}
-		aux.kwentries = make([]*PyDictKeyEntry, code.coKwonlyargcount)
+		aux.kwentries = make([]*PyDictUnicodeEntry, code.coKwonlyargcount)
 		for i := range aux.kwentries {
 			name := code.coLocalsplusnames.ObItem[code.coArgcount+i]
 			ix := _PyDictKeys_StringLookup(kd.maKeys, name)
@@ -142,7 +142,7 @@ func makePythonCallKwCache(fn *PyFunctionObject, nargs int, kwnames *TupleObject
 	}
 	if code.coKwonlyargcount != 0 {
 		kd := fn.funcKwdefaults
-		aux.kwentries = make([]*PyDictKeyEntry, code.coKwonlyargcount)
+		aux.kwentries = make([]*PyDictUnicodeEntry, code.coKwonlyargcount)
 		for i := range aux.kwentries {
 			j := code.coArgcount + i
 			if bound[j] {

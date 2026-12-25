@@ -907,14 +907,14 @@ eval:
 						for {
 							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := &ents[ix]
-								if ep.meKey.O == smallIntObject {
-									if ep.meKey.N == key.N {
+								ep := generalEntryAt(ents, ix)
+								if ep.meKey == smallIntObject {
+									if ep.meHash == key.N {
 										regs[in.A] = ep.meValue
 										pc++
 										continue eval
 									}
-								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
+								} else if ep.meHash == key.N || ep.meKey == floatObject {
 									break
 								}
 							} else if ix == DKIX_EMPTY {
@@ -984,13 +984,13 @@ eval:
 					for {
 						ix := int(*(*int8)(unsafe.Add(indices, i)))
 						if ix >= 0 {
-							ep := &ents[ix]
-							if ep.meKey.O == key.O {
+							ep := unicodeEntryAt(ents, ix)
+							if ep.meKey == key.O {
 								regs[in.A] = ep.meValue
 								pc++
 								continue eval
 							}
-							if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+							if es := ep.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
 								n := len(ks.data)
 								if n > 32 {
 									break
@@ -1062,14 +1062,14 @@ eval:
 						for {
 							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := &ents[ix]
-								if ep.meKey.O == smallIntObject {
-									if ep.meKey.N == key.N {
+								ep := generalEntryAt(ents, ix)
+								if ep.meKey == smallIntObject {
+									if ep.meHash == key.N {
 										ep.meValue = value
 										pc++
 										continue eval
 									}
-								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
+								} else if ep.meHash == key.N || ep.meKey == floatObject {
 									break
 								}
 							} else if ix == DKIX_EMPTY {
@@ -1082,23 +1082,23 @@ eval:
 					}
 				} else if key.O.ObType == &PyUnicode_Type {
 					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
-						// Pointers in place of the slices and strings: the
-						// loops have no registers left for the lengths. The
-						// slots are 1<<dkLog2Size, and an index that is not
-						// negative is that of an entry.
-						indices, ents := dk.dkIndices, unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
+						// Pointers in place of the strings: the loops have no
+						// registers left for the lengths. The slots are
+						// 1<<dkLog2Size, and an index that is not negative is
+						// that of an entry.
+						indices, ents := dk.dkIndices, dk.dkEntries
 						mask := uint(1)<<dk.dkLog2Size - 1
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
 						for {
 							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := (*PyDictKeyEntry)(unsafe.Add(ents, uintptr(ix)*unsafe.Sizeof(PyDictKeyEntry{})))
-								if ep.meKey.O == key.O {
+								ep := unicodeEntryAt(ents, ix)
+								if ep.meKey == key.O {
 									ep.meValue = value
 									pc++
 									continue eval
 								}
-								if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+								if es := ep.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
 									n := len(ks.data)
 									if n > 32 {
 										break
@@ -1197,14 +1197,14 @@ eval:
 						for {
 							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := &ents[ix]
-								if ep.meKey.O == smallIntObject {
-									if ep.meKey.N == key.N {
+								ep := generalEntryAt(ents, ix)
+								if ep.meKey == smallIntObject {
+									if ep.meHash == key.N {
 										ep.meValue = value
 										pc++
 										continue eval
 									}
-								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
+								} else if ep.meHash == key.N || ep.meKey == floatObject {
 									break
 								}
 							} else if ix == DKIX_EMPTY {
@@ -1217,23 +1217,23 @@ eval:
 					}
 				} else if key.O.ObType == &PyUnicode_Type {
 					if ks := asStr(key); dk.dkKind == DICT_KEYS_UNICODE && dk.dkLog2Size < 8 {
-						// Pointers in place of the slices and strings: the
-						// loops have no registers left for the lengths. The
-						// slots are 1<<dkLog2Size, and an index that is not
-						// negative is that of an entry.
-						indices, ents := dk.dkIndices, unsafe.Pointer(unsafe.SliceData(dk.dkEntries))
+						// Pointers in place of the strings: the loops have no
+						// registers left for the lengths. The slots are
+						// 1<<dkLog2Size, and an index that is not negative is
+						// that of an entry.
+						indices, ents := dk.dkIndices, dk.dkEntries
 						mask := uint(1)<<dk.dkLog2Size - 1
 						i, perturb := uint(ks.hash)&mask, uint(ks.hash)
 						for {
 							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := (*PyDictKeyEntry)(unsafe.Add(ents, uintptr(ix)*unsafe.Sizeof(PyDictKeyEntry{})))
-								if ep.meKey.O == key.O {
+								ep := unicodeEntryAt(ents, ix)
+								if ep.meKey == key.O {
 									ep.meValue = value
 									pc++
 									continue eval
 								}
-								if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+								if es := ep.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
 									n := len(ks.data)
 									if n > 32 {
 										break
@@ -1282,14 +1282,14 @@ eval:
 						for {
 							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := &ents[ix]
-								if ep.meKey.O == smallIntObject {
-									if ep.meKey.N == key.N {
+								ep := generalEntryAt(ents, ix)
+								if ep.meKey == smallIntObject {
+									if ep.meHash == key.N {
 										regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
 										pc++
 										continue eval
 									}
-								} else if ep.meKey.N == key.N || ep.meKey.O == floatObject {
+								} else if ep.meHash == key.N || ep.meKey == floatObject {
 									break
 								}
 							} else if ix == DKIX_EMPTY {
@@ -1309,13 +1309,13 @@ eval:
 						for {
 							ix := int(*(*int8)(unsafe.Add(indices, i)))
 							if ix >= 0 {
-								ep := &ents[ix]
-								if ep.meKey.O == key.O {
+								ep := unicodeEntryAt(ents, ix)
+								if ep.meKey == key.O {
 									regs[in.A] = PyBool_FromLong(in.Op == bytecode.OpIn)
 									pc++
 									continue eval
 								}
-								if es := ep.meKey.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
+								if es := ep.str(); es.hash == ks.hash && es.kind == ks.kind && len(es.data) == len(ks.data) {
 									n := len(ks.data)
 									if n > 32 {
 										break
@@ -1830,11 +1830,17 @@ eval:
 				} else if di.diUsed != d.maUsed {
 					fast = false
 				} else {
-					entries := d.maKeys.dkEntries
-					n := d.maKeys.dkNentries
+					// The entries of either kind of table, by the address of
+					// what they have in common (dictKeysSlots).
+					slots, size := dictKeysSlots(d.maKeys)
+					n := int(d.maKeys.dkNentries)
 					i := di.diPos
-					for i < n && entries[i].meValue.IsNULL() {
-						i++
+					var entry *PyDictUnicodeEntry
+					for ; i < n; i++ {
+						entry = (*PyDictUnicodeEntry)(unsafe.Add(slots, uintptr(i)*size))
+						if !entry.meValue.IsNULL() {
+							break
+						}
 					}
 					if i >= n {
 						di.diDict = nil
@@ -1845,14 +1851,13 @@ eval:
 						di.diPos = i + 1
 						di.len--
 						if Py_TYPE(iter).fastIter == fastIterDictKeys {
-							// tableKey.value, written out.
-							if k := &entries[i].meKey; k.O == smallIntObject || k.O == floatObject {
-								next = Value{N: k.N, O: k.O}
-							} else {
-								next = Value{O: k.O}
+							// PyDictKeyEntry.key, written out.
+							next = Value{O: entry.meKey}
+							if next.O == smallIntObject || next.O == floatObject {
+								next.N = slotHash(entry)
 							}
 						} else {
-							next = entries[i].meValue
+							next = entry.meValue
 						}
 					}
 				}
@@ -1952,11 +1957,15 @@ eval:
 					fast = false
 					break
 				}
-				entries := d.maKeys.dkEntries
-				n := d.maKeys.dkNentries
+				slots, size := dictKeysSlots(d.maKeys)
+				n := int(d.maKeys.dkNentries)
 				i := di.diPos
-				for i < n && entries[i].meValue.IsNULL() {
-					i++
+				var entry *PyDictUnicodeEntry
+				for ; i < n; i++ {
+					entry = (*PyDictUnicodeEntry)(unsafe.Add(slots, uintptr(i)*size))
+					if !entry.meValue.IsNULL() {
+						break
+					}
 				}
 				if i >= n {
 					di.diDict = nil
@@ -1976,14 +1985,14 @@ eval:
 					regStore(regs, in.A, Value{O: &_Py_NoneStruct})
 				}
 				first, second := registerOf(regs, un.A), registerOf(regs, un.A+1)
-				key, value := &entries[i].meKey, entries[i].meValue
-				// The N of the key itself: tableKey.value.
-				n = 0
-				if key.O == smallIntObject || key.O == floatObject {
-					n = int(key.N)
+				key, value := entry.meKey, entry.meValue
+				// The N of the key itself: PyDictKeyEntry.key.
+				var bits uint64
+				if key == smallIntObject || key == floatObject {
+					bits = slotHash(entry)
 				}
-				first.N, second.N = uint64(n), value.N
-				first.O, second.O = key.O, value.O
+				first.N, second.N = bits, value.N
+				first.O, second.O = key, value.O
 				pc += 2
 				continue
 			case fastIterGen:
@@ -2301,14 +2310,14 @@ eval:
 			if Is(objectValue(frame.fLocals), frame.fGlobals.value()) && (Py_TYPE(objectValue(frame.fLocals)) == &PyDict_Type || Py_TYPE(objectValue(frame.fLocals)) == &PyFrozenDict_Type) {
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 					if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-						if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+						if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 							v, hit = entry.meValue, true
 						}
 					}
 				} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 					cacheBuiltins(c) == frame.fBuiltins &&
 					frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
-					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 						v, hit = entry.meValue, true
 					}
 				}
@@ -2325,7 +2334,7 @@ eval:
 			if !ns.IsNULL() && PyDict_CheckExact(ns) {
 				mp, c, value := asDict(ns), cacheOf(code, in), regs[in.A]
 				if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 						entry.meValue = value
 						pc++
 						continue
@@ -2340,14 +2349,14 @@ eval:
 			hit := false
 			if c.kind == cacheGlobal && cacheGlobalsIs(c, frame.fGlobals) {
 				if mp := frame.fGlobals; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 						v, hit = entry.meValue, true
 					}
 				}
 			} else if c.kind == cacheBuiltin && cacheGlobalsIs(c, frame.fGlobals) &&
 				cacheBuiltins(c) == frame.fBuiltins &&
 				frame.fGlobals.maVersion == c.globalsVersion() && frame.fBuiltins.maVersion == c.builtinsVersion() {
-				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+				if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 					v, hit = entry.meValue, true
 				}
 			}
@@ -2367,7 +2376,7 @@ eval:
 			// the globals. Its entry may have got another key since.
 			c := cacheOf(code, in)
 			if unsafe.Pointer(frame.fGlobals.maKeys) == c.shapeOrBuiltins {
-				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey)) {
 					if in.Flags&bytecode.InstrFlagFusedNext == 0 {
 						regStore(regs, in.A, entry.meValue)
 						pc++
@@ -2406,7 +2415,7 @@ eval:
 			name := code.coNames.ObItem[in.B]
 			mp, c, value := frame.fGlobals, cacheOf(code, in), regs[in.A]
 			if c.kind == cacheGlobal && cacheGlobalsIs(c, mp) && Py_TYPE(value) != lazyImportType && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-				if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == name.O {
+				if entry := cacheDictEntry(c); entry != nil && entry.meKey == name.O {
 					entry.meValue = value
 					pc++
 					continue
@@ -2993,7 +3002,7 @@ eval:
 					} else if ce.kind == cacheModuleAttr && PyModule_CheckExact(obj) && ce.owner.is(unsafe.Pointer(obj.O)) {
 						// LOAD_ATTR_MODULE
 						if mp := asModule(obj).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == ce.shapeOrBuiltins {
-							if entry := cacheDictEntry(ce); entry != nil && entry.meKey.O == code.coNames.ObItem[in.C].O {
+							if entry := cacheDictEntry(ce); entry != nil && entry.meKey == code.coNames.ObItem[in.C].O {
 								attr, hit = entry.meValue, true
 							}
 						}
@@ -3006,7 +3015,7 @@ eval:
 					if l := tp.layout; l.dictOffset != 0 {
 						if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil {
 							if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-								if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.C].O {
+								if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.coNames.ObItem[in.C].O {
 									attr, hit = ep.meValue, true
 								}
 							}
@@ -3095,7 +3104,7 @@ eval:
 			tp := Py_TYPE(owner)
 			if c.kind == cacheModuleAttr && PyModule_CheckExact(owner) && c.owner.is(unsafe.Pointer(owner.O)) {
 				if mp := asModule(owner).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); entry != nil && entry.meKey.O == code.coNames.ObItem[in.C].O {
+					if entry := cacheDictEntry(c); entry != nil && entry.meKey == code.coNames.ObItem[in.C].O {
 						meth, hit = entry.meValue, true
 					}
 				}
@@ -3180,7 +3189,7 @@ eval:
 						if l := tp.layout; l.dictOffset != 0 {
 							if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(owner.O), l.dictOffset)); mp != nil {
 								if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-									if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.C].O {
+									if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.coNames.ObItem[in.C].O {
 										meth, hit = ep.meValue, true
 									}
 								}
@@ -3234,7 +3243,7 @@ eval:
 								isMeth, hit = 1, true
 								break
 							}
-							if ix >= 0 && ents[ix].meKey.str().hash == name.hash {
+							if ix >= 0 && unicodeEntryAt(ents, ix).str().hash == name.hash {
 								break
 							}
 							perturb >>= PERTURB_SHIFT
@@ -3324,7 +3333,7 @@ eval:
 			c := cacheOf(code, in)
 			if c.owner.is(unsafe.Pointer(obj)) && obj.ObType == &PyModule_Type {
 				if mp := (*PyModuleObject)(unsafe.Pointer(obj)).mdDict; mp != nil && unsafe.Pointer(mp.maKeys) == c.shapeOrBuiltins {
-					if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+					if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey)) {
 						regStore(regs, in.A, entry.meValue)
 						pc++
 						continue
@@ -3394,7 +3403,7 @@ eval:
 			owner := regLoad(regs, in.B)
 			c := cacheOf(code, in)
 			if owner.O.ObType == &PyModule_Type && unsafe.Pointer(asModule(owner).mdDict.maKeys) == c.shapeOrBuiltins {
-				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey.O)) {
+				if entry := cacheDictEntry(c); c.value.o.is(unsafe.Pointer(entry.meKey)) {
 					v := entry.meValue
 					regStore(regs, in.A, v)
 					regStore(regs, in.A+1, NULL)
@@ -3489,7 +3498,7 @@ eval:
 							if l := tp.layout; l.dictOffset != 0 {
 								if mp := *(**DictObject)(unsafe.Add(unsafe.Pointer(obj.O), l.dictOffset)); mp != nil && mp.maOwner == nil {
 									if dk := mp.maKeys; dk.dkKind != DICT_KEYS_GENERAL && uint(ce.index) < uint(dk.dkNentries) {
-										if ep := &dk.dkEntries[ce.index]; ep.meKey.O == code.coNames.ObItem[in.B].O && (mp.maVersion&dictLazyWatch == 0 || Py_TYPE(value) != lazyImportType) {
+										if ep := unicodeEntryAt(dk.dkEntries, int(ce.index)); ep.meKey == code.coNames.ObItem[in.B].O && (mp.maVersion&dictLazyWatch == 0 || Py_TYPE(value) != lazyImportType) {
 											ep.meValue = value
 											stored = true
 										}
@@ -3728,18 +3737,23 @@ eval:
 			mp, key, value := asDict(regs[in.A]), regs[in.B], regs[in.C]
 			dk := mp.maKeys
 			n := dk.dkNentries
-			if uint(n) >= uint(len(dk.dkEntries)) || dk.dkUsable+mp.maUsed != USABLE_FRACTION(1<<dk.dkLog2Size) {
+			if n >= dk.dkRoom || int(dk.dkUsable)+mp.maUsed != USABLE_FRACTION(1<<dk.dkLog2Size) {
 				return frame, pc + 1, regs
 			}
-			var hash uint64 // of the entry: a table of str keys has none
+			// The probe of an int is one of a general table, that of a str one of
+			// a table of str keys.
+			var ep *PyDictUnicodeEntry
 			if key.O == smallIntObject {
-				hash = key.N
+				e := generalEntryAt(dk.dkEntries, int(n))
+				e.meHash = key.N
+				ep = &e.PyDictUnicodeEntry
 			} else if asStr(key).hash == -1 {
 				return frame, pc + 1, regs
+			} else {
+				ep = unicodeEntryAt(dk.dkEntries, int(n))
 			}
-			ep := &dk.dkEntries[n]
 			*(*int8)(unsafe.Add(dk.dkIndices, slot)) = int8(n)
-			ep.meKey = tableKey{N: hash, O: key.O}
+			ep.meKey = key.O
 			ep.meValue = value
 			dk.dkUsable--
 			dk.dkNentries++

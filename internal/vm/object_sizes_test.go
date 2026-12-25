@@ -29,7 +29,7 @@ func TestObjectSizes(t *testing.T) {
 		{"frameExtras", unsafe.Sizeof(frameExtras{}), 40},
 		{"TupleObject", unsafe.Sizeof(TupleObject{}), 40},
 		{"PyContext", unsafe.Sizeof(PyContext{}), 32},
-		{"PyDictKeysObject", unsafe.Sizeof(PyDictKeysObject{}), 56},
+		{"PyDictKeysObject", unsafe.Sizeof(PyDictKeysObject{}), 32},
 		{"PyGenObject", unsafe.Sizeof(PyGenObject{}), 64},
 	} {
 		if x.size > x.most {
