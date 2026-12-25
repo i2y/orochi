@@ -10,10 +10,6 @@ type staticBlock[T any] struct{ free []T }
 
 const staticBlockLen = 128
 
-// staticInternedMin is about the number of the strings that initStaticTypes
-// interns.
-const staticInternedMin = 3000
-
 // next returns the address of a zero T.
 func (b *staticBlock[T]) next() *T {
 	if len(b.free) == 0 {

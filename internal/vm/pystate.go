@@ -40,10 +40,10 @@ type Interpreter struct {
 
 	// The interned strings (CPython's interned dict) other than the static
 	// ones (staticInterned).
-	interned map[string]*StrObject
+	interned internTable
 	// internedOld are the interned strings that internedAge has moved out of
 	// interned, which hold no string alive.
-	internedOld map[string]weak.Pointer[StrObject]
+	internedOld internOldTable
 	// codeShare is what the interpreter has of the code of the executable that
 	// others have read before it (code_shared.go), or nil. sharedInterned are
 	// the interned strings that it does not have alone: those of codeShare,
@@ -885,7 +885,6 @@ func alloc_interpreter() *Interpreter {
 		_whence:          _PyInterpreterState_WHENCE_NOTSET,
 		recursionLimit:   defaultRecursionLimit,
 		intMaxStrDigits:  defaultMaxStrDigits,
-		interned:         make(map[string]*StrObject),
 		staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
 		nextVersionTag:   _Py_TYPE_BASE_VERSION_TAG,
 		staticDicts:      make([]*DictObject, len(staticDictTypes)),

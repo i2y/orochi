@@ -163,7 +163,6 @@ func initStaticTypes() {
 		_Py_HashRandomization_Init(&PyConfig{})
 		interp := &Interpreter{
 			typeCache:        new_type_cache(),
-			interned:         make(map[string]*StrObject, staticInternedMin),
 			staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
 			keepsInterned:    true,
 		}
@@ -236,11 +235,15 @@ func initStaticTypes() {
 		} {
 			PyUnicode_InternFromString(ts, s)
 		}
-		for _, s := range interp.interned {
-			s.interned = SSTATE_INTERNED_IMMORTAL_STATIC
-			unicodeHash(s)
+		static := make(map[string]*StrObject, interp.interned.n)
+		for _, s := range interp.interned.strs {
+			if s != nil {
+				s.interned = SSTATE_INTERNED_IMMORTAL_STATIC
+				unicodeHash(s)
+				static[PyUnicode_AsUTF8(s)] = s
+			}
 		}
-		staticInterned = interp.interned
+		staticInterned = static
 		freezeSharedObjects(ts)
 		staticTypesReady = true
 	})

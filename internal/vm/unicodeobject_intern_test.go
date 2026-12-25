@@ -100,7 +100,7 @@ def same():
 			t.Fatal(err)
 		}
 	}
-	if len(g.ts.interp.internedOld) == 0 {
+	if g.ts.interp.internedOld.n == 0 {
 		t.Error("no string has become old")
 	}
 }

@@ -166,7 +166,6 @@ func newCodeShare(old *codeShare, wanted []string) *codeShare {
 	// nothing but this function sees.
 	interp := &Interpreter{
 		typeCache:        new_type_cache(),
-		interned:         make(map[string]*StrObject),
 		sharedInterned:   old.interned,
 		keepsInterned:    true,
 		staticSubclasses: make(map[*TypeObject][]weak.Pointer[TypeObject]),
@@ -197,12 +196,14 @@ func newCodeShare(old *codeShare, wanted []string) *codeShare {
 		share.templates[codeDataOf(data)] = &codeTemplate{root: int(root.own), objects: slices.Clone(objects), nstrs: b.nstrs}
 		share.addSpecialized(objects)
 	}
-	share.interned = make(map[string]*StrObject, len(old.interned)+len(interp.interned))
+	share.interned = make(map[string]*StrObject, len(old.interned)+interp.interned.n)
 	maps.Copy(share.interned, old.interned)
-	for key, s := range interp.interned {
-		s.cat = catNone
-		unicodeHash(s)
-		share.interned[key] = s
+	for _, s := range interp.interned.strs {
+		if s != nil {
+			s.cat = catNone
+			unicodeHash(s)
+			share.interned[PyUnicode_AsUTF8(s)] = s
+		}
 	}
 	return share
 }

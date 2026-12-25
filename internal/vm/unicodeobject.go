@@ -49,7 +49,6 @@ import (
 	"strings"
 	"unicode/utf8"
 	"unsafe"
-	"weak"
 
 	"github.com/i2y/orochi/internal/gutf8"
 	"github.com/i2y/orochi/internal/pyunicode"
@@ -1383,89 +1382,6 @@ func PyUnicode_InternMortal(ts *ThreadState, s *StrObject) *StrObject {
 		return s
 	}
 	return internStr(ts.interp, s)
-}
-
-// internedLookup returns the interned string whose generalized UTF-8 is key, or
-// nil when there is none or it is one of the old ones (internedAge).
-func internedLookup(interp *Interpreter, key string) *StrObject {
-	if t, ok := interp.sharedInterned[key]; ok {
-		return t
-	}
-	return interp.interned[key]
-}
-
-// internStr returns the string of interp's table equal to s.
-func internStr(interp *Interpreter, s *StrObject) *StrObject {
-	// The key is the generalized UTF-8, which is one-to-one.
-	key := PyUnicode_AsUTF8(s)
-	if t, ok := interp.sharedInterned[key]; ok {
-		return t
-	}
-	if t, ok := interp.interned[key]; ok {
-		return t
-	}
-	if len(interp.internedOld) != 0 {
-		if t := interp.internedOld[key].Value(); t != nil {
-			s = t
-		}
-	}
-	if len(interp.interned) >= max(internedMin, len(interp.internedOld)) && !interp.keepsInterned {
-		internedAge(interp)
-	}
-	s.interned = SSTATE_INTERNED_MORTAL
-	interp.interned[key] = s
-	return s
-}
-
-// internedMin is the number of strings in the table of the interned strings
-// below which internedAge does not run.
-const internedMin = 8192
-
-// internedAge lets Go free the interned strings that nothing else refers to.
-// orochi: C's unicode_dealloc removes a mortal interned string from the table,
-// which holds no reference; here the table holds the strings that were interned
-// lately, so that finding one costs nothing more, and each time it has got as
-// many new ones as there are old ones, they become old: a weak pointer holds
-// each until it is asked for again, or found freed here the next time.
-func internedAge(interp *Interpreter) {
-	old := make(map[string]weak.Pointer[StrObject], len(interp.interned))
-	for key, p := range interp.internedOld {
-		if p.Value() != nil {
-			old[key] = p
-		}
-	}
-	for key, s := range interp.interned {
-		// A copy: the key can be the data inside s, which would keep s alive.
-		old[strings.Clone(key)] = weak.Make(s)
-	}
-	interp.interned, interp.internedOld = make(map[string]*StrObject), old
-}
-
-// internedSize is the number of the interned strings of interp that are not
-// static.
-func internedSize(interp *Interpreter) int {
-	n := len(interp.interned) + len(interp.sharedInterned) - len(staticInterned)
-	for key, p := range interp.internedOld {
-		if _, young := interp.interned[key]; !young && p.Value() != nil {
-			n++
-		}
-	}
-	return n
-}
-
-// PyUnicode_InternFromString returns the interned str of the generalized
-// UTF-8 s.
-func PyUnicode_InternFromString(ts *ThreadState, s string) *StrObject {
-	if t, ok := ts.interp.sharedInterned[s]; ok {
-		return t
-	}
-	if t, ok := ts.interp.interned[s]; ok {
-		return t
-	}
-	if staticInterned == nil {
-		return internStr(ts.interp, staticStr(s))
-	}
-	return internStr(ts.interp, unicodeFromString(s))
 }
 
 // internedValue returns the interned str of s as a Value.
