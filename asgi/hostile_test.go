@@ -171,7 +171,13 @@ func TestDyingInterpreter(t *testing.T) {
 		if len(count) != 3 || count["/ok 200 ok"] != 20 || count["/never 500 Internal Server Error"] != 1 {
 			t.Errorf("%s: got %v", kind, count)
 		}
-		if got := l.take(); strings.Count(got, "a new one starts") != 1 {
+		// The loop answers the last requests before its interpreter has ended.
+		got := ""
+		waitFor(t, "end of the interpreter in the log", func() bool {
+			got += l.take()
+			return strings.Contains(got, "a new one starts")
+		})
+		if strings.Count(got, "a new one starts") != 1 {
 			t.Errorf("%s: log %s", kind, got)
 		}
 	}
