@@ -100,14 +100,14 @@ func finishLogical(r coefficient, sign uint8, ctx *Context) Mpd {
 
 // Qinvert is mpd_qinvert().
 func Qinvert(a *Mpd, ctx *Context, status *uint32) Mpd {
+	digits := max(a.Digits, ctx.Prec)
+	if digits > maxCoefficientDigits && !a.isspecial() && !a.isnegative() && a.Exp == 0 {
+		return Seterror(MPD_Malloc_error, status) // before a look at the digits, as in C
+	}
 	if !checkLogicalOperand(a) {
 		return Seterror(MPD_Invalid_operation, status)
 	}
 	da := digitsLE(a.Coeff)
-	digits := a.Digits
-	if ctx.Prec > digits {
-		digits = ctx.Prec
-	}
 	out := make([]byte, digits)
 	for i := int64(0); i < digits; i++ {
 		bit := byte(0)
