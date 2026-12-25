@@ -117,3 +117,29 @@ func TestFinalizerQueueHoles(t *testing.T) {
 		t.Errorf("%d entries wait, and the queue had %d places for 13 at most", n, longest)
 	}
 }
+
+// TestFinalizerQueueNobodyElse: a thread that has run a slow finalizer for another
+// thread runs the next one too when no other thread wants to run. That thread waits
+// for what the next one does, and this one for its end.
+func TestFinalizerQueueNobodyElse(t *testing.T) {
+	g := newGILTest(t)
+	g.goCollects()
+	src := `
+import threading, time
+objs, made, done = [], threading.Event(), threading.Event()
+class Slow:
+    def __del__(self): time.sleep(0.03)
+class Sets:
+    def __del__(self): done.set()
+def work():
+    objs.extend([Slow(), Sets()]); made.set(); done.wait()
+thread = threading.Thread(target=work); thread.start(); made.wait()
+objs.clear(); collected()
+thread.join()
+`
+	returns(t, func() {
+		if err := g.run(g.ts, src); err != "" {
+			t.Error(err)
+		}
+	})
+}

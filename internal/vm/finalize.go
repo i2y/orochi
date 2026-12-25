@@ -918,11 +918,12 @@ func otherThreads(ts *ThreadState) bool {
 // handOver ends the pass of ts when the finalizer of an object that another
 // thread made was slow. With a reference count that thread would have waited for
 // it. The next one is for the other threads, and ts takes none for as long as this
-// one took (rests). But a thread runs those of the objects that it made itself, also
-// during the pass of another one (runOwn): so one that drops objects faster than
-// their finalizers run waits for them, and the queue does not grow.
+// one took (rests). When none of them wants to run, ts goes on: they may all wait for
+// what the next one does, and ts for them. A thread runs those of the objects that it
+// made itself, also during the pass of another one (runOwn): so one that drops objects
+// faster than their finalizers run waits for them, and the queue does not grow.
 func (fs *finalizerState) handOver(ts *ThreadState, took time.Duration) bool {
-	if took < slowFinalizer {
+	if took < slowFinalizer || !fs.othersRun(ts) {
 		return false
 	}
 	took = min(took, time.Second)
@@ -937,6 +938,19 @@ func (fs *finalizerState) handOver(ts *ThreadState, took time.Duration) bool {
 	wake()
 	time.AfterFunc(took, wake)
 	return true
+}
+
+// othersRun reports whether another thread waits for the GIL and will look at the
+// queue once it has it.
+func (fs *finalizerState) othersRun(ts *ThreadState) bool {
+	HEAD_LOCK(ts.interp)
+	defer HEAD_UNLOCK(ts.interp)
+	for t := ts.interp.threads.head; t != nil; t = t.next {
+		if t != ts && t.wantsGIL.Load() && t.finalizers == 0 && !t.idleCollector && !fs.rests(t) {
+			return true
+		}
+	}
+	return false
 }
 
 // rests reports whether ts leaves the queue to the other threads (handOver).

@@ -633,6 +633,7 @@ func take_gil(tstate *ThreadState) {
 		waits = true
 	}
 	if waits {
+		tstate.wantsGIL.Store(true)
 		gil.coming.Add(1)
 		if gil.waiting++; gil.waiting == 1 {
 			PyTime_MonotonicRaw(&gil.since)
@@ -706,6 +707,7 @@ func take_gil(tstate *ThreadState) {
 	}
 
 	if waits {
+		tstate.wantsGIL.Store(false)
 		gil.coming.Add(-1)
 		gil.waiting--
 		PyTime_MonotonicRaw(&gil.since)

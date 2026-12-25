@@ -713,6 +713,8 @@ type ThreadState struct {
 	// finalizersRest is the time until which the thread leaves the queue to the
 	// others, or zero (finalizerState.handOver).
 	finalizersRest time.Time
+	// wantsGIL is set while the thread waits for the GIL, to run Python code.
+	wantsGIL atomic.Bool
 	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
 	// checkedFrames are the frames whose periodic check runs (_Py_HandlePending),
