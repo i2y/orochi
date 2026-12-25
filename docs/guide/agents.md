@@ -155,7 +155,7 @@ A run that raised an exception has an `exception` object, with its `type`, `mess
 | `tool_calls` | It called tools more often than `Limits.MaxToolCalls`. |
 | `result_size` | Its output and tool results passed `Limits.MaxResultSize`. |
 | `memory` | It ran out of memory under `orochi.SetMemoryLimit`, or under `MemoryLimit` in a child process. |
-| `crash` | The child process of the session ended during the run (see [A process for each session](#a-process-for-each-session)). |
+| `crash` | The session ended during the run: its interpreter by a bug in orochi, for example (`Result.Crash` has the error, see [Faults](../go-api.md#faults)), or its child process (see [A process for each session](#a-process-for-each-session)). |
 
 ## Limits
 
@@ -208,7 +208,7 @@ By default the code runs inside your process. With `Backend: orochi.ChildProcess
 
 - **A memory limit of its own.** `MemoryLimit` caps the memory of the session's process. Code that passes it gets `MemoryError` (`memory`), and the session goes on.
 - **A hard stop.** Some work in Go cannot be interrupted, such as the compression of one large buffer (`lzma.compress(os.urandom(3 * 10**7))`). If the code has not stopped when the grace after its time limit ends, the child is killed.
-- **Crash containment.** A fatal error of Go, such as a stack overflow, ends the child, not your program.
+- **Crash containment.** A bug in orochi ends a session, not your program, with both backends. An error that Go lets no program survive, such as running out of memory, ends only the child.
 - **The operating system's confinement.** The child is confined to the sandbox by the kernel too: Landlock and seccomp on Linux, a Seatbelt profile on macOS. The programs that the code starts are confined with it. Where the system cannot confine the child, `NewExecutor` fails; `Confine: orochi.ConfineNone` turns it off, for a `Command` that confines the child itself.
 
 ```go

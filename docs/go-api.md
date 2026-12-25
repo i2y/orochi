@@ -452,8 +452,8 @@ receive := orochi.Func("receive", func(t *orochi.Thread, args orochi.Args) (oroc
   finds the thread usable. A panic that is not recovered unwinds through the interpreter's frames
   with the GIL held and leaves `Run`, which releases it as it does when its function returns an
   error. It is a Go panic, not a Python exception: the Python code on the stack, its `except` and
-  `finally` clauses included, does not see it, and unless something above `Run` recovers it, it ends
-  the process as any Go panic does.
+  `finally` clauses included, does not see it, and unless something recovers it, it ends the process
+  as any Go panic does (see "Faults" for what it leaves when something does).
 - **After the GIL is back.** `Detach` does not look at what happened meanwhile, as
   `PyEval_RestoreThread` does not.
   - Asynchronous exceptions (`PyThreadState_SetAsyncExc`) and pending calls that arrived set bits in
@@ -816,6 +816,81 @@ orochi.SetMemoryLimit(512 << 20) // MemoryError past 512 MiB
 The budget of stack depth is not implemented: `Options` has no `MaxDepth`. The intended design
 is the Python recursion limit, fixed by the host. Memory has no budget for each interpreter: Go
 has no per-interpreter accounting of its heap.
+
+### Faults
+
+A mistake in orochi's own code, or memory of a mapped file that is gone, ends the interpreter in
+which it happens. It does not end the program. There are two kinds:
+
+- **A mistake in orochi's own code**: a panic of Go, such as an index out of range, that comes
+  neither from the Python code nor from your Go code. The error is an `*InternalError`, with the
+  value (`Value`) and the stack (`Stack`) of the panic. It is a bug: please report it at
+  https://github.com/i2y/orochi/issues.
+- **A mapped file that gets shorter.** When a file that the code has mapped (`mmap`) is cut short,
+  by the code or by any other program, or a file with holes is on a disk that is full, part of the
+  mapped memory is gone. When the code then uses that part, `python` ends with the signal `SIGBUS`.
+
+The `Run` returns an error that wraps `ErrInterpreterEnded`:
+
+```go
+err := interp.Exec(ctx, src)
+if errors.Is(err, orochi.ErrInterpreterEnded) {
+	var internal *orochi.InternalError
+	if errors.As(err, &internal) {
+		log.Printf("%v\n%s", internal, internal.Stack)
+	}
+	interp.Close()
+	interp, err = orochi.New(opts) // the old one runs no more code
+}
+```
+
+- **The code** does not see an exception, as it stopped in the middle of an operation: no `except`,
+  `finally` or `__exit__` runs.
+- **The interpreter** has ended, with its subinterpreters. Its other Runs and its threads stop when
+  they next need the interpreter, and later Runs return the same error. A Run that waits for a
+  socket or a pipe stops at once only when its `ctx` can be done.
+- **`Close`** closes the interpreter's files, sockets and databases, without running Python code:
+  `atexit` functions and finalizers do not run, and what files had buffered is lost. When the fault
+  came in a thread after the last Run, or in the end itself, no Run has returned the error, and
+  `Close` does; that of `CloseContext` wraps the error of its `ctx` too when that has ended.
+  Descriptors that the code held as plain numbers (`os.open`, `os.pipe`) stay open, and child
+  processes that it had not waited for stay children of your program, as after any `Close`.
+- **Databases.** A database of `sqlite3` stays open, with its locks, until each thread of the
+  interpreter that has used `sqlite3` has ended. A thread in a wait that does not stop, as a
+  `time.sleep` without a `ctx`, or a host function in `Thread.Detach`, can keep it open after
+  `Close`. Another interpreter then gets "database is locked", and with `cache=shared` it can wait
+  until the thread has ended.
+- **The others go on**: the other interpreters and the rest of the program. An `Executor` opens a
+  new session (`Result.SessionLost`, with the error in `Result.Crash`), and an application of `asgi`
+  or `wsgi` gets a new interpreter. An error of `New` that wraps `ErrInterpreterEnded` is a fault
+  while the interpreter started.
+- **Work of no interpreter.** A mistake in work that belongs to no interpreter, or to one that has
+  ended, ends nothing. The first one in a process is written to standard error with its stack.
+- **The `orochi` command** ends, with Go's report of the fault and the status 2.
+
+A panic of your own code is not such a fault. In a Run, a host function, an `fs.FS`, a `Reader` or a
+`Writer` it goes on, as any panic does, through the Python code, whose `except` and `finally` do not
+see it, and leaves the Run. When you recover it, in the caller of `Run` or in a host function further
+out, the interpreter can be used as before: the Python functions that the panic passed have ended
+where they were, and the locks that they held in a `with` statement, those of files and those of
+imports are free again. What they had done to objects stays done. When SQLite called your function,
+the panic goes on once SQLite has returned. The deferred functions of your host functions run with a
+panic of orochi's own code too. One of them can recover it, but the interpreter has ended all the
+same: the host function runs to its end, and a method of its `Thread` that it calls then does not
+return.
+
+Some faults end the program all the same, as Go lets no program go on after them, or as the memory
+of the whole process is in doubt: two goroutines that write to one map, no memory left, a fault at
+a wild address, and a panic inside the code of SQLite. To keep such a fault away from your program
+too, run the code in a process of its own (see "The ChildProcess backend"). A program that recurses
+without end is not among them: whatever the recursion limit is, and whether Python functions or
+built-in ones call one another, orochi raises `RecursionError` when the stack of a goroutine reaches
+256 MB. Go itself ends a program at the limit of `debug.SetMaxStack`, which is 1 GB unless your
+program sets it: leave it at 600 MB or more, as a stack doubles when it grows. If you find a
+recursion that reaches that limit, please report it as a bug.
+
+On arm64, build your program with Go 1.27.4 or later if your own functions copy from the memory of a
+mapping: an older Go can end the program there.
 
 ### Audit events
 
@@ -1203,10 +1278,9 @@ The options (`ExecOptions`):
   done when the code cancels the `await`: a call that still waits for its turn is not made, and one
   that runs counts for the limits until it returns. The first panic of such calls leaves `Execute`,
   a further one is dropped, and that of a call that the code no longer waits for ends the
-  program. A program that recovers the panic of a tool should close the `Executor` and make a new
-  one: the session stays in the middle of the code that the panic ended, whose calls count for the
-  recursion limit of later code. With `ChildProcess`, the program of the child must know
-  asynchronous tools too: an older one is refused. `MaxConcurrent` limits the calls of a tool at
+  program. A program that recovers the panic of a tool can go on with the session: the code that
+  called the tool has ended there (see "Faults"). With `ChildProcess`, the program of the child must
+  know asynchronous tools too: an older one is refused. `MaxConcurrent` limits the calls of a tool at
   once. `Mutating` and `Keys` keep conflicting calls apart: `Keys` names, from the call's JSON
   arguments, the state that the call touches, and a call of a mutating tool runs alone among the
   calls that share a key with it, while the calls of tools that are not mutating share keys, as
@@ -1238,8 +1312,7 @@ The `Result` of an Execute:
   status, and the text of a code that is not an int in `Stderr`); `memory` (`MemoryError`); `time`
   (the `Timeout` or the deadline of `ctx`); `cancelled` (`ctx` was cancelled); `steps`;
   `tool_calls`; `result_size`; `crash` (with `ChildProcess`: the child process ended during the
-  Execute; in process: the interpreter ended, as the code used memory of a mapped file that is no
-  longer there, see `ErrInterpreterEnded`).
+  Execute; in process: the interpreter ended by a fault, whose error is in `Crash`, see "Faults").
 - `SessionLost`: the child process of the session, or in process its interpreter, ended during the
   Execute, and with it the names that the earlier code defined and, with `ChildProcess`, the output
   of this Execute. `Stop` is `time` or `cancelled` when the host killed the child after the grace,
@@ -1328,10 +1401,11 @@ What the Executor does not cover, beside what "What the sandbox does not cover" 
 - In process, the memory limit is the process's, so code that takes the memory gives
   `MemoryError` to the code of the other sessions and to the host's interpreters. `ChildProcess`
   gives each session its own.
-- There is no budget of stack depth. The recursion limit stops Python's recursion with
-  `RecursionError`, and the passes of the compiler, `repr()`, `==`, `json`, `pickle`, `copy` and
-  `re` stop deep nesting with it, without growing Go's stack. A fatal error of Go, such as a stack
-  overflow, ends the process: with `ChildProcess`, the child, and the session is lost.
+- There is no budget of stack depth that the host sets. The recursion limit stops the recursion of
+  Python functions with `RecursionError`, and the calls of built-in functions, the passes of the
+  compiler, `repr()`, `==`, `json`, `pickle`, `copy` and `re` stop at a stack of 256 MB. An error
+  that Go lets no program survive, as when no memory is left, ends the process: with
+  `ChildProcess`, the child, and the session is lost.
 - Go code that runs long without checks, such as the compression of one large buffer
   (`lzma.compress(os.urandom(3 * 10**7))`), is interrupted only when it returns, as `SIGINT` waits
   for C code in CPython. With `ChildProcess` the host kills the child when the grace after the limit
@@ -1470,7 +1544,7 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   an aborted connection when the response has begun. The traceback goes to `Config.Logf`, which is
   `log.Printf` by default.
 - **An interpreter that ends.** `SystemExit` or `KeyboardInterrupt` in a task of the application's
-  own, `MemoryError` in the event loop itself, or a fault in a mapped file ends the interpreter.
+  own, `MemoryError` in the event loop itself, or a fault (see "Faults") ends the interpreter.
   Its requests fail as for an exception, and a new interpreter takes its place, after a delay that
   grows from 100 ms to 10 s when it ends again soon.
 - **Websockets** (`asgi` only) come over HTTP/1.1. `WebSocketMaxSize` limits a message (16 MiB by
@@ -1603,28 +1677,10 @@ These details follow CPython or Go convention as shown:
    parallel, each with its own GIL, modules and host modules. An `Object` belongs to the
    interpreter that made it. "Process-wide state" says what they share. Direct use of
    `internal/vm` is internal and is not part of the API.
-11. **A mapped file that gets shorter ends the interpreter, not the program.** When a file that the
-    code has mapped (`mmap`) is cut short, by the code or by any other program, or a file with holes
-    is on a disk that is full, part of the mapped memory is gone. When the code then uses that part,
-    `python` ends with the signal `SIGBUS`, and the `orochi` command with Go's report of the fault
-    and the status 2. In a Go program:
-    - The `Run` returns `ErrInterpreterEnded`. The code does not see an exception, as it stopped in
-      the middle of an operation: no `except`, `finally` or `__exit__` runs.
-    - The interpreter has ended, with its subinterpreters. Its other Runs and its threads stop when
-      they next need the interpreter, and later Runs return the same error. A Run that waits
-      for a socket or a pipe stops at once only when its `ctx` can be done.
-    - `Close` closes the interpreter's files, sockets and databases, without running Python code:
-      `atexit` functions and finalizers do not run, and what files had buffered is lost.
-    - A database of `sqlite3` stays open, with its locks, until each thread of the interpreter that
-      has used `sqlite3` has ended. A thread in a wait that does not stop, as a `time.sleep` without
-      a `ctx`, or a host function in `Thread.Detach`, can keep it open after `Close`. Another
-      interpreter then gets "database is locked", and with `cache=shared` it can wait until the
-      thread has ended.
-    - The other interpreters go on. An `Executor` opens a new session (see `SessionLost`).
-    - The deferred functions of your host functions run as with any panic. A host function that
-      calls Python code should not recover panics that it does not know.
-    - On arm64, build your program with Go 1.27.4 or later if your own functions copy from the
-      memory of a mapping: an older Go can end the program there.
+11. **A fault ends the interpreter, not the program.** After a mistake in orochi's own code, or the
+    use of a mapped file (`mmap`) that has been cut short, the `Run` returns an error that wraps
+    `ErrInterpreterEnded`, and the interpreter runs no more code. The `orochi` command ends with
+    Go's report of the fault and the status 2, and `python` with a signal. "Faults" has the details.
 
 ## Process-wide state
 

@@ -391,6 +391,26 @@ When the time is up, the Python code is interrupted as it is in a `Run`, with `O
 
 The `ctx` of `NewWithContext` is for the start alone. What happens to it later has no effect on the interpreter.
 
+## When orochi itself makes a mistake
+
+An interpreter is a lot of Go code. If a bug in it makes Go panic, your program does not end: only the interpreter in which it happened does, and the `Run` returns an error.
+
+```go
+err := interp.Exec(ctx, src)
+if errors.Is(err, orochi.ErrInterpreterEnded) {
+	var internal *orochi.InternalError
+	if errors.As(err, &internal) {
+		log.Printf("%v\n%s", internal, internal.Stack) // please report it
+	}
+	interp.Close()
+	interp, err = orochi.New(opts) // a new one: the old one runs no more code
+}
+```
+
+The other interpreters go on. The Python code that ran has stopped in the middle, without its `finally` blocks, and `Close` closes the files and sockets that it had open. An [`Executor`](agents.md) starts a new session by itself, and a [web application](web.md) gets a new interpreter. The same happens when the code uses a mapped file (`mmap`) that another program has cut short.
+
+A panic of your own Go function is yours: it goes on through the `Run`, as any panic does. [Faults](../go-api.md#faults) in the Go API reference has the details, and says which faults still end the program.
+
 ## Many interpreters
 
 You can open as many interpreters as you like. Each has its own modules, globals and lock, so they run in parallel on different goroutines. See [Interpreters in parallel](parallel.md).

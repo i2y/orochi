@@ -259,6 +259,12 @@ threads and the `atexit` functions of the program. `orochi.NewWithContext(ctx,
 opts)` and `Interpreter.CloseContext(ctx)` do the same within the time that
 `ctx` gives them.
 
+If a mistake in orochi's own code makes Go panic, only the interpreter in which
+it happened ends. `Run` returns an error that wraps
+`orochi.ErrInterpreterEnded`, with the panic in an `*orochi.InternalError`, and
+your program and its other interpreters go on
+([docs/go-api.md](docs/go-api.md#faults)).
+
 ## Command
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
@@ -470,8 +476,9 @@ Past it, the code is interrupted in the same way, and `Run` returns an error
 that wraps `orochi.ErrMaxSteps`. The count depends on the code, not on the
 machine or its load, so the same program stops at the same place in every run.
 `orochi.SetMemoryLimit` limits the memory of the process: past it, Python code
-raises `MemoryError` where the process would run out of memory. Only the
-recursion limit bounds the stack (`RecursionError`). `Options.Audit` is a Go
+raises `MemoryError` where the process would run out of memory. Code that
+recurses too deeply gets `RecursionError`, also in built-in functions and with a
+raised recursion limit, before Go's stack is full. `Options.Audit` is a Go
 function that sees
 each audit event (PEP 578) of the code, such as `open`, `socket.connect` and
 `subprocess.Popen`, and can deny the operation by returning an error.
@@ -489,7 +496,8 @@ raises `PermissionError`. It does not cover Go code (host functions) or
 resources: code that you do not trust should also run in a process of its own,
 under the isolation and the resource limits of the operating system. docs/go-api.md
 ("Sandbox") gives each rule and what it leaves out; it is not available on
-Windows. A budget of stack depth is on the [roadmap](#roadmap).
+Windows. A limit of the stack's depth that the host sets is on the
+[roadmap](#roadmap).
 
 `orochi.Executor` puts these together for the code that an AI agent writes,
 as CodeAct and code mode have a model write code that calls its tools.
@@ -684,7 +692,9 @@ available.
   package have returned: it does not find the package's data in the middle of
   a change. `del x` alone runs nothing. While
   the program waits (for input, a lock, a sleep), the `orochi` command
-  collects after 100 ms, so a socket that was dropped is closed then. At
+  collects after 100 ms, so a socket that was dropped is closed then. In a
+  program that wakes up again and again and opens nothing, that can take up to
+  10 s. At
   exit, every live object that has a finalizer is finalized, except what a
   daemon thread still holds. `gc.get_objects()` and `gc.get_referrers()` return
   empty lists, as Go's collector does not tell which objects exist.
@@ -949,7 +959,7 @@ The work ahead, in no fixed order:
 - **Compatibility.** The differences of `ssl` that `crypto/tls` lets close,
   the missing modules and `os` functions where Go allows them, and the
   remaining failures in CPython's tests.
-- **Limits.** A budget for the depth of Go's stack, and the sandbox on
+- **Limits.** A limit of the stack's depth that the host sets, and the sandbox on
   Windows and for the files of an `fs.FS`.
 - **Parallel execution.** Interpreters that are cheap to create: each takes
   milliseconds to start today.

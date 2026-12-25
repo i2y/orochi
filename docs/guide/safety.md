@@ -143,7 +143,7 @@ Know the limits before you rely on them:
 
 - **Your Go functions.** The sandbox checks orochi's own code. A host function that you give to Python can do anything that Go can, so check its arguments yourself.
 - **Amounts of resources.** The sandbox decides *which* files and hosts, not *how much*: disk space, the number of connections or threads.
-- **Stack depth in Go.** orochi raises `RecursionError` where CPython guards its C stack, but the depth of Go's stack has no budget of its own yet. One is on the [roadmap](../project/roadmap.md).
+- **The depth of the stack.** Code that recurses too deeply gets `RecursionError`, in Python functions and in built-in ones, before Go's stack is full. You cannot set a lower limit yet: that is on the [roadmap](../project/roadmap.md).
 - **Windows** has no sandbox yet.
 
 !!! tip "For code that may be hostile"

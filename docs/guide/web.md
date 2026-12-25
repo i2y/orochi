@@ -297,7 +297,7 @@ In an endpoint that is written with `def`, which FastAPI runs in a thread, use a
 
 **The end.** `App.Shutdown` answers new requests with status 503 and waits for those that run. When its context ends first, it cancels them, and interrupts code that does not stop.
 
-**When an interpreter ends.** Some errors end the interpreter that they happen in, such as `SystemExit` in a task that the application started itself, or a lack of memory in the event loop. The requests of that interpreter get a response with status 500, or a cut connection when the response had begun, and a new interpreter takes its place. The others go on. `os._exit()` ends the whole Go program, as it ends a process in CPython, unless the application runs in a [sandbox](safety.md): there it raises `PermissionError`.
+**When an interpreter ends.** Some errors end the interpreter that they happen in, such as `SystemExit` in a task that the application started itself, a lack of memory in the event loop, or [a bug in orochi](go-python.md#when-orochi-itself-makes-a-mistake). The requests of that interpreter get a response with status 500, or a cut connection when the response had begun, and a new interpreter takes its place. The others go on. `os._exit()` ends the whole Go program, as it ends a process in CPython, unless the application runs in a [sandbox](safety.md): there it raises `PermissionError`.
 
 ## Limit what the application can reach
 
