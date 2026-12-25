@@ -111,7 +111,8 @@ func _PyFrame_Copy(src, dest *_PyInterpreterFrame) {
 	dest.fLocals = src.fLocals
 	dest.frameObj = src.frameObj
 	dest.instrPtr = src.instrPtr
-	dest.initObj = src.initObj
+	// orochi: not initObj, the object that an __init__ has initialized. C has it
+	// in the frame that called __init__, so no frame object holds it.
 	dest.monPending = src.monPending
 	dest.monLine = src.monLine
 	dest.localsplus = make([]Value, len(src.localsplus))

@@ -834,3 +834,69 @@ class C:
 `},
 	})
 }
+
+// TestFrameOfInitReleases: the frame object of an __init__ that has ended holds
+// the new object by its locals only, and releases it when it is cleared.
+func TestFrameOfInitReleases(t *testing.T) {
+	checkSameAsCPython(t, `
+import gc
+import sys
+import traceback
+import weakref
+
+
+class Kept:
+    def __init__(self):
+        Kept.frame = sys._getframe()
+        Kept.ref = weakref.ref(self)
+
+
+class Deletes:
+    def __init__(self):
+        Deletes.frame = sys._getframe()
+        Deletes.ref = weakref.ref(self)
+        del self
+
+
+class Raises:
+    ended = 0
+
+    def __init__(self):
+        Raises.ref = weakref.ref(self)
+        raise KeyError
+
+    def __del__(self):
+        Raises.ended += 1
+
+
+def make(cls):
+    try:
+        cls()
+    except KeyError as e:
+        return e
+
+
+def alive(cls):
+    # Other calls take the registers of the one that made the object.
+    x = [object() for _ in range(50)]
+    y = [None] * 50
+    del x, y
+    gc.collect()
+    gc.collect()
+    return cls.ref() is not None
+
+
+make(Kept)
+print("a frame of __init__:", alive(Kept))
+Kept.frame.clear()
+print("cleared:", alive(Kept), Kept.frame.f_locals)
+make(Deletes)
+print("without self:", alive(Deletes), Deletes.frame.f_locals)
+e = make(Raises)
+print("a traceback:", alive(Raises), Raises.ended)
+traceback.clear_frames(e.__traceback__)
+print("clear_frames:", alive(Raises), Raises.ended)
+del e
+print("without the exception:", alive(Raises), Raises.ended)
+`)
+}
