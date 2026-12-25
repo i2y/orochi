@@ -50,29 +50,39 @@ func buildStress(t *testing.T, programs []progrun.Program) *progrun.Built {
 	return built
 }
 
+// checkStress runs the programs in the way that opts says. Those that something
+// disturbs run again until half of them have been disturbed, 30 times at most: when
+// other programs keep the processors busy, a short one can be over before a thread
+// that disturbs it has had its first turn.
 func checkStress(t *testing.T, built *progrun.Built, opts progrun.Options) {
 	t.Helper()
-	results, err := built.Run(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var entries int64
-	disturbed := 0
-	for _, r := range results {
-		entries += r.Entries
-		if r.Disturbed != "" {
-			disturbed++
+	disturbed := map[string]bool{}
+	for run := 1; ; run++ {
+		results, err := built.Run(opts)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if r.Failure != progrun.Same {
-			t.Errorf("%s (%s): %s", r.Name, r.Disturbed, r.Explain())
+		var entries int64
+		for _, r := range results {
+			entries += r.Entries
+			if r.Disturbed != "" {
+				disturbed[r.Name] = true
+			}
+			if r.Failure != progrun.Same {
+				t.Errorf("%s (%s): %s", r.Name, r.Disturbed, r.Explain())
+			}
+			t.Logf("%s: %d entries, %d stops; %s", r.Name, r.Entries, r.Stops, r.Disturbed)
 		}
-		t.Logf("%s: %d entries, %d stops; %s", r.Name, r.Entries, r.Stops, r.Disturbed)
-	}
-	if entries < 100 {
-		t.Errorf("compiled code ran only %d times", entries)
-	}
-	if opts.Embed == "" && disturbed < len(results)/2 {
-		t.Errorf("only %d of %d programs were disturbed", disturbed, len(results))
+		if entries < 100 {
+			t.Errorf("compiled code ran only %d times", entries)
+		}
+		if opts.Embed != "" || len(disturbed) >= len(results)/2 || t.Failed() {
+			return
+		}
+		if run == 30 {
+			t.Fatalf("only %d of %d programs were disturbed in %d runs", len(disturbed), len(results), run)
+		}
+		t.Logf("%d of %d programs were disturbed: they run again", len(disturbed), len(results))
 	}
 }
 
@@ -101,7 +111,7 @@ func TestDisturbedLooks(t *testing.T) {
 		t.Skip("builds a binary")
 	}
 	const src = `import time
-from rt import emit, invariants
+from rt import disturb, emit, invariants
 
 
 def count(n: int) -> int:
@@ -118,8 +128,10 @@ def never(v):
 
 looks = []
 invariants(count=never)
-end = time.perf_counter() + 1
-while time.perf_counter() < end or 0 < len(looks) < 20:
+end = time.perf_counter() + 15
+while disturb is not None and len(looks) < 20 and time.perf_counter() < end:
+    count(1000)
+for _ in range(100):
     count(1000)
 emit(count(1000))
 `
