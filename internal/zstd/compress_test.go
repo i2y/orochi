@@ -749,3 +749,48 @@ func TestCompressWorkersMemory(t *testing.T) {
 		t.Errorf("it allocated %d MiB", got>>20)
 	}
 }
+
+// TestCompressWorkerPanics makes a worker panic in the part of its job that the others
+// wait for: guard gets the panic, and the compression fails and does not wait for ever.
+func TestCompressWorkerPanics(t *testing.T) {
+	cctx := CreateCCtx()
+	if err := cctx.SetParameter(C_nbWorkers, 2); err != nil {
+		t.Fatal(err)
+	}
+	panics := make(chan any, 10)
+	cctx.GuardWorkers(func(f func()) {
+		defer func() {
+			if r := recover(); r != nil {
+				panics <- r
+			}
+		}()
+		f()
+	})
+	src := make([]byte, 1000)
+	out := OutBuffer{Dst: make([]byte, 1<<20)}
+	if _, err := cctx.CompressStream2(&out, &InBuffer{Src: src}, E_continue); err != nil {
+		t.Fatal(err)
+	}
+	serial := &cctx.mtctx.serial
+	serial.params.fParams.checksumFlag = true
+	serial.xxhState.memsize = -1000
+	for left, err := uint64(1), error(nil); err == nil; {
+		if left == 0 {
+			t.Fatal("the compression of a job that panicked did not fail")
+		}
+		left, err = cctx.CompressStream2(&out, &InBuffer{Src: src}, E_flush)
+	}
+	if len(panics) == 0 {
+		t.Error("the guard got no panic")
+	}
+	// The context works for another frame.
+	if err := cctx.Reset(Reset_session_only); err != nil {
+		t.Fatal(err)
+	}
+	out.Pos = 0
+	for left, err := uint64(1), error(nil); left != 0; {
+		if left, err = cctx.CompressStream2(&out, &InBuffer{Src: src}, E_end); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

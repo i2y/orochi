@@ -246,6 +246,8 @@ func zstd_ZstdCompressor_new_impl(ts *ThreadState, type_ *TypeObject, level, opt
 
 	/* Compression context */
 	self.cctx = zstd.CreateCCtx()
+	wi := interpreterWeakPointer(ts.interp)
+	self.cctx.GuardWorkers(func(f func()) { run_guard_of(wi, f) })
 
 	/* Last mode */
 	self.last_mode = int(zstd.E_end)

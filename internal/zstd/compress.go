@@ -205,8 +205,14 @@ type CCtx struct {
 	prefixDict prefixDict // single-usage dictionary
 
 	// Multi-threading
-	mtctx *mtCCtx
+	mtctx       *mtCCtx
+	guardWorker func(f func())
 }
+
+// GuardWorkers makes each worker do its job f in a call of guard, which can recover a
+// panic of it, as nobody else can: the job then fails. It is called before the first
+// frame.
+func (cctx *CCtx) GuardWorkers(guard func(f func())) { cctx.guardWorker = guard }
 
 // cctxWork is the large part of ZSTD_CCtx: the tables, the buffers and what
 // goes with them. A context has it only during a frame; see cctxWorkPool.
@@ -3551,6 +3557,7 @@ func (cctx *CCtx) init_compressStream2(endOp EndDirective, inSize int) ErrorCode
 		// mt context creation
 		if cctx.mtctx == nil {
 			cctx.mtctx = createMTCCtx(params.nbWorkers)
+			cctx.mtctx.guardWorker = cctx.guardWorker
 		}
 		// mt compression
 		if err := cctx.mtctx.initCStream_internal(prefixDict.dict, prefixDict.dictContentType, cctx.cdict, params, pledgedSrcSize); err != 0 {

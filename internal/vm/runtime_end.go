@@ -684,6 +684,11 @@ func panic_origin(r any) (origin panicOrigin, frame runtime.Frame) {
 				return panicOfOrochi, frame
 			}
 			if strings.HasPrefix(pkg, "modernc.org/") {
+				if strings.HasPrefix(function, "_modernc_seh_try.func") {
+					// It raises a panic of what it called again, whose own frames follow.
+					panicked = false
+					continue
+				}
 				return panicOfSQLite, frame
 			}
 			if !strings.HasPrefix(pkg, "golang.org/x/") && !in_standard_library(pkg, plainModules()) {

@@ -219,6 +219,7 @@ func (serial *serialState) reset(seqPool *seqPool, params cctxParams, jobSize in
 func (serial *serialState) genSequences(seqStore *rawSeqStore, src []byte, jobID uint32) {
 	// Wait for our turn
 	serial.mutex.Lock()
+	defer serial.mutex.Unlock() // also after a panic, for ensureFinished
 	for serial.nextJobID < jobID {
 		serial.cond.Wait()
 	}
@@ -244,7 +245,6 @@ func (serial *serialState) genSequences(seqStore *rawSeqStore, src []byte, jobID
 	// Now it is the next jobs turn
 	serial.nextJobID++
 	serial.cond.Broadcast()
-	serial.mutex.Unlock()
 }
 
 // ensureFinished lets the next jobs go on if the job jobID failed before its
@@ -296,14 +296,21 @@ type jobData struct {
 
 // compressionJob is a goroutine for each job.
 func (mtctx *mtCCtx) compressionJob(job *jobDescription) {
-	cctx := CreateCCtx()
-	rawSeqStore := mtctx.seqPool.getSeq()
-	lastCBlockSize, err := mtctx.compressJob(job, cctx, &rawSeqStore)
-
+	lastCBlockSize, err := 0, Error_GENERIC // of a job that a panic ends
+	work := func() {
+		cctx := CreateCCtx()
+		rawSeqStore := mtctx.seqPool.getSeq()
+		lastCBlockSize, err = mtctx.compressJob(job, cctx, &rawSeqStore)
+		// release resources
+		mtctx.seqPool.releaseSeq(rawSeqStore)
+		cctx.releaseWork()
+	}
+	if mtctx.guardWorker != nil {
+		mtctx.guardWorker(work)
+	} else {
+		work()
+	}
 	mtctx.serial.ensureFinished(job.jobID)
-	// release resources
-	mtctx.seqPool.releaseSeq(rawSeqStore)
-	cctx.releaseWork()
 	// orochi: the place of the worker is free before the report, so that
 	// createCompressionJob finds one as soon as the job is completed.
 	mtctx.releaseWorker()
@@ -429,6 +436,7 @@ type mtCCtx struct {
 	workersMutex sync.Mutex
 	workersBusy  int
 	workersLimit int
+	guardWorker  func(f func()) // CCtx.GuardWorkers, or nil
 
 	jobs              []jobDescription
 	bufPool           bufferPool
@@ -944,10 +952,10 @@ func (mtctx *mtCCtx) waitForLdmComplete(buffer []byte) {
 	if mtctx.params.ldmParams.enableLdm == ps_enable {
 		serial := &mtctx.serial
 		serial.ldmWindowMutex.Lock()
+		defer serial.ldmWindowMutex.Unlock()
 		for doesOverlapWindow(buffer, &serial.ldmWindow) {
 			serial.ldmWindowCond.Wait()
 		}
-		serial.ldmWindowMutex.Unlock()
 	}
 }
 
