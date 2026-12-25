@@ -58,6 +58,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"weak"
 )
 
 // unwindMin is the live heap below which no unwinding starts.
@@ -122,6 +123,8 @@ type unwindRun struct {
 	// first the number of the finalizers that ran from then on until the first
 	// collection of the unwinding had been dealt with.
 	ran, first uint64
+	// starter is the run that started it (startedBy).
+	starter weak.Pointer[_PyRuntimeState]
 }
 
 // unwindRound is a collection of an unwinding. gcUnwind's mutex guards it.
@@ -167,11 +170,11 @@ func unwindCycle() {
 	}
 	live := liveHeap()
 	gcUnwind.Lock()
+	defer gcUnwind.Unlock()
 	gcUnwind.base.Store(min(gcUnwind.base.Load(), live))
 	if live < gcUnwind.used/2 {
 		gcUnwind.used = 0
 	}
-	gcUnwind.Unlock()
 }
 
 // unwindIfGrown starts an unwinding when the live heap has doubled. It is
@@ -188,6 +191,7 @@ func (fs *finalizerState) unwindIfGrown(ts *ThreadState) {
 	run := &unwindRun{
 		start: live, low: live, began: time.Now(),
 		goal: live, until: unwindPatience, ran: gcUnwind.cycle.Load(),
+		starter: weak.Make(ts.interp.runtime),
 	}
 	gcUnwind.Lock()
 	if gcUnwind.run.Load() != nil || // its collections queue this interpreter's finalizers too
@@ -198,9 +202,26 @@ func (fs *finalizerState) unwindIfGrown(ts *ThreadState) {
 	run.newRound()
 	gcUnwind.run.Store(run)
 	gcUnwind.Unlock()
+	goesOn := false
+	defer func() {
+		if !goesOn {
+			run.abandon()
+		}
+	}()
 	fs.unwindSweep(ts)
 	fs.unwind, fs.unwindSeq = run, fs.nextSeq
 	run.collect(false)
+	goesOn = true
+}
+
+// abandon ends run, an unwinding that a mistake in orochi's own code has stopped.
+// As long as there is one, no interpreter of the process begins another one, nor a
+// collection for weak references or of an idle run (unwindCollecting).
+func (run *unwindRun) abandon() {
+	gcUnwind.Lock()
+	defer gcUnwind.Unlock()
+	run.round.collecting, run.round.interps = false, nil
+	gcUnwind.run.CompareAndSwap(run, nil)
 }
 
 // unwindSweep does what precedes each collection of gc.collect(): the frames of
@@ -234,6 +255,10 @@ func (fs *finalizerState) unwindFinalized(seq uint64) {
 // public package asks).
 func PyGC_Unwinding() bool { return gcUnwind.run.Load() != nil }
 
+// startedBy returns the run whose interpreter started the unwinding, or nil when
+// it is gone.
+func (run *unwindRun) startedBy() *_PyRuntimeState { return run.starter.Value() }
+
 // newRound makes the state of the next collection of run. The caller holds
 // gcUnwind's mutex.
 func (run *unwindRun) newRound() {
@@ -250,24 +275,35 @@ func (run *unwindRun) collect(wait bool) {
 		go run.collect(true)
 		return
 	}
+	done := false
+	defer func() {
+		if !done {
+			run.abandon()
+		}
+	}()
 	for more := true; more; {
 		collectGoGarbage()
-		gcUnwind.Lock()
-		r := run.round
-		r.collecting = false
-		if len(r.interps) != 0 {
+		var r *unwindRound
+		var interps []*Interpreter
+		with_lock(&gcUnwind, func() {
+			r = run.round
+			r.collecting = false
+			if len(r.interps) == 0 {
+				more = run.next(true)
+				return
+			}
 			r.look()
-			interps := slices.Clone(r.interps) // unwindNext takes them off
-			gcUnwind.Unlock()
+			interps = slices.Clone(r.interps) // unwindNext takes them off
+			more = false
+		})
+		if len(interps) != 0 {
 			for _, interp := range interps {
 				interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64, unwound: r})
 			}
 			time.AfterFunc(unwindIdle, r.goOnWithout)
-			return
 		}
-		more = run.next(true)
-		gcUnwind.Unlock()
 	}
+	done = true
 }
 
 // look sets r.ran. The caller holds gcUnwind's mutex.
@@ -282,19 +318,26 @@ func (r *unwindRound) look() {
 // run the finalizers that the collection r queued, and that have not run any
 // since the last look.
 func (r *unwindRound) goOnWithout() {
-	gcUnwind.Lock()
-	before := r.ran
-	if r.look(); len(r.interps) != 0 && r.ran != before {
-		time.AfterFunc(unwindIdle, r.goOnWithout)
-		gcUnwind.Unlock()
-		return
-	}
-	more := len(r.interps) != 0 && r.run.next(false)
-	r.interps = nil
-	gcUnwind.Unlock()
+	done := false
+	defer func() {
+		if !done {
+			r.run.abandon()
+		}
+	}()
+	more := false
+	with_lock(&gcUnwind, func() {
+		before := r.ran
+		if r.look(); len(r.interps) != 0 && r.ran != before {
+			time.AfterFunc(unwindIdle, r.goOnWithout)
+			return
+		}
+		more = len(r.interps) != 0 && r.run.next(false)
+		r.interps = nil
+	})
 	if more {
 		r.run.collect(true)
 	}
+	done = true
 }
 
 // next makes the round of the next collection of run and returns true, or ends
@@ -345,8 +388,11 @@ func (fs *finalizerState) unwindNext(ts *ThreadState, r *unwindRound) bool {
 		fs.unwindSweep(ts)
 	}
 	more := false
-	gcUnwind.Lock()
-	if i := slices.Index(r.interps, ts.interp); i >= 0 {
+	with_lock(&gcUnwind, func() {
+		i := slices.Index(r.interps, ts.interp)
+		if i < 0 {
+			return
+		}
 		r.interps = slices.Delete(r.interps, i, i+1)
 		switch {
 		case len(r.interps) != 0:
@@ -355,8 +401,7 @@ func (fs *finalizerState) unwindNext(ts *ThreadState, r *unwindRound) bool {
 		default:
 			more = r.run.next(true)
 		}
-	}
-	gcUnwind.Unlock()
+	})
 	if !more {
 		return false
 	}

@@ -190,10 +190,11 @@ func mem_cycle(interp *Interpreter) {
 	if memLimit.Load() == noMemoryLimit {
 		return
 	}
-	memMu.Lock()
-	mem_measure_locked()
-	cycles := memCycles
-	memMu.Unlock()
+	var cycles uint64
+	with_lock(&memMu, func() {
+		mem_measure_locked()
+		cycles = memCycles
+	})
 	if !memOver.Load() || memCollecting.Load() || cycles == memCollected.Load() {
 		return
 	}
@@ -366,10 +367,10 @@ func mem_collect() {
 		return
 	}
 	memCollecting.Store(true)
+	defer memCollecting.Store(false)
 	runtime.GC()
 	memMu.Lock()
+	defer memMu.Unlock()
 	mem_measure_locked()
 	memCollected.Store(memCycles)
-	memMu.Unlock()
-	memCollecting.Store(false)
 }

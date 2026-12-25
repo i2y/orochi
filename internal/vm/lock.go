@@ -942,6 +942,30 @@ func dequeue_all(bucket *Bucket, address unsafe.Pointer, dst *llist_node) {
 	}
 }
 
+// leave ends the wait of a thread that a mistake in orochi's own code ends before
+// it has waited (orochi's; with_lock.go). The mutex can be one that other
+// interpreters wait for too, as those of SQLite are: whoever unlocks it must not
+// wake a thread that is gone. When that has happened, the next waiter gets the
+// mutex.
+func (wait *wait_entry) leave(bucket *Bucket) {
+	unparked := false
+	with_lock(&bucket.mutex, func() {
+		if unparked = wait.is_unparking; !unparked {
+			llist_remove(&wait.node)
+			bucket.num_waiters--
+		}
+	})
+	entry, ok := wait.park_arg.(*mutex_entry)
+	if !unparked || !ok {
+		return
+	}
+	// If another thread has the mutex, that one wakes the next.
+	m := (*PyMutex)(wait.addr) // _bits is its only field
+	if entry.handed_off != 0 || _PyMutex_LockTimed(nil, m, 0, _Py_LOCK_DONT_DETACH) == PY_LOCK_ACQUIRED {
+		PyMutex_Unlock(m)
+	}
+}
+
 // Checks that `*addr == *expected` (only works for 1, 2, 4, or 8 bytes)
 //
 // orochi: the words of orochi's waiters have 4 bytes (see the top of the
@@ -997,14 +1021,23 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 
 	bucket := &buckets[uintptr(addr)%NUM_BUCKETS]
 
-	_PyRawMutex_Lock(&bucket.mutex)
-	if !atomic_memcmp(addr, expected, size) {
-		_PyRawMutex_Unlock(&bucket.mutex)
+	parked := false
+	with_lock(&bucket.mutex, func() {
+		if !atomic_memcmp(addr, expected, size) {
+			return
+		}
+		_PySemaphore_Init(&wait.sema)
+		enqueue(bucket, addr, wait)
+		parked = true
+	})
+	if !parked {
 		return Py_PARK_AGAIN
 	}
-	_PySemaphore_Init(&wait.sema)
-	enqueue(bucket, addr, wait)
-	_PyRawMutex_Unlock(&bucket.mutex)
+	defer func() {
+		if parked {
+			wait.leave(bucket)
+		}
+	}()
 
 	// orochi: a signal that trips from now on interrupts the wait of the
 	// thread that handles signals (see the top of the file).
@@ -1023,13 +1056,19 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 
 	res := _PySemaphore_Wait(ts, &wait.sema, timeout_ns, 0, e)
 	if res == Py_PARK_OK {
+		parked = false
 		goto done
 	}
 
 	// timeout or interrupt
-	_PyRawMutex_Lock(&bucket.mutex)
-	if wait.is_unparking {
-		_PyRawMutex_Unlock(&bucket.mutex)
+	with_lock(&bucket.mutex, func() {
+		if !wait.is_unparking {
+			llist_remove(&wait.node)
+			bucket.num_waiters--
+			parked = false
+		}
+	})
+	if parked {
 		// Another thread has started to unpark us. Wait until we process the
 		// wakeup signal.
 		for {
@@ -1040,12 +1079,8 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 				break
 			}
 		}
-		goto done
-	} else {
-		llist_remove(&wait.node)
-		bucket.num_waiters--
+		parked = false
 	}
-	_PyRawMutex_Unlock(&bucket.mutex)
 
 done:
 	_PySemaphore_Destroy(&wait.sema)
@@ -1069,18 +1104,19 @@ func _PyParkingLot_Unpark(addr unsafe.Pointer, fn _Py_unpark_fn_t, arg any) {
 	bucket := &buckets[uintptr(addr)%NUM_BUCKETS]
 
 	// Find the first waiter that is waiting on `addr`
-	_PyRawMutex_Lock(&bucket.mutex)
-	waiter := dequeue(bucket, addr)
-	if waiter != nil {
-		has_more_waiters := 0
-		if bucket.num_waiters > 0 {
-			has_more_waiters = 1
+	var waiter *wait_entry
+	with_lock(&bucket.mutex, func() {
+		waiter = dequeue(bucket, addr)
+		if waiter != nil {
+			has_more_waiters := 0
+			if bucket.num_waiters > 0 {
+				has_more_waiters = 1
+			}
+			fn(arg, waiter.park_arg, has_more_waiters)
+		} else {
+			fn(arg, nil, 0)
 		}
-		fn(arg, waiter.park_arg, has_more_waiters)
-	} else {
-		fn(arg, nil, 0)
-	}
-	_PyRawMutex_Unlock(&bucket.mutex)
+	})
 
 	if waiter != nil {
 		// Wakeup the waiter outside of the bucket lock
@@ -1095,9 +1131,7 @@ func _PyParkingLot_UnparkAll(addr unsafe.Pointer) {
 	llist_init(&head) // LLIST_INIT(head)
 	bucket := &buckets[uintptr(addr)%NUM_BUCKETS]
 
-	_PyRawMutex_Lock(&bucket.mutex)
-	dequeue_all(bucket, addr, &head)
-	_PyRawMutex_Unlock(&bucket.mutex)
+	with_lock(&bucket.mutex, func() { dequeue_all(bucket, addr, &head) })
 
 	for node, next := head.next, head.next.next; node != &head; node, next = next, next.next {
 		waiter := llist_data[wait_entry](node, unsafe.Offsetof(wait_entry{}.node))

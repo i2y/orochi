@@ -1435,12 +1435,11 @@ func runWeakrefQueue(ts *ThreadState, yield, now bool) {
 	}()
 	var places weakrefPlaces
 	for {
-		gcstate.weakrefMu.Lock()
 		if yield && signalHandlersPending(ts) {
-			waits.settle()
-			gcstate.weakrefMu.Unlock()
+			with_lock(&gcstate.weakrefMu, waits.settle)
 			return
 		}
+		gcstate.weakrefMu.Lock()
 		if len(gcstate.weakrefCalls) != 0 {
 			call := gcstate.weakrefCalls[0]
 			gcstate.weakrefCalls[0] = weakrefCall{}

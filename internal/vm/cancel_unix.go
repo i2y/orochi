@@ -69,12 +69,13 @@ func (h *cancelHub) event() <-chan struct{} {
 
 // wake wakes the waits of the thread: the cancellation moved on.
 func (h *cancelHub) wake() {
-	h.eventMu.Lock()
-	if p := h.ev.Swap(nil); p != nil {
-		close(*p)
-	}
-	sig := h.sig
-	h.eventMu.Unlock()
+	var sig *_signals_runtime_state
+	with_lock(&h.eventMu, func() {
+		if p := h.ev.Swap(nil); p != nil {
+			close(*p)
+		}
+		sig = h.sig
+	})
 	h.pipe.write()
 	if sig != nil {
 		sig.fire_event()

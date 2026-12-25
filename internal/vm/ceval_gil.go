@@ -1049,9 +1049,8 @@ func _PyEval_AddPendingCall(interp *Interpreter, fn _Py_pending_call_func, arg a
 		pending = &interp.runtime.ceval.pendingMainthread
 	}
 
-	pending.mutex.Lock()
-	result := _push_pending_call(pending, fn, arg, flags)
-	pending.mutex.Unlock()
+	var result int
+	with_lock(&pending.mutex, func() { result = _push_pending_call(pending, fn, arg, flags) })
 
 	if main_only {
 		_Py_set_eval_breaker_bit(interp.runtime.mainTstate, _PY_CALLS_TO_DO_BIT)
@@ -1109,10 +1108,10 @@ func _make_pending_calls(tstate *ThreadState, pending *_pending_calls, p_npendin
 		flags := 0
 
 		/* pop one item off the queue while holding the lock */
-		pending.mutex.Lock()
-		_pop_pending_call(pending, &fn, &arg, &flags)
-		npending = pending.npending.Load()
-		pending.mutex.Unlock()
+		with_lock(&pending.mutex, func() {
+			_pop_pending_call(pending, &fn, &arg, &flags)
+			npending = pending.npending.Load()
+		})
 
 		/* Check if there are any more pending calls. */
 		if fn == nil {

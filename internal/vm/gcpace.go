@@ -53,6 +53,7 @@ func PyMem_SetGCPercent(percent int) {
 // gcPaceCycle runs once after each collection, on a goroutine of the runtime,
 // and re-arms itself.
 func gcPaceCycle(sentinel *gcPaceSentinel) {
+	defer runtime.SetFinalizer(sentinel, gcPaceCycle)
 	gcPace.Lock()
 	defer gcPace.Unlock()
 	percent := gcPace.base
@@ -69,7 +70,6 @@ func gcPaceCycle(sentinel *gcPaceSentinel) {
 		gcPace.current = percent
 		debug.SetGCPercent(percent)
 	}
-	runtime.SetFinalizer(sentinel, gcPaceCycle)
 }
 
 // gc_pace returns the percentage which gives a heap of live bytes, large of them
