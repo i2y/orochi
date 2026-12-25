@@ -91,6 +91,11 @@ show('killpg 0', os.killpg, child, 0)
 show('killpg signal', os.killpg, child, 9999)
 show('killpg', os.killpg, child, signal.SIGTERM)
 print(status(child))
+# The system can have the group for a moment longer than the child.
+while True:
+    try: os.killpg(child, 0)
+    except PermissionError: pass
+    except ProcessLookupError: break
 show('killpg', os.killpg, child, 0)
 `)
 	checkSignalProgram(t, "program", posixProcessPrelude+`
