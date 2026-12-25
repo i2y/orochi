@@ -4,6 +4,7 @@ import (
 	"math"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -157,8 +158,18 @@ values = before, collections()
 }
 
 // TestWeakrefGCEmbedded: the collections of an embedding program come out of the
-// budget of the idle ones, which allows a few.
+// budget of the idle ones, which allows a few, whatever the number of the
+// processors is: Go marks in another way when there are three or fewer.
 func TestWeakrefGCEmbedded(t *testing.T) {
+	procs := runtime.GOMAXPROCS(0)
+	defer runtime.GOMAXPROCS(procs)
+	for _, n := range []int{1, 2, 3, max(procs, 4)} {
+		runtime.GOMAXPROCS(n)
+		t.Run(strconv.Itoa(n), testWeakrefGCEmbedded)
+	}
+}
+
+func testWeakrefGCEmbedded(t *testing.T) {
 	g := newWeakrefGCTest(t, time.Hour)
 	gcPace.Lock()
 	gcPace.started = false // newWeakrefGCTest puts it back

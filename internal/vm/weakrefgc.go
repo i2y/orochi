@@ -167,13 +167,14 @@ func (s *weakrefGCState) start(ts *ThreadState) {
 	own, made, interp := weakrefGCOwn(ts.interp), s.made.Load(), interpreterWeakPointer(ts.interp)
 	collect := func() {
 		defer weakrefGC.running.Store(false)
-		marking, process := goMarkingTime(), processCPUTime()
+		start, marking, process := time.Now(), goMarkingTime(), processCPUTime()
 		runtime.GC()
+		passed := time.Since(start)
 		waitGoFinalizers(weakrefGCPatience)
-		took := goMarkingTime() - marking
-		if process > 0 {
-			took = min(took, processCPUTime()-process)
-		}
+		// The time that passes counts too: with three processors or fewer Go marks on
+		// those that are idle, as one is while this waits, and goMarkingTime leaves
+		// that out.
+		_, took := collectionCost(passed, goMarkingTime()-marking, processCPUTime()-process)
 		weakrefGC.collections.Add(1)
 		if own {
 			weakrefGC.mu.Lock()
