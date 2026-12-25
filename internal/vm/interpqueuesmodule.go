@@ -842,8 +842,19 @@ func _queues_clear_interpreter(ts *ThreadState, queues *_queues, interpid int64)
 
 /* "high"-level queue-related functions *************************************/
 
+// orochi: a queue can hold the last reference to another queue, that one to the
+// next, and so on. What _queue_clear drops waits in dyingQueues for the first
+// call.
 func _queue_free(ts *ThreadState, queue *_queue) {
-	_queue_clear(ts, queue)
+	ts.dyingQueues = append(ts.dyingQueues, queue)
+	if len(ts.dyingQueues) > 1 {
+		return
+	}
+	defer func() { ts.dyingQueues = nil }()
+	for i := 0; i < len(ts.dyingQueues); i++ {
+		_queue_clear(ts, ts.dyingQueues[i])
+		ts.dyingQueues[i] = nil
+	}
 }
 
 // Create a new queue.

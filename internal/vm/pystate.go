@@ -423,6 +423,10 @@ type ThreadState struct {
 	// recursionHeadroom is set while a RecursionError is being raised.
 	recursionHeadroom int
 
+	// dyingQueues are the queues between interpreters that _queue_free is to
+	// clear.
+	dyingQueues []*_queue
+
 	// reprStack holds the containers whose repr is being computed:
 	// CPython's Py_Repr list of the thread state dict.
 	reprStack []Value
