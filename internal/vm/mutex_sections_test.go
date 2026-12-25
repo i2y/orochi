@@ -46,6 +46,19 @@ var plainSections = map[string]string{
 	"sslEngine.sniConfig":    "it copies a slice",
 }
 
+// lockHelpers are the functions that return with a mutex locked, or seem to, and what sees
+// to the sections of their callers.
+var lockHelpers = map[string]string{
+	"HEAD_LOCK":         "TestHeadLocksUnlockDeferred",
+	"MUTEX_LOCK":        "mutexCall",
+	"_PyRawMutex_Lock":  "mutexCall",
+	"_queue_lock":       "mutexCall",
+	"_xidregistry_lock": "mutexCall",
+	"cond_wait":         "it locks what its caller had locked before",
+	"do_fork_exec":      "both ways out unlock",
+	"posix_spawn_fork":  "both ways out unlock",
+}
+
 // quietCalls are the functions and methods that a section may call without a deferred
 // unlock, as they cannot panic with what orochi gives them: built-in ones, conversions,
 // atomics, a few of Go's library, and those of the package that only look at fields,
@@ -87,6 +100,9 @@ func TestMutexSections(t *testing.T) {
 				if f.Recv != nil {
 					name = strings.TrimPrefix(types.ExprString(f.Recv.List[0].Type), "*") + "." + name
 				}
+				if returnsLocked(f.Body) && lockHelpers[name] == "" {
+					t.Errorf("%v: %s returns with a mutex locked: the sections of its callers are not seen (mutexCall, lockHelpers)", fset.Position(f.Pos()), name)
+				}
 				for _, s := range mutexSections(f.Body) {
 					sections++
 					calls := callsIn(s)
@@ -115,16 +131,18 @@ func TestMutexSections(t *testing.T) {
 // finds in one.
 func TestMutexSectionsFound(t *testing.T) {
 	for src, want := range map[string]string{
-		"mu.Lock(); defer mu.Unlock(); f()":                              "",
-		"mu.Lock(); n = append(n, x.Load()); mu.Unlock(); f()":           "[]",
-		"mu.Lock(); f(); mu.Unlock()":                                    "[f]",
-		"mu.RLock(); x := a.b(1); mu.RUnlock()":                          "[a.b]",
-		"MUTEX_LOCK(&g.mutex); if x { f() }; MUTEX_UNLOCK(&g.mutex)":     "[f]",
-		"for { mu.Lock(); c <- 1; x := y.(T); mu.Unlock() }":             "[a send a type assertion]",
-		"switch { case x: mu.Lock(); if y { mu.Unlock(); return }; f()}": "[f]",
-		"other.Lock(); mu.Lock(); f(); mu.Unlock(); other.Unlock()":      "[f][f]",
-		"mu.Lock(); go f(); close(c); mu.Unlock()":                       "[close f]",
-		"mu.Lock(); h := func() { f() }; mu.Unlock(); h()":               "[]",
+		"mu.Lock(); defer mu.Unlock(); f()":                                 "",
+		"mu.Lock(); n = append(n, x.Load()); mu.Unlock(); f()":              "[]",
+		"mu.Lock(); f(); mu.Unlock()":                                       "[f]",
+		"mu.RLock(); x := a.b(1); mu.RUnlock()":                             "[a.b]",
+		"MUTEX_LOCK(&g.mutex); if x { f() }; MUTEX_UNLOCK(&g.mutex)":        "[f]",
+		"for { mu.Lock(); c <- 1; x := y.(T); mu.Unlock() }":                "[a send a type assertion]",
+		"switch { case x: mu.Lock(); if y { mu.Unlock(); return }; f()}":    "[f]",
+		"other.Lock(); mu.Lock(); f(); mu.Unlock(); other.Unlock()":         "[f][f]",
+		"mu.Lock(); go f(); close(c); mu.Unlock()":                          "[close f]",
+		"mu.Lock(); h := func() { f() }; mu.Unlock(); h()":                  "[]",
+		"e := _queue_lock(q); if e { return }; defer _queue_unlock(q); f()": "",
+		"e := _queue_lock(q); if e { return }; f(); _queue_unlock(q)":       "[f]",
 	} {
 		file, err := parser.ParseFile(token.NewFileSet(), "", "package p\nfunc f() {"+src+"}", 0)
 		if err != nil {
@@ -146,11 +164,7 @@ func TestMutexSectionsFound(t *testing.T) {
 func mutexSections(body *ast.BlockStmt) (sections [][]ast.Stmt) {
 	block := func(list []ast.Stmt) {
 		for i, s := range list {
-			lock, ok := s.(*ast.ExprStmt)
-			if !ok {
-				continue
-			}
-			mu, locks := mutexCall(lock.X)
+			mu, locks := mutexCall(lockIn(s))
 			if mu == "" || !locks {
 				continue
 			}
@@ -159,6 +173,11 @@ func mutexSections(body *ast.BlockStmt) (sections [][]ast.Stmt) {
 				return m == mu && !locks
 			}
 			end := i + 1
+			if _, ok := s.(*ast.AssignStmt); ok && end < len(list) {
+				if _, ok := list[end].(*ast.IfStmt); ok {
+					end++ // it returns what the helper that locks has returned
+				}
+			}
 			if end < len(list) {
 				if d, ok := list[end].(*ast.DeferStmt); ok && unlocks(d.Call) {
 					continue
@@ -187,6 +206,51 @@ func mutexSections(body *ast.BlockStmt) (sections [][]ast.Stmt) {
 	return sections
 }
 
+// returnsLocked reports whether a function with the given body can end with a mutex locked
+// that it has locked: it never unlocks it, or its last statements come without an unlock.
+func returnsLocked(body *ast.BlockStmt) bool {
+	for _, s := range mutexSections(body) {
+		mu, _ := mutexCall(lockIn(s[0]))
+		unlocks := func(s ast.Stmt) bool {
+			var e ast.Expr
+			switch s := s.(type) {
+			case *ast.ExprStmt:
+				e = s.X
+			case *ast.DeferStmt:
+				e = s.Call
+			}
+			m, locks := mutexCall(e)
+			return m == mu && !locks
+		}
+		if slices.ContainsFunc(s, unlocks) {
+			continue
+		}
+		unlocked := false
+		ast.Inspect(body, func(n ast.Node) bool {
+			if e, ok := n.(ast.Expr); ok {
+				m, locks := mutexCall(e)
+				unlocked = unlocked || m == mu && !locks
+			}
+			return true
+		})
+		if !unlocked || s[len(s)-1] == body.List[len(body.List)-1] {
+			return true
+		}
+	}
+	return false
+}
+
+// lockIn returns the expression of s that can lock a mutex, or nil.
+func lockIn(s ast.Stmt) ast.Expr {
+	switch s := s.(type) {
+	case *ast.ExprStmt:
+		return s.X
+	case *ast.AssignStmt: // err := _queue_lock(queue)
+		return s.Rhs[0]
+	}
+	return nil
+}
+
 // mutexCall returns the mutex that the call e locks or unlocks, or "".
 func mutexCall(e ast.Expr) (mu string, locks bool) {
 	c, ok := e.(*ast.CallExpr)
@@ -203,9 +267,9 @@ func mutexCall(e ast.Expr) (mu string, locks bool) {
 		}
 	case *ast.Ident:
 		switch f.Name {
-		case "MUTEX_LOCK", "_PyRawMutex_Lock":
+		case "MUTEX_LOCK", "_PyRawMutex_Lock", "_queue_lock", "_xidregistry_lock":
 			return types.ExprString(c.Args[0]), true
-		case "MUTEX_UNLOCK", "_PyRawMutex_Unlock":
+		case "MUTEX_UNLOCK", "_PyRawMutex_Unlock", "_queue_unlock", "_xidregistry_unlock":
 			return types.ExprString(c.Args[0]), false
 		}
 	}

@@ -471,6 +471,15 @@ func _queue_unmark_waiter(queue *_queue, parent_mutex *sync.Mutex) {
 	}
 }
 
+// with_queue calls f, which works with queue, and takes back the mark of a waiter that
+// _queues_lookup has made, in a deferred call: _queue_kill_and_wait waits for all marks.
+func with_queue(queues *_queues, queue *_queue, f func() int) int {
+	defer _queue_unmark_waiter(queue, queues.mutex)
+	return f()
+}
+
+// _queue_lock locks queue. The caller unlocks it in a deferred call, as a thread that
+// waits for it has the GIL of its interpreter.
 func _queue_lock(queue *_queue) int {
 	// The queue must be marked as a waiter already.
 	queue.mutex.Lock()
@@ -490,13 +499,13 @@ func _queue_add(ts *ThreadState, queue *_queue, interpid int64, data *_PyXIData_
 	if err < 0 {
 		return err
 	}
+	defer _queue_unlock(queue)
 
 	maxsize := queue.items.maxsize
 	if maxsize <= 0 {
 		maxsize = maxSsize // PY_SSIZE_T_MAX
 	}
 	if queue.items.count >= maxsize {
-		_queue_unlock(queue)
 		return ERR_QUEUE_FULL
 	}
 
@@ -509,8 +518,6 @@ func _queue_add(ts *ThreadState, queue *_queue, interpid int64, data *_PyXIData_
 		queue.items.last.next = item
 	}
 	queue.items.last = item
-
-	_queue_unlock(queue)
 	return 0
 }
 
@@ -519,10 +526,10 @@ func _queue_next(ts *ThreadState, queue *_queue, p_data **_PyXIData_t, p_unbound
 	if err < 0 {
 		return err
 	}
+	defer _queue_unlock(queue)
 
 	item := queue.items.first
 	if item == nil {
-		_queue_unlock(queue)
 		return ERR_QUEUE_EMPTY
 	}
 	queue.items.first = item.next
@@ -532,8 +539,6 @@ func _queue_next(ts *ThreadState, queue *_queue, p_data **_PyXIData_t, p_unbound
 	queue.items.count -= 1
 
 	_queueitem_popped(ts, item, p_data, p_unboundop)
-
-	_queue_unlock(queue)
 	return 0
 }
 
@@ -542,10 +547,9 @@ func _queue_get_maxsize(queue *_queue, p_maxsize *int) int {
 	if err < 0 {
 		return err
 	}
+	defer _queue_unlock(queue)
 
 	*p_maxsize = queue.items.maxsize
-
-	_queue_unlock(queue)
 	return 0
 }
 
@@ -554,13 +558,12 @@ func _queue_is_full(queue *_queue, p_is_full *int) int {
 	if err < 0 {
 		return err
 	}
+	defer _queue_unlock(queue)
 
 	*p_is_full = 0
 	if queue.items.maxsize > 0 && queue.items.count == queue.items.maxsize {
 		*p_is_full = 1
 	}
-
-	_queue_unlock(queue)
 	return 0
 }
 
@@ -569,10 +572,9 @@ func _queue_get_count(queue *_queue, p_count *int) int {
 	if err < 0 {
 		return err
 	}
+	defer _queue_unlock(queue)
 
 	*p_count = queue.items.count
-
-	_queue_unlock(queue)
 	return 0
 }
 
@@ -582,6 +584,7 @@ func _queue_clear_interpreter(queue *_queue, interpid int64, dropped *xidataDrop
 		// The queue is already destroyed, so there's nothing to clear.
 		return
 	}
+	defer _queue_unlock(queue)
 
 	var prev *_queueitem
 	next := queue.items.first
@@ -609,8 +612,6 @@ func _queue_clear_interpreter(queue *_queue, interpid int64, dropped *xidataDrop
 			prev = item
 		}
 	}
-
-	_queue_unlock(queue)
 }
 
 /* external queue references ************************************************/
@@ -907,8 +908,9 @@ func queue_put(tstate *ThreadState, queues *_queues, qid int64, obj Value, unbou
 
 	// Add the data to the queue.
 	interpid := int64(-1) // _queueitem_init() will set it.
-	res := _queue_add(tstate, queue, interpid, xidata, unboundop)
-	_queue_unmark_waiter(queue, queues.mutex)
+	res := with_queue(queues, queue, func() int {
+		return _queue_add(tstate, queue, interpid, xidata, unboundop)
+	})
 	if res != 0 {
 		// We may chain an exception here:
 		interpqueues_release_xid_data(tstate, xidata, 0)
@@ -934,8 +936,9 @@ func queue_get(ts *ThreadState, queues *_queues, qid int64,
 
 	// Pop off the next item from the queue.
 	var data *_PyXIData_t
-	err = _queue_next(ts, queue, &data, p_unboundop)
-	_queue_unmark_waiter(queue, queues.mutex)
+	err = with_queue(queues, queue, func() int {
+		return _queue_next(ts, queue, &data, p_unboundop)
+	})
 	if err != 0 {
 		return err
 	} else if data == nil {
@@ -977,9 +980,7 @@ func queue_get_maxsize(queues *_queues, qid int64, p_maxsize *int) int {
 	if err < 0 {
 		return err
 	}
-	err = _queue_get_maxsize(queue, p_maxsize)
-	_queue_unmark_waiter(queue, queues.mutex)
-	return err
+	return with_queue(queues, queue, func() int { return _queue_get_maxsize(queue, p_maxsize) })
 }
 
 func queue_is_full(queues *_queues, qid int64, p_is_full *int) int {
@@ -988,9 +989,7 @@ func queue_is_full(queues *_queues, qid int64, p_is_full *int) int {
 	if err < 0 {
 		return err
 	}
-	err = _queue_is_full(queue, p_is_full)
-	_queue_unmark_waiter(queue, queues.mutex)
-	return err
+	return with_queue(queues, queue, func() int { return _queue_is_full(queue, p_is_full) })
 }
 
 func queue_get_count(queues *_queues, qid int64, p_count *int) int {
@@ -999,9 +998,7 @@ func queue_get_count(queues *_queues, qid int64, p_count *int) int {
 	if err < 0 {
 		return err
 	}
-	err = _queue_get_count(queue, p_count)
-	_queue_unmark_waiter(queue, queues.mutex)
-	return err
+	return with_queue(queues, queue, func() int { return _queue_get_count(queue, p_count) })
 }
 
 /* external Queue objects ***************************************************/

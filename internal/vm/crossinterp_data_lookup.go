@@ -224,14 +224,13 @@ func _lookup_getdata_from_registry(ctx *dlcontext_t, obj Value) _PyXIData_getdat
 
 	xidregistry := _get_xidregistry_for_type(ctx, cls)
 	_xidregistry_lock(xidregistry)
+	defer _xidregistry_unlock(xidregistry)
 
 	matched := _xidregistry_find_type(xidregistry, cls)
 	var getdata _PyXIData_getdata_t
 	if matched != nil {
 		getdata = matched.getdata
 	}
-
-	_xidregistry_unlock(xidregistry)
 	return getdata
 }
 
@@ -299,6 +298,7 @@ func _PyXIData_RegisterClass(ts *ThreadState, cls Value, getdata _PyXIData_getda
 	t := asType(cls)
 	xidregistry := _get_xidregistry_for_type(&ctx, t)
 	_xidregistry_lock(xidregistry)
+	defer _xidregistry_unlock(xidregistry)
 
 	matched := _xidregistry_find_type(xidregistry, t)
 	if matched != nil {
@@ -306,8 +306,6 @@ func _PyXIData_RegisterClass(ts *ThreadState, cls Value, getdata _PyXIData_getda
 	} else {
 		res = _xidregistry_add_type(ts, xidregistry, t, getdata)
 	}
-
-	_xidregistry_unlock(xidregistry)
 	return res
 }
 
@@ -321,6 +319,7 @@ func _PyXIData_UnregisterClass(ts *ThreadState, cls *TypeObject) int {
 	}
 	xidregistry := _get_xidregistry_for_type(&ctx, cls)
 	_xidregistry_lock(xidregistry)
+	defer _xidregistry_unlock(xidregistry)
 
 	matched := _xidregistry_find_type(xidregistry, cls)
 	if matched != nil {
@@ -330,8 +329,6 @@ func _PyXIData_UnregisterClass(ts *ThreadState, cls *TypeObject) int {
 		}
 		res = 1
 	}
-
-	_xidregistry_unlock(xidregistry)
 	return res
 }
 
