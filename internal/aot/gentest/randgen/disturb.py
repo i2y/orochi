@@ -122,7 +122,8 @@ def store_again(frame):
 def tracer(frame, event, arg):
     counts["trace"] += 1
     if counts["trace"] % EVENTS == 0 or stopping:
-        sys.settrace(None)
+        if sys.gettrace() is tracer:
+            sys.settrace(None)
         return None
     if counts["trace"] % 7 == 0:
         look(sys._getframe())
@@ -130,6 +131,8 @@ def tracer(frame, event, arg):
 
 
 def trace_on(frame):
+    if sys.gettrace() not in (None, tracer):
+        return  # the program has a trace function of its own just now
     sys.settrace(tracer)
     while frame is not None:
         if ours(frame):
@@ -209,12 +212,12 @@ def replace_some():
         main[f"disturbed{turn % 50}"] = turn
     if turn % 7 == 0:
         __builtins__["disturbed"] = turn
-    if turn % 11 == 0:
-        main["abs"] = abs
-        main["len"] = len
-    elif turn % 11 == 5:
-        main.pop("abs", None)
-        main.pop("len", None)
+    # Not where the program has a value of its own under that name.
+    for builtin in abs, len:
+        if turn % 11 == 0:
+            main.setdefault(builtin.__name__, builtin)
+        elif turn % 11 == 5 and main.get(builtin.__name__) is builtin:
+            del main[builtin.__name__]
 
 
 def handler(modes):
