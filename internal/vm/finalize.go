@@ -250,9 +250,10 @@ type finalizerState struct {
 
 	// The rest is guarded by the GIL.
 
-	// batchAt is the number of entries that have left the front of batch, and
-	// batches changes when entries come to it.
-	batchAt, batches int
+	// batchAt is the number of entries that have left the front of batch, batches
+	// changes when entries come to it or move in it, and holes is the number of
+	// the empty ones.
+	batchAt, batches, holes int
 	// deferred is set when an entry waits for a finalizer that runs (streamInUse).
 	deferred bool
 
@@ -858,44 +859,20 @@ func sortBySeq(list []finQueued) {
 func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 	n := 0
 	share := yield && otherThreads(ts)
-	var deferred *Object
 	for {
 		if ts.unwinds || yield && signalHandlersPending(ts) {
 			return n
 		}
-		fs.mu.Lock()
-		if len(fs.batch) == 0 {
-			queue := fs.queue
-			fs.queue = nil
-			fs.mu.Unlock()
-			sortQueued(ts, queue)
-			fs.mu.Lock()
-			fs.addBatch(queue)
-		}
-		if len(fs.batch) == 0 {
-			fs.batch = nil
-			fs.mu.Unlock()
+		q, ok := fs.next(ts)
+		if !ok {
+			if fs.mergeQueue(ts, true) {
+				continue
+			}
 			if fs.unwindDue {
 				fs.unwindDue = false
 				fs.unwindIfGrown(ts)
 			}
 			return n
-		}
-		q := fs.take(0)
-		fs.mu.Unlock()
-		if fs.streamInUse(ts, q.o) {
-			fs.deferred = true
-			fs.mu.Lock()
-			fs.queue = append(fs.queue, q)
-			fs.nqueued.Add(1)
-			fs.mu.Unlock()
-			if q.o == deferred {
-				return n // what is left runs after it (finQueued.run)
-			}
-			if deferred == nil {
-				deferred = q.o
-			}
-			continue
 		}
 		if PyThreadState_CancelPending(ts) && q.dropPython() {
 			ts.cancel.leftOut = true
@@ -983,6 +960,27 @@ func (fs *finalizerState) runOwn(ts *ThreadState) int {
 		func(time.Duration, bool) bool { return false })
 }
 
+// next takes the entry off batch that the pass of ts runs next: the first one but
+// those that close a stream that a finalizer uses now. What is left of them in the end
+// runs after that finalizer (finQueued.run).
+func (fs *finalizerState) next(ts *ThreadState) (q finQueued, ok bool) {
+	waiting := false
+	for i := range fs.batch {
+		q := &fs.batch[i]
+		if q.empty() {
+			continue
+		}
+		if q.late && waiting || fs.streamInUse(ts, q.o) {
+			fs.deferred, waiting = true, true
+			continue
+		}
+		fs.mu.Lock()
+		defer fs.mu.Unlock()
+		return fs.take(i), true
+	}
+	return finQueued{}, false
+}
+
 // addBatch puts list at the end of batch. The caller holds mu.
 func (fs *finalizerState) addBatch(list []finQueued) {
 	if len(list) == 0 {
@@ -1000,19 +998,33 @@ func (fs *finalizerState) addBatch(list []finQueued) {
 func (fs *finalizerState) take(i int) finQueued {
 	q := fs.batch[i]
 	fs.batch[i] = finQueued{}
-	fs.trimBatch()
+	fs.holes++
 	fs.nqueued.Add(-1)
+	fs.trimBatch()
 	return q
 }
 
-// trimBatch drops the empty entries at the front of batch.
+// trimBatch drops the empty entries at the front of batch, and all of them when most
+// entries are empty: a slow finalizer can keep the ones behind it waiting for long.
 func (fs *finalizerState) trimBatch() {
+	if fs.holes > 64 && 2*fs.holes > len(fs.batch) && !fs.batch[0].empty() {
+		fs.batchAt += len(fs.batch)
+		// A new slice, as queuedNeeds reads the old one without mu.
+		fs.batch = slices.DeleteFunc(slices.Clone(fs.batch), func(q finQueued) bool { return q.empty() })
+		fs.holes = 0
+		fs.batches++
+		return
+	}
 	n := 0
 	for n < len(fs.batch) && fs.batch[n].empty() {
 		n++
 	}
 	fs.batch = fs.batch[n:]
 	fs.batchAt += n
+	fs.holes -= n
+	if len(fs.batch) == 0 {
+		fs.batch = nil
+	}
 }
 
 // empty reports whether q is an entry of batch that a thread has taken.
@@ -1036,6 +1048,7 @@ func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 			for i := range fs.batch {
 				if fs.batch[i].dropPython() {
 					fs.batch[i] = finQueued{}
+					fs.holes++
 					fs.nqueued.Add(-1)
 				}
 			}
@@ -1098,7 +1111,7 @@ func (fs *finalizerState) runQueueNative(ts *ThreadState) int {
 // it ends when after reports true.
 func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) bool, after func(took time.Duration, python bool) bool) int {
 	fs.walks++
-	fs.mergeQueue(ts)
+	fs.mergeQueue(ts, false)
 	n := 0
 	// at is the number of the next entry, counted as batchAt is.
 	batches, at := fs.batches, fs.batchAt
@@ -1160,12 +1173,14 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 	return n
 }
 
-// mergeQueue moves what is in queue to batch, in the order in which it runs.
-func (fs *finalizerState) mergeQueue(ts *ThreadState) {
+// mergeQueue moves what is in queue to batch, in the order in which it runs, and
+// reports whether there was something. What is in batch already runs before it while a
+// pass goes on, but for the thread of that pass, for which own is set.
+func (fs *finalizerState) mergeQueue(ts *ThreadState, own bool) bool {
 	fs.mu.Lock()
 	queue := fs.queue
 	fs.queue = nil
-	if len(queue) != 0 && !fs.running && len(fs.batch) != 0 {
+	if len(queue) != 0 && (own || !fs.running) && len(fs.batch) != 0 {
 		// What a former collection found may close a stream for which one of these
 		// holds data.
 		for _, q := range fs.batch {
@@ -1174,16 +1189,17 @@ func (fs *finalizerState) mergeQueue(ts *ThreadState) {
 			}
 		}
 		fs.batchAt += len(fs.batch)
-		fs.batch = nil
+		fs.batch, fs.holes = nil, 0
 	}
 	fs.mu.Unlock()
 	if len(queue) == 0 {
-		return
+		return false
 	}
 	sortQueued(ts, queue)
 	fs.mu.Lock()
 	fs.addBatch(queue)
 	fs.mu.Unlock()
+	return true
 }
 
 // nativeQueued reports whether runQueueNative would run something.

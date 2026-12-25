@@ -1048,7 +1048,8 @@ before it goes on after a slow one.) Threads take the finalizers from one list, 
 another thread runs one that the call needs, the call waits for it for half a second, longer when the
 threads get few turns, and less each time that it has waited for the same one in vain. Two threads
 that wait for each other so go on at once. A finalizer that closes a stream which one in another
-thread is writing to runs after that one.
+thread is writing to runs after that one. A run of the queue passes it over, and the end of the other
+one schedules the next run.
 
 What the collections cost is bounded (`collectBudget`). Those that find nothing get 20 ms and then
 a fiftieth of the time that passes. Where the call would otherwise fail or wait they get 200 ms and

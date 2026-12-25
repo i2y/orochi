@@ -815,7 +815,7 @@ func run_release_objects(ts *ThreadState) {
 	fs := &ts.interp.fin
 	fs.mu.Lock()
 	queue := append(fs.batch, fs.queue...)
-	fs.batch, fs.queue = nil, nil
+	fs.batch, fs.queue, fs.holes = nil, nil, 0
 	fs.nqueued.Store(0)
 	fs.mu.Unlock()
 	for _, q := range queue {
