@@ -524,6 +524,8 @@ The `ctx` given to `Run` cancels the Python code that the Run's function runs. W
   callbacks of weak references to them. This also holds for objects of other Runs of the same
   interpreter. Files, sockets and other handles are still closed, with what was written to them.
   The callback of a `weakref.finalize` object stays registered and runs when the interpreter ends.
+  A `WeakValueDictionary`, `WeakKeyDictionary` or `WeakSet` removes its dead entries with such
+  callbacks, so after a cancelled Run it can keep some of them for as long as it lives.
 - With hundreds of thousands of objects with finalizers waiting, `Run` can return a second or two
   later than `CancelGrace` says.
 - `Run` returns an error that wraps `ctx.Err()` and the Python exception, whose traceback shows
