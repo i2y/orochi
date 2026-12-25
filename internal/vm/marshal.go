@@ -1765,7 +1765,7 @@ func r_read_ascii(ts *ThreadState, n int, is_interned int, flag int, p *RFILE) V
 			return v
 		}
 	}
-	if p.static && n > strInlineSize && ascii {
+	if p.static && n > strWordSize && ascii {
 		v = (&StrObject{Object: Object{ObType: &PyUnicode_Type}, data: ptr, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}).value()
 	} else {
 		v = PyUnicode_FromKindAndData(ts, PyUnicode_1BYTE_KIND, ucsSlice[uint8](ptr))

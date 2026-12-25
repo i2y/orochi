@@ -82,9 +82,9 @@ func catBufOf(s *StrObject) *catBuf {
 	return (*catBuf)(unsafe.Add(unsafe.Pointer(unsafe.StringData(s.data)), -int(catBufHeader)))
 }
 
-// catInlineBytes is the size of the code units that a str keeps inside its
+// catInlineBytes is the size of the code units that a short str keeps inside its
 // object (see newStrAlloc): a result of up to that many bytes gets no buffer.
-const catInlineBytes = int(unsafe.Sizeof(StrObject{}.inlineData))
+const catInlineBytes = strInlineSize
 
 // catGrow returns the capacity in bytes of a new buffer for a result of need
 // bytes whose left operand has old bytes: Go's growslice policy.

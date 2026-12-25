@@ -86,14 +86,17 @@ type StrObject struct {
 	// inlineData backs short strings. One allocation then makes both the
 	// object and its code units; Go's allocator otherwise makes every small
 	// str as two allocations. uint64 keeps the data aligned for all kinds.
-	// Objects with more room (newStrRoom) go on after it. In a str whose
-	// data is elsewhere it holds no characters: the first word is then the
-	// size of the memory that a part of another str keeps (strMemory), or 0.
-	inlineData [3]uint64
+	// Objects with more room (newStrShort, newStrRoom) go on after it. In a str
+	// whose data is elsewhere it holds no characters: it is then the size of the
+	// memory that a part of another str keeps (strMemory), or 0.
+	inlineData [1]uint64
 }
 
-// strInlineSize is the size in bytes of the data that inlineData can hold.
-const strInlineSize = int(unsafe.Sizeof(StrObject{}.inlineData))
+// strWordSize is the size in bytes of the data that inlineData can hold.
+const strWordSize = int(unsafe.Sizeof(StrObject{}.inlineData))
+
+// strInlineSize is the most bytes of data that an object of newStrShort holds.
+const strInlineSize = 24
 
 // String kinds.
 const (
@@ -537,14 +540,27 @@ func newStrAlloc(size int, kind int, ascii bool) *StrObject {
 	if n > strInlineSize {
 		return newStrAllocLong(size, kind, ascii)
 	}
-	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: uint8(kind), ascii: ascii}
+	s := newStrShort(n)
+	s.ObType = &PyUnicode_Type
+	s.hash = -1
+	s.kind = uint8(kind)
+	s.ascii = ascii
 	s.data = unsafe.String((*byte)(unsafe.Pointer(&s.inlineData[0])), n)
 	return s
 }
 
+// newStrShort returns a zeroed object with room for n bytes of data after its
+// header, at most strInlineSize: for one word of them, or for three.
+func newStrShort(n int) *StrObject {
+	if n <= strWordSize {
+		return new(StrObject)
+	}
+	return &new(strWith[[2]uint64]).StrObject
+}
+
 // A strWith is a str object with more room after inlineData, so that strings of
 // medium length are one allocation too: of the size classes of Go's allocator
-// from 80 to 256 bytes. The array has no other use than its size.
+// from 64 to 256 bytes. The array has no other use than its size.
 type strWith[T any] struct {
 	StrObject
 	_ T
@@ -570,21 +586,21 @@ func strRoom(n int) int {
 func newStrRoom(n int) *StrObject {
 	switch strRoom(n) + strHeader {
 	case 80:
-		return &new(strWith[[2]uint64]).StrObject
-	case 96:
 		return &new(strWith[[4]uint64]).StrObject
-	case 112:
+	case 96:
 		return &new(strWith[[6]uint64]).StrObject
-	case 128:
+	case 112:
 		return &new(strWith[[8]uint64]).StrObject
+	case 128:
+		return &new(strWith[[10]uint64]).StrObject
 	case 160:
-		return &new(strWith[[12]uint64]).StrObject
+		return &new(strWith[[14]uint64]).StrObject
 	case 192:
-		return &new(strWith[[16]uint64]).StrObject
+		return &new(strWith[[18]uint64]).StrObject
 	case 224:
-		return &new(strWith[[20]uint64]).StrObject
+		return &new(strWith[[22]uint64]).StrObject
 	}
-	return &new(strWith[[24]uint64]).StrObject
+	return &new(strWith[[26]uint64]).StrObject
 }
 
 // newStrAllocLong is newStrAlloc of more than strInlineSize bytes.

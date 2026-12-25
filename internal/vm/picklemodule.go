@@ -5248,12 +5248,13 @@ func load_counted_binunicode(ts *ThreadState, st *PickleState, self *UnpicklerOb
 		// orochi: most strs of data are short and ASCII. One pass over them,
 		// eight bytes at a time, checks and copies them.
 		s := newStrAlloc(size, PyUnicode_1BYTE_KIND, true)
+		to := unsafe.Pointer(&s.inlineData[0])
 		var all uint64
 		i := 0
 		for ; i+8 <= len(data); i += 8 {
 			w := binary.LittleEndian.Uint64(data[i:])
 			all |= w
-			s.inlineData[i>>3] = w
+			putWord(to, i, w)
 		}
 		if rest := data[i:]; len(rest) != 0 {
 			var w uint64
@@ -5261,7 +5262,7 @@ func load_counted_binunicode(ts *ThreadState, st *PickleState, self *UnpicklerOb
 				w = w<<8 | uint64(rest[k])
 			}
 			all |= w
-			s.inlineData[i>>3] = w
+			putWord(to, i, w)
 		}
 		if all&0x8080808080808080 == 0 {
 			Pdata_push(self.stack, s.value())

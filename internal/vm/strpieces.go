@@ -39,7 +39,10 @@ func newStrPiece(data string, ascii bool) *StrObject {
 	}
 	// Up to three words, the last of which can overlap the one before.
 	p := unsafe.Pointer(unsafe.StringData(data))
-	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: PyUnicode_1BYTE_KIND}
+	s := newStrShort(n)
+	s.ObType = &PyUnicode_Type
+	s.hash = -1
+	s.kind = PyUnicode_1BYTE_KIND
 	to := unsafe.Pointer(&s.inlineData[0])
 	s.data = unsafe.String((*byte)(to), n)
 	var all uint64 // the bits of all characters
@@ -69,7 +72,11 @@ func asciiPiece(self *StrObject, start, n int) *StrObject {
 	if n == 1 {
 		return latin1[*(*uint8)(p)]
 	}
-	s := &StrObject{Object: Object{ObType: &PyUnicode_Type}, hash: -1, kind: PyUnicode_1BYTE_KIND, ascii: true}
+	s := newStrShort(n)
+	s.ObType = &PyUnicode_Type
+	s.hash = -1
+	s.kind = PyUnicode_1BYTE_KIND
+	s.ascii = true
 	to := unsafe.Pointer(&s.inlineData[0])
 	s.data = unsafe.String((*byte)(to), n)
 	switch {

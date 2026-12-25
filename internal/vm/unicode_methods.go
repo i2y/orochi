@@ -262,8 +262,8 @@ func asciiSwapCase(ts *ThreadState, self *StrObject, first, second uint64) Value
 	}
 	from, to := unsafe.Pointer(unsafe.StringData(self.data)), unsafe.Pointer(unsafe.StringData(res.data))
 	if n < 8 {
-		// The object has room for more than a word (strInlineSize), which
-		// is 0 after the characters.
+		// The object has room for a word (strWordSize), which is 0 after the
+		// characters.
 		if n > 0 {
 			w := shortWord(from, n)
 			putWord(to, 0, w^(asciiLetters(w, first)|asciiLetters(w, second))>>2)

@@ -246,7 +246,9 @@ func writerNewBuffer(ts *ThreadState, writer *PyUnicodeWriter, newlen int, maxch
 // object has room for when its code units are there (see newStrAlloc), as
 // realloc grows a block in place up to its size class.
 func writerCapacity(buffer *StrObject, capacity int) int {
-	if n := capacity * int(buffer.kind); n <= strInlineSize {
+	if n := capacity * int(buffer.kind); n <= strWordSize {
+		return strWordSize / int(buffer.kind)
+	} else if n <= strInlineSize {
 		return strInlineSize / int(buffer.kind)
 	} else if n <= strInlineMost {
 		return strRoom(n) / int(buffer.kind)
