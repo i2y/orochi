@@ -318,6 +318,9 @@ check()
 			"M.use_tool_id(4, 't'); M.register_callback(4, L, lambda *a: host.panic()); M.register_callback(4, I, lambda c, o: host.panic() if o in stores else None)\n" +
 			"turn = globals().get('turn', 0) + 1; host.arm(1 + turn % 4)\nM.set_local_events(4, f.__code__, I | L); f(b)",
 			"M.set_local_events(4, f.__code__, 0); M.free_tool_id(4); b.append(1); f(b); b.append(2)"},
+		{"old value of a store", "import sys, weakref\nM = sys.monitoring; I = M.events.INSTRUCTION\nclass Old: pass\ndef f():\n  global fr, w\n  fr = sys._getframe(); y = Old(); w = weakref.ref(y)\n  y = host.panic()\n" +
+			"M.use_tool_id(4, 't'); M.register_callback(4, I, lambda *a: None); M.set_local_events(4, f.__code__, I); f()",
+			"import gc; M.set_local_events(4, f.__code__, 0); M.free_tool_id(4); fr.clear(); gc.collect(); assert w() is None"},
 		{"trace", "import sys\ndef tr(*a): host.panic()\nsys.settrace(tr)\ndef f(): pass\nf()", ""},
 		{"repr", "class R:\n  def __repr__(self): host.panic()\nl = [0]\nl.append([R(), l])\nrepr(l)", "l[1][0] = 1; assert repr(l) == '[0, [1, [...]]]', repr(l)"},
 		{"generator", "def g():\n  try: yield host.panic()\n  finally: bad = 1\nx = g()\ndef f(): yield from x\ny = f(); next(y)",

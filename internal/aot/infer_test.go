@@ -239,3 +239,16 @@ func TestFixedPoint(t *testing.T) {
 		})
 	}
 }
+
+// TestEndOfLoopKeepsVariable: the end of a loop gives its variable no value, so the code before the loop
+// has to know that the one from before it is read later.
+func TestEndOfLoopKeepsVariable(t *testing.T) {
+	for after, want := range map[string]bool{"x": true, "xs": false} {
+		unit := analyzed(t, "loop.py", []byte("def f(xs, x):\n    for x in xs: pass\n    return "+after+"\n"))
+		a := newAnalysis(unit.mi, unit.cands[0])
+		a.run()
+		if got := a.reads(&a.graph.blocks[0], 1); got != want {
+			t.Errorf("return %s: x is read later: %t", after, got)
+		}
+	}
+}
