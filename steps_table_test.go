@@ -82,7 +82,11 @@ func TestMaxStepsTable(t *testing.T) {
 	}
 	it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = time.Minute })
 	defer closeTestInterpreter(t, it)
-	if err := it.Exec(context.Background(), stepsProbe); err != nil {
+	// The start leaves dead objects whose callbacks are Python code (the locks of
+	// importlib's modules). They have a budget of the same size, of which the
+	// smallest one, 2 steps, is not enough for them: they run now, not when Go
+	// finds the objects.
+	if err := it.Exec(context.Background(), stepsProbe+"import gc\ngc.collect()\n"); err != nil {
 		t.Fatal(err)
 	}
 	const all = 1 << 40
