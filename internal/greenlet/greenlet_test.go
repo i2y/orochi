@@ -683,6 +683,8 @@ print('main', call(view(b1)))
 resize('main', b1)
 other.switch()
 resize('main', b2)
+# main waits again, and no result waits with it
+greenlet(lambda: [resize('third', b) for b in (b1, b2)]).switch()
 `, `handler of main
 handler of other
 other Existing exports of data: object cannot be re-sized
@@ -691,5 +693,7 @@ main b'one'
 main resized
 other b'two'
 main resized
+third resized
+third resized
 `)
 }

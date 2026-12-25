@@ -595,6 +595,10 @@ func TestAOTViewIsInstanceOfFakeClass(t *testing.T) {
 
 func TestAOTStoreMembers(t *testing.T) {
 	framestressWithoutSweep(t)
+	// A garbage collection between two rounds makes the environment forget the
+	// shape that the stores before it made (aotEnv.drop), and the object after
+	// it gets the room of one with an unknown shape.
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	a := newAttrTest(t)
 	a.run(`
 class P: pass

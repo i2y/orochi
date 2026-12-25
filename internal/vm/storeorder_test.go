@@ -20,7 +20,7 @@ def views(b):
 def with_handler(handler, f, *args):
     old = signal.signal(signal.SIGINT, handler)
     try: return f(*args)
-    finally: signal.signal(signal.SIGINT, old)
+    finally: signal.signal(signal.SIGINT, old or signal.SIG_DFL)  # None: the handler of an earlier test
 
 def resizer(b, log):
     def resize(*_):

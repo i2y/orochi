@@ -693,3 +693,219 @@ def opcodes(source, xs):
 for source in range(5): print(opcodes(source, [1, 2]), opcodes(source, range(2)))
 `)
 }
+
+// TestStoreVariableRaisedBefore has an exception that a callback raises at a store, and a RERAISE after the tool or the
+// trace function has gone: the traceback still names the store.
+func TestStoreVariableRaisedBefore(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis
+M = sys.monitoring; E = M.events
+class Stop(Exception): pass
+class CM:
+    def __init__(self, off): self.off = off
+    def __enter__(self): return 'cm'
+    def __exit__(self, *a): self.off(); return False
+def final(off, g):
+    try:
+        a = g()
+        b = a + 1
+        for c in (a, b):
+            d = c * 2
+    finally:
+        off()
+    return a, b, c, d
+def named(off, g):
+    try:
+        a = g()
+        b = a + 1
+    except KeyError as e:
+        a = e
+    finally: off()
+    return a, b
+def manager(off, g):
+    with CM(off) as a:
+        b = g()
+        c = b < 3
+    return a, b, c
+def twice(off, g):
+    try:
+        try: a = g()
+        finally:
+            off(); b = g()
+    finally:
+        c = g()
+    return a, b, c
+def star(off, g):
+    try:
+        a = g()
+        b = a - 1
+    except* KeyError: a = 0
+    finally: off()
+    return a, b
+def entries(e, code, stores):
+    t = e.__traceback__; r = []
+    while t:
+        if t.tb_frame.f_code is code: r.append((stores.get(t.tb_lasti, t.tb_lasti in stores), t.tb_lineno - code.co_firstlineno, sorted((k, repr(v)) for k, v in t.tb_frame.f_locals.items() if len(k) == 1 and k != 'g')))
+        t = t.tb_next
+    return r
+def run(f, n, how):
+    code = f.__code__; stores = {i.offset: k for k, i in enumerate(i for i in dis.get_instructions(code) if i.opname in ('STORE_FAST', 'STORE_FAST_LOAD_FAST', 'STORE_FAST_STORE_FAST'))}
+    seen = 0
+    def at(offset):
+        nonlocal seen
+        if offset in stores:
+            seen += 1
+            if seen == n: raise Stop
+    def tr(frame, event, arg):
+        if frame.f_code is not code: return None
+        frame.f_trace_opcodes = True
+        if event == 'opcode': at(frame.f_lasti)
+        return tr
+    def off():
+        if how == 'trace': sys.settrace(None)
+        elif how == 'events': M.set_local_events(4, code, 0)
+        elif M.get_tool(4): M.set_local_events(4, code, 0); M.free_tool_id(4)
+    if how == 'trace': sys.settrace(tr)
+    else:
+        M.use_tool_id(4, 't'); M.register_callback(4, E.INSTRUCTION, lambda c, o: at(o)); M.set_local_events(4, code, E.INSTRUCTION)
+    try: r = f(off, lambda: 2)
+    except Stop as e: r = entries(e, code, stores)
+    finally:
+        sys.settrace(None)
+        if M.get_tool(4): M.set_local_events(4, code, 0); M.free_tool_id(4)
+    return seen >= n, r
+for f in final, named, manager, twice, star:
+    for how in 'trace', 'events', 'tool':
+        n = 1
+        while True:
+            more, r = run(f, n, how)
+            if not more: print(f.__name__, how, n, r); break
+            print(f.__name__, how, n, r); n += 1
+`)
+}
+
+// TestStoreVariableSpecialMethods has operations whose method is written in Python and that write a variable: the store
+// and its event come when the method has returned, also when the method starts or ends the tracing or raises. Each
+// statement has a line of its own: two instructions of a line can share a code unit.
+func TestStoreVariableSpecialMethods(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis
+class Stop(Exception): pass
+hook = lambda: None
+class X:
+    def __getitem__(self, i): hook(); return ('item', i)
+    def __len__(self): hook(); return 3
+    def __bool__(self): hook(); return False
+    def __contains__(self, v): hook(); return v == 1
+    def __add__(self, o): hook(); return 'add'
+    def __radd__(self, o): hook(); return 'radd'
+    def __iadd__(self, o): hook(); return self
+    def __lt__(self, o): hook(); return 'lt'
+    def __eq__(self, o): hook(); return 'eq'
+    def __neg__(self): hook(); return 'neg'
+    def __iter__(self): hook(); return self
+    def __next__(self): hook(); raise StopIteration
+    def __call__(self, *a): hook(); return a
+    def __getattr__(self, n): hook(); return n
+    @property
+    def p(self): hook(); return 'p'
+class Y:
+    def __init__(self): hook()
+def item(x):
+    a = 'old'
+    a = x[1]
+    return a
+def length(x):
+    a = 'old'
+    a = len(x)
+    return a
+def negate(x):
+    a = 'old'
+    a = not x
+    return a
+def inside(x):
+    a = 'old'
+    a = 1 in x
+    b = 2 not in x
+    return a, b
+def add(x):
+    a = 'old'
+    a = x + 1
+    b = 1 + x
+    return a, b
+def iadd(x):
+    a = x
+    a += 1
+    return a is x
+def less(x):
+    a = 'old'
+    a = x < 1
+    b = x == 1
+    return a, b
+def minus(x):
+    a = 'old'
+    a = -x
+    return a
+def loop(x):
+    a = 'old'
+    for a in x: pass
+    return a
+def call(x):
+    a = 'old'
+    a = x(1)
+    b = x(1, *(2,))
+    return a, b
+def attr(x):
+    a = 'old'
+    a = x.q
+    b = x.p
+    return a, b
+def make(x):
+    a = 'old'
+    a = Y()
+    return type(a).__name__
+def same(x):
+    x = x[1]
+    return x
+fs = item, length, negate, inside, add, iadd, less, minus, loop, call, attr, make, same
+def show(v): return type(v).__name__ if isinstance(v, (X, Y)) else repr(v)
+def run(f, how, at):
+    global hook
+    code = f.__code__; names = {i.offset: i.opname for i in dis.get_instructions(code)}; log = []; calls = 0
+    def tr(frame, event, arg):
+        if frame.f_code is not code: return None
+        frame.f_trace_opcodes = True
+        if event != 'opcode' or 'STORE' in names[frame.f_lasti] or 'RETURN' in names[frame.f_lasti]:
+            log.append((event, event != 'line' and names[frame.f_lasti], [(k, show(v)) for k, v in sorted(frame.f_locals.items())]))
+        return tr
+    def on():
+        sys.settrace(tr); g = sys._getframe(2)
+        while g.f_code is not code: g = g.f_back
+        g.f_trace = tr; g.f_trace_opcodes = True
+    def hook_():
+        nonlocal calls
+        calls += 1
+        if calls != at: return
+        if how == 'on': on()
+        elif how == 'off': sys.settrace(None)
+        elif how in ('raise', 'quiet'): raise Stop
+        elif how == 'on, raise': on(); raise Stop
+        elif how == 'write': sys._getframe(2).f_locals['a'] = 'written'
+    hook = hook_
+    x = X()
+    if not how.startswith('on') and how != 'quiet': sys.settrace(tr)
+    try: r = show(f(x))
+    except Stop as e:
+        t = e.__traceback__
+        while t.tb_frame.f_code is not code: t = t.tb_next
+        r = 'Stop', names[t.tb_lasti], [(k, show(v)) for k, v in sorted(t.tb_frame.f_locals.items())]
+    finally: sys.settrace(None); hook = lambda: None
+    return r, log
+for f in fs:
+    for _ in range(40): f(X())    # the instructions have their caches
+    for how in 'plain', 'quiet', 'on', 'off', 'raise', 'on, raise', 'write':
+        for at in 1, 2:
+            r, log = run(f, how, at); print(f.__name__, how, at, r)
+            for l in log: print('   ', *l)
+`)
+}
