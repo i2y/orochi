@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -669,5 +670,53 @@ assert interrupted and not reached, (interrupted, reached)
 	var exc *Exception
 	if !errors.As(execAfter, &exc) || exc.Type != "KeyboardInterrupt" {
 		t.Fatalf("Exec after Detach returned %v, want KeyboardInterrupt", execAfter)
+	}
+}
+
+// TestDetachPanicOnFault: the function of Detach has the host's setting of
+// debug.SetPanicOnFault, also for a Run in it, and the Run around it orochi's.
+func TestDetachPanicOnFault(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	defer it.Close()
+	setting := func() bool {
+		set := debug.SetPanicOnFault(true)
+		debug.SetPanicOnFault(set)
+		return set
+	}
+	for _, host := range []bool{false, true} {
+		func() {
+			defer debug.SetPanicOnFault(debug.SetPanicOnFault(host))
+			if err := it.Run(context.Background(), func(th *Thread) error {
+				for range 2 {
+					th.Detach(func() {
+						if setting() != host {
+							t.Errorf("in Detach: %v, want %v", !host, host)
+						}
+						if err := it.Run(context.Background(), func(th *Thread) error {
+							th.Detach(func() {
+								if setting() != host {
+									t.Errorf("in Detach of the Run in it: %v, want %v", !host, host)
+								}
+							})
+							return nil
+						}); err != nil {
+							t.Error(err)
+						}
+						if setting() != host {
+							t.Errorf("after the Run in it: %v, want %v", !host, host)
+						}
+					})
+					if !setting() {
+						t.Error("not set after Detach")
+					}
+				}
+				return nil
+			}); err != nil {
+				t.Error(err)
+			}
+			if setting() != host {
+				t.Errorf("after the Run: %v, want %v", !host, host)
+			}
+		}()
 	}
 }

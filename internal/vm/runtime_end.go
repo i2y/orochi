@@ -996,6 +996,10 @@ func PyThreadState_HostUse(ts *ThreadState) {
 func PyThreadState_HostRelease(ts *ThreadState) {
 	PyEval_SaveThread(ts)
 	ts.thread.released = true
+	if ts.interp.runtime.end.ch != nil {
+		// The host's code has its own setting, also for a Run in it (EnterRun).
+		debug.SetPanicOnFault(ts.thread.panicOnFault)
+	}
 }
 
 // PyThreadState_HostAcquire is PyEval_RestoreThread after
@@ -1006,6 +1010,9 @@ func PyThreadState_HostRelease(ts *ThreadState) {
 func PyThreadState_HostAcquire(ts *ThreadState, unwinding bool) {
 	thread := ts.thread
 	thread.released = false
+	if ts.interp.runtime.end.ch != nil {
+		debug.SetPanicOnFault(true)
+	}
 	if unwinding {
 		thread.unwinding = true
 		defer func() {
