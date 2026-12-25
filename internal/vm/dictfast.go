@@ -344,6 +344,29 @@ next:
 	return &DictObject{Object: Object{ObType: &PyDict_Type}, maKeys: dk, maUsed: used}
 }
 
+// dictFillFromStrs puts the pairs of items, each key followed by its value, into
+// mp, a dict that has no table yet, and reports whether it did: when dictFromStrs
+// makes a table of them and all keys are different. The table is then the one to
+// which mp grows when the pairs are set one after the other, in as many steps as
+// its size has doubled.
+// More than dictFillMost pairs are too many for dictFromStrs.
+func dictFillFromStrs(mp *DictObject, items []Value) bool {
+	n := len(items) / 2
+	if n == 0 || mp.maKeys != Py_EMPTY_KEYS || mp.maOwner != nil {
+		return false
+	}
+	d := dictFromStrs(items, items[1:], 2, n)
+	if d == nil || d.maUsed != n {
+		return false
+	}
+	mp.maKeys, mp.maUsed = d.maKeys, n
+	noteDictMutation(mp)
+	return true
+}
+
+// dictFillMost is how many items a table of 128 slots has room for.
+const dictFillMost = 128 * 2 / 3
+
 // setAddFast adds key to so, as set_add_entry_takeref does, for an int held
 // in a value or an exact str, when the table needs no resize and no key needs
 // a rich comparison. It reports whether it did. orochi: set_add_entry_takeref

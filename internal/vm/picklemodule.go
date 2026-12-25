@@ -438,11 +438,7 @@ func Pdata_clear(self *Pdata, clearto int) {
 
 // clearValues drops the references of items (orochi: so that the memory
 // the slice no longer holds does not keep them alive).
-func clearValues(items []Value) {
-	for i := range items {
-		items[i] = NULL
-	}
-}
+func clearValues(items []Value) { clear(items) }
 
 // Pdata_grow grows the allocated memory of self.
 func Pdata_grow(self *Pdata) {
@@ -6103,7 +6099,10 @@ func do_setitems(ts *ThreadState, st *PickleState, self *UnpicklerObject, x int)
 	exact := PyDict_CheckExact(dict)
 
 	i := x + 1
-	if exact && i < length && asDict(dict).maKeys == Py_EMPTY_KEYS && PyUnicode_CheckExact(self.stack.data[x]) {
+	if first := min(length, x+2*dictFillMost); exact && dictFillFromStrs(asDict(dict), self.stack.data[x:first]) {
+		// orochi: a new dict of str keys, whose table is made once.
+		i = first + 1
+	} else if exact && i < length && asDict(dict).maKeys == Py_EMPTY_KEYS && PyUnicode_CheckExact(self.stack.data[x]) {
 		// orochi: the table of a small dict gets room for its items alone.
 		key := self.stack.data[x]
 		insert_first_of(asDict(dict), key, unicodeHash(asStr(key)), self.stack.data[i], (length-x)/2)
