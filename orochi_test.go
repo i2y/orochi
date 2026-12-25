@@ -2218,6 +2218,68 @@ time.sleep(0.1)
 	}
 }
 
+// TestCloseRaisesForLocks checks that Close ends when code that runs during the
+// finalization waits for a lock that a daemon thread held when the finalization
+// stopped it, also for that of a module which the thread was importing. The wait
+// raises PythonFinalizationError.
+func TestCloseRaisesForLocks(t *testing.T) {
+	const held = `
+import threading
+class Finalizer:
+    def __init__(self, lock):
+        self.lock = lock; ready = threading.Event()
+        def hold(): lock.acquire(); ready.set(); threading.Event().wait()
+        threading.Thread(target=hold, daemon=True).start(); ready.wait()
+    def __del__(self):
+        print(self.lock.acquire(False))
+        for limit in -1, 3600:
+            try: self.lock.acquire(timeout=limit)
+            except RuntimeError as e: print(type(e).__name__, e)
+`
+	const raised = "PythonFinalizationError cannot acquire lock at interpreter finalization\n"
+	cases := []struct{ name, code, want string }{
+		{"Lock", held + "finalizer = Finalizer(threading.Lock())", "False\n" + raised + raised},
+		{"RLock", held + "finalizer = Finalizer(threading.RLock())", "False\n" + raised + raised},
+		{"import", `
+import importlib.machinery, sys, threading
+class Slow:
+    importing = threading.Event()
+    def find_spec(self, name, path, target=None):
+        if name == "slow": return importlib.machinery.ModuleSpec(name, self)
+    def create_module(self, spec): return None
+    def exec_module(self, module): self.importing.set(); threading.Event().wait()
+sys.meta_path.insert(0, Slow())
+threading.Thread(target=__import__, args=("slow",), daemon=True).start()
+Slow.importing.wait()
+class Out:
+    out = sys.stdout
+    def write(self, s): return self.out.write(s)
+    def flush(self): # the finalization calls it before it clears the modules
+        if sys.is_finalizing():
+            try: import slow
+            except RuntimeError as e: self.out.write(f"{type(e).__name__} {e}\n")
+        self.out.flush()
+sys.stdout = Out()
+`, raised},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			it := startTestInterpreter(t, nil)
+			if err := it.Exec(context.Background(), c.code); err != nil {
+				t.Fatal(err)
+			}
+			mustReturn(t, "Close", func() {
+				if err := it.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			if got := it.stdout.String(); got != c.want {
+				t.Errorf("stdout %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // TestEndInterpreterTakesBackLocks is TestCloseTakesBackLocks for the end
 // of a subinterpreter (Py_EndInterpreter): a thread of the subinterpreter
 // ended holding its import lock, which a finalizer takes.
