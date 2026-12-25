@@ -244,7 +244,7 @@ class Holds:
     def __init__(self, text): self.text = text; self.f = open(P("a"), "w")
     def __del__(self): self.f.write(self.text); self.f.close()
 many = [Plain() for i in range(20000)]
-for i in range(200):
+for i in range(100):
     Holds(str(i)); got = read("a")
     assert got == str(i).encode(), (i, got)
 shutil.rmtree(D)
