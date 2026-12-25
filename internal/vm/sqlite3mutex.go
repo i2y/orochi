@@ -127,10 +127,10 @@ func sqliteStaticMutex(typ int32) *sqliteGILMutex {
 }
 
 func sqliteMutexOf(mp uintptr) *sqliteGILMutex {
-	if mp == 0 {
-		return nil
-	}
 	if mp < sqliteDynamicMutexBase {
+		if mp == 0 {
+			return nil
+		}
 		if typ := int32(mp - 1); typ >= sqlite3.SQLITE_MUTEX_STATIC_MASTER && typ <= sqlite3.SQLITE_MUTEX_STATIC_VFS3 {
 			return sqliteStaticMutex(typ)
 		}

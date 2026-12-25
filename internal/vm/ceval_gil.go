@@ -72,6 +72,7 @@ type PyMUTEX_T = sync.Mutex
 type PyCOND_T struct {
 	mu      sync.Mutex
 	waiters []*condWaiter
+	n       atomic.Int32 // the length of waiters, written under mu (see PyCOND_SIGNAL)
 	// place is the place of the next waiter in the list, if not 0 (take_gil):
 	// before the waiters of the same place or a later one.
 	place uint64
@@ -102,6 +103,7 @@ func (cond *PyCOND_T) enqueue() *condWaiter {
 	} else {
 		cond.waiters = slices.Insert(cond.waiters, i, w)
 	}
+	cond.n.Add(1)
 	cond.mu.Unlock()
 	return w
 }
@@ -115,20 +117,32 @@ func (cond *PyCOND_T) remove(w *condWaiter) bool {
 			copy(cond.waiters[i:], cond.waiters[i+1:])
 			cond.waiters[len(cond.waiters)-1] = nil
 			cond.waiters = cond.waiters[:len(cond.waiters)-1]
+			cond.n.Add(-1)
 			return true
 		}
 	}
 	return false
 }
 
-// PyCOND_SIGNAL wakes one thread waiting on cond, if any.
+// PyCOND_SIGNAL wakes one thread waiting on cond, if any. The caller holds the mutex
+// that the waits for cond release: gil.mutex for gil.cond, gil.switchMutex for
+// gil.switchCond, and the mutex of a _PySemaphore for its cond. orochi: the GIL
+// signals each time that a thread releases or takes it, and mostly nobody waits,
+// which cond.n tells without cond.mu. A thread adds itself to n before it releases
+// that mutex (cond_wait), so 0 means that no thread waits for what the caller has
+// changed. A thread whose wait ends by itself takes itself off without that mutex:
+// n is then too large for a moment, and the list decides.
 func PyCOND_SIGNAL(cond *PyCOND_T) int {
+	if cond.n.Load() == 0 {
+		return 0
+	}
 	cond.mu.Lock()
 	if len(cond.waiters) > 0 {
 		w := cond.waiters[0]
 		copy(cond.waiters, cond.waiters[1:])
 		cond.waiters[len(cond.waiters)-1] = nil
 		cond.waiters = cond.waiters[:len(cond.waiters)-1]
+		cond.n.Add(-1)
 		w.ch <- struct{}{}
 	}
 	cond.mu.Unlock()
@@ -143,6 +157,7 @@ func PyCOND_BROADCAST(cond *PyCOND_T) int {
 		cond.waiters[i] = nil
 	}
 	cond.waiters = cond.waiters[:0]
+	cond.n.Store(0)
 	cond.mu.Unlock()
 	return 0
 }

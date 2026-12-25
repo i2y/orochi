@@ -808,11 +808,15 @@ func sqliteFetchRowHeld(ts *ThreadState, self *sqliteCursor, db uintptr) Value {
 
 // sqliteFetchOneRow is _pysqlite_fetch_one_row, with a hold for each column
 // (sqliteHold), or without.
+//
+// orochi: C releases the GIL for sqlite3_data_count and for sqlite3_column_type of
+// each column, and pysqlite_query_execute for sqlite3_column_count and
+// sqlite3_last_insert_rowid. They read a field, and the wait for the mutex that
+// sqlite3_column_type enters releases the GIL by itself (sqliteMutexEnter), as for
+// the functions that read the value.
 func sqliteFetchOneRow(ts *ThreadState, self *sqliteCursor, holds bool) Value {
 	tls := sqliteThreadTLS(ts)
-	save := PyEval_SaveThread(ts)
 	numcols := int(sqlite3.Xsqlite3_data_count(tls, self.statement.st))
-	PyEval_RestoreThread(save)
 	rowT := PyTuple_New(numcols)
 	row := rowT.value()
 	db := sqlite3.Xsqlite3_db_handle(tls, self.statement.st)
@@ -843,9 +847,7 @@ func sqliteFetchOneRow(ts *ThreadState, self *sqliteCursor, holds bool) Value {
 				converted = PyObject_CallOneArg(ts, converter, item)
 			}
 		} else {
-			save = PyEval_SaveThread(ts)
 			coltype := sqlite3.Xsqlite3_column_type(tls, self.statement.st, int32(i))
-			PyEval_RestoreThread(save)
 			switch coltype {
 			case sqlite3.SQLITE_NULL:
 				held.letGo()
@@ -1539,9 +1541,7 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			}
 			return retErr()
 		}
-		save := PyEval_SaveThread(ts)
 		numcols := int(sqlite3.Xsqlite3_column_count(tls, self.statement.st))
-		PyEval_RestoreThread(save)
 		if Is(self.description, Py_None) && numcols > 0 && !sqliteCursorDescribe(ts, self, db, numcols) {
 			return retErr()
 		}
@@ -1566,10 +1566,8 @@ func sqliteQueryExecute(ts *ThreadState, self *sqliteCursor, multiple bool, oper
 			if !ok {
 				return retErr()
 			}
-			save := PyEval_SaveThread(ts)
 			lastrowid = sqlite3.Xsqlite3_last_insert_rowid(tls, db)
 			held.letGo()
-			PyEval_RestoreThread(save)
 		}
 		self.lastrowid = MakeInt(lastrowid)
 	}
