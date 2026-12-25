@@ -29,7 +29,7 @@
 // GIL, and one that waits often little: between two collections there is
 // idle_cost times the CPU time that the last one took on all processors, and
 // collections that find nothing come at longer and longer intervals
-// (idle_backoff_max).
+// (idle_backoff_max), until the program opens a socket, a pipe or a file to write.
 //
 // A run without signals, as those of an embedding program and the
 // subinterpreters with a GIL of their own, has no wait that it could wake, and
@@ -97,10 +97,13 @@ type idleCollector struct {
 	sampled uint64
 
 	// next is the time from which tick may collect again, and backoff the
-	// time that it waits after a collection that found nothing. closed is
+	// time that it waits after a collection that found nothing. paid is the time
+	// from which it may, for what the last one cost, when the program has opened
+	// something. closed is
 	// finalizerState.added when tick last closed what another collection had
 	// queued.
 	next    time.Time
+	paid    time.Time
 	backoff time.Duration
 	closed  uint64
 
@@ -111,15 +114,20 @@ type idleCollector struct {
 	// runs it.
 	swept struct{ drops, added, begun, seen uint64 }
 
-	// Of a run without signals: watch is set while there is an object that
-	// the program may drop, and opened when there is a new one. seen is the
+	// opened is set when there is a new object that the program may drop and that
+	// idleDropped reports. sleeps, which the mutex guards, is set while the timer runs
+	// until next, for which such an object does not wait.
+	opened atomic.Bool
+	sleeps bool
+
+	// Of a run without signals: watch is set while there is such an object.
+	// seen is the
 	// number of the newest object of the registry of finalizers that a
 	// collection has seen, which the mutex guards, and closing, which it guards
 	// too, is closed when tick has closed what it found.
 	watch   atomic.Bool
 	seen    uint64
 	closing chan struct{}
-	opened  atomic.Bool
 
 	// collections counts the collections, for tests.
 	collections atomic.Uint64
@@ -169,12 +177,29 @@ func idle_stop(tstate *ThreadState) {
 }
 
 // idle_watch is called with the GIL when the program made something that
-// idleDropped reports, in a run of interp without signals.
+// idleDropped reports, in a run of interp.
 func idle_watch(interp *Interpreter) {
-	if c := interp.ceval.gil.idle; c != nil && c.wake == nil && c.tstate.interp == interp {
-		c.opened.Store(true)
+	gil := interp.ceval.gil
+	c := gil.idle
+	if c == nil || c.tstate.interp != interp {
+		return
+	}
+	if c.wake == nil {
 		c.watch.Store(true)
 	}
+	if !c.opened.Swap(true) {
+		c.wakes(gil)
+	}
+}
+
+// wakes ends a long sleep of the timer.
+func (c *idleCollector) wakes(gil *_gil_runtime_state) {
+	MUTEX_LOCK(&gil.mutex)
+	defer MUTEX_UNLOCK(&gil.mutex)
+	if c.sleeps && c.timer.Stop() {
+		c.timer.Reset(idle_interval)
+	}
+	c.sleeps = false
 }
 
 // idle_queue is called when Go has queued a finalizer of interp, which nobody
@@ -222,6 +247,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		MUTEX_UNLOCK(&gil.mutex)
 		return
 	}
+	c.sleeps = false
 	drops := c.drops - c.sampled
 	c.sampled = c.drops
 	native := c.wake == nil || c.wake.handler_waits() // closeNative closes what is found
@@ -235,7 +261,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	}
 	wait := idle_interval
 	if c.opened.Swap(false) {
-		c.next, c.backoff = time.Time{}, 0
+		c.next, c.backoff = c.paid, 0
 	}
 	if drops <= idle_drops {
 		wait = 0
@@ -275,6 +301,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		}
 	}
 	if wait > 0 {
+		c.sleeps = wait > idle_interval
 		c.timer.Reset(wait)
 		MUTEX_UNLOCK(&gil.mutex)
 		return
@@ -308,7 +335,8 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		} else {
 			c.backoff = idle_pause(c.backoff, cost)
 		}
-		c.next = time.Now().Add(max(pause, c.backoff))
+		c.paid = time.Now().Add(pause)
+		c.next = c.paid.Add(max(c.backoff-pause, 0))
 	}
 	closed := 0
 	if queued && native {

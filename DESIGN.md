@@ -875,7 +875,8 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   runs on a goroutine, and if it queued something, the wait of the main thread runs the queue and
   goes on (`signal_wake`). It costs a program that
   does not release the GIL nothing. Between two such collections there is 50 times the CPU
-  time that one takes on all processors, and up to 10 s when they find nothing. The goroutine does not run the finalizers
+  time that one takes on all processors, and up to 10 s when they find nothing, until the program opens
+  a socket, a pipe or a file to write. The goroutine does not run the finalizers
   itself: they would find a thread that the program does not know.
   An embedded run has no such wait. While it has a socket, a pipe, a file with data or a lock of a
   database open, the goroutine collects too, and closes on a thread state of its own what needs no
