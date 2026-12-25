@@ -3,6 +3,7 @@ package stdlib
 import (
 	"bytes"
 	"io/fs"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"unsafe"
@@ -118,5 +119,40 @@ func TestOpenZip(t *testing.T) {
 	}
 	if _, err := OpenZip("no zip"); err == nil {
 		t.Error("no error for data that is not a zip")
+	}
+}
+
+// TestOwnsString: the library owns the strings that are parts of its zips, and
+// no copy, no string of another zip and no file that is laid over it.
+func TestOwnsString(t *testing.T) {
+	type library interface {
+		ReadString(string) (string, bool)
+		OwnsString(string) bool
+	}
+	const name = "encodings/utf_8.py"
+	own := FS.(library)
+	s, ok := own.ReadString(name)
+	if !ok || !own.OwnsString(s) || !own.OwnsString(s[16:]) || !own.OwnsString(s[len(s)-1:]) {
+		t.Error("the library does not own a string that it has returned")
+	}
+	if own.OwnsString(strings.Clone(s)) || own.OwnsString(libZip+"x") || own.OwnsString("encodings") {
+		t.Error("the library owns a string that is not of its memory")
+	}
+	if !own.OwnsString(libZip) {
+		t.Error("the library does not own its zip")
+	}
+	host, err := OpenZip(strings.Clone(libZip))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := host.(library).ReadString(name); !ok || host.(library).OwnsString(s) || own.OwnsString(s) {
+		t.Error("the zip of a host counts as the library")
+	}
+	over := overlay{upper: host, lower: FS}
+	if s, ok := over.ReadString(name); !ok || over.OwnsString(s) {
+		t.Error("a file over the library counts as the library's")
+	}
+	if !over.OwnsString(s) {
+		t.Error("a string of the library is not its own below other files")
 	}
 }

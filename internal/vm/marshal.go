@@ -2364,7 +2364,7 @@ func marshal_loads_impl(ts *ThreadState, module Value, bytes string, own bool, a
 		}
 	}
 	result := read_object(ts, &rf)
-	if rf.static && !result.IsNULL() && PyCode_Check(result) {
+	if rf.static && !result.IsNULL() && PyCode_Check(result) && isLibraryCode(ts, bytes) {
 		noteStartCode(ts, rf.data)
 	}
 	return result

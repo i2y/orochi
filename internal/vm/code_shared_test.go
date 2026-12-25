@@ -2,6 +2,7 @@ package vm
 
 import (
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"runtime"
@@ -467,6 +468,52 @@ func startWith(t *testing.T, during func(ts *ThreadState)) *ThreadState {
 	return ts
 }
 
+// ownsAll is a library that says of all data that it is of its own memory.
+type ownsAll struct{ fs.FS }
+
+func (ownsAll) OwnsString(string) bool { return true }
+
+// loadsOfLibrary is marshal.loads of a code object of the embedded library.
+func loadsOfLibrary(ts *ThreadState, data string, allow int) Value {
+	library := &ts.interp.config.EmbeddedStdlib
+	defer func(old fs.FS) { *library = old }(*library)
+	*library = ownsAll{}
+	return marshal_loads_impl(ts, NULL, strings.Clone(data), true, allow)
+}
+
+// TestStartCodeOfTheHost: code that a start reads from elsewhere than the
+// executable makes no template, and its names are not among the strs that later
+// interpreters begin with.
+func TestStartCodeOfTheHost(t *testing.T) {
+	inFreshProcess(t, func(t *testing.T) {
+		var data string
+		first := startWith(t, func(ts *ThreadState) {
+			co := marshalTestCompile(t, ts, "def quaint_name_of_the_host(): pass\nx = '"+strings.Repeat("s", codeDataMin)+"'\n", "host.py")
+			data = PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
+			for _, own := range []bool{true, false} {
+				if marshal_loads_impl(ts, NULL, strings.Clone(data), own, 1).IsNULL() {
+					t.Fatal(formatExceptionForPanic(ts))
+				}
+			}
+		})
+		defer Py_FinalizeEx(first)
+		second := startWith(t, func(ts *ThreadState) {})
+		defer Py_FinalizeEx(second)
+		if share := second.interp.startShare; share == nil || len(share.templates) < 5 {
+			t.Error("the second interpreter has no templates of the frozen modules")
+		}
+		if codeTemplateOf(second, shareCodeData(data, false)) != nil {
+			t.Error("the code of the host has a template")
+		}
+		for _, ts := range []*ThreadState{second, first} {
+			s := asStr(PyUnicode_FromString("quaint_name_of_the_host"))
+			if got := PyUnicode_InternMortal(ts, s); (got == s) != (ts == second) {
+				t.Errorf("the second interpreter is %v: its own str of the name is interned: %v", ts == second, got == s)
+			}
+		}
+	})
+}
+
 // TestStartCodeOfManyNames has a start read code with more names than the
 // table of the interned strings of an interpreter takes before it ages: each is
 // still the one str of its text in the interpreters that use the template.
@@ -481,7 +528,7 @@ func TestStartCodeOfManyNames(t *testing.T) {
 		first := startWith(t, func(ts *ThreadState) {
 			co := marshalTestCompile(t, ts, src.String(), "names.py")
 			data = PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
-			if marshal_loads_impl(ts, NULL, strings.Clone(data), true, 1).IsNULL() {
+			if loadsOfLibrary(ts, data, 1).IsNULL() {
 				t.Fatal(formatExceptionForPanic(ts))
 			}
 		})
@@ -520,7 +567,7 @@ def f(a, *, b=(1, 'two words', b'three')):
 `
 		start := func(during func(ts *ThreadState)) *ThreadState { return startWith(t, during) }
 		loads := func(ts *ThreadState, data string, allow int) Value {
-			return marshal_loads_impl(ts, NULL, strings.Clone(data), true, allow)
+			return loadsOfLibrary(ts, data, allow)
 		}
 		var data string
 		first := start(func(ts *ThreadState) {
@@ -610,7 +657,7 @@ func TestStartCodeOwnParts(t *testing.T) {
 		const src = "def f(x): return x in {'a b', 'c d', 'e f', 'g h', 'i j', 'k l', 'm n', 'o p', 'q r', 's t'}\n" +
 			"def g(x): return f(x)\nhas = f('c d') and g('s t') and not g('c  d')\n"
 		read := func(ts *ThreadState, data string) Value {
-			co := marshal_loads_impl(ts, NULL, strings.Clone(data), true, 1)
+			co := loadsOfLibrary(ts, data, 1)
 			if co.IsNULL() {
 				t.Fatal(formatExceptionForPanic(ts))
 			}

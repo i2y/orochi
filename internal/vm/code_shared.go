@@ -1,5 +1,6 @@
 // The code that every interpreter of a process runs while it starts: importlib,
-// codecs, the encodings and, with the site module, os and what it imports.
+// codecs, the encodings and, with the site module, os and what it imports. It is
+// that of the executable: the frozen modules and the embedded library.
 //
 // The first interpreter reads this code from marshal data. When the process
 // makes another one, what the first has read is made into templates
@@ -89,8 +90,20 @@ func currentStartShare() *startShare {
 	return s.share.Load()
 }
 
+// isLibraryCode reports whether the marshal data data, which the start of the
+// interpreter of ts reads, is in the memory of the embedded library. The
+// interpreters share the code of the executable only, not that of files or of a
+// library that the host gives.
+func isLibraryCode(ts *ThreadState, data string) bool {
+	if !ts.interp.startReading {
+		return false
+	}
+	library, ok := ts.interp.config.EmbeddedStdlib.(interface{ OwnsString(string) bool })
+	return ok && library.OwnsString(data)
+}
+
 // noteStartCode remembers that the start of the interpreter of ts has read the
-// code object with the marshal data data.
+// code object with the marshal data data, which is of the executable.
 func noteStartCode(ts *ThreadState, data string) {
 	if interp := ts.interp; interp.startReading && interp.config.CodeDebugRanges != 0 {
 		interp.startReads = append(interp.startReads, data)

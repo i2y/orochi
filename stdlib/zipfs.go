@@ -406,6 +406,17 @@ func (z *zipFS) ReadString(name string) (string, bool) {
 	return data, true
 }
 
+// OwnsString reports whether data is a part of the memory of the zip, and the zip
+// one that this package embeds: whatever has given data to the caller, it is then
+// of the library.
+func (z *zipFS) OwnsString(data string) bool {
+	if !z.trusted {
+		return false
+	}
+	at := uintptr(unsafe.Pointer(unsafe.StringData(data))) - uintptr(unsafe.Pointer(unsafe.StringData(z.all)))
+	return at < uintptr(len(z.all)) && uintptr(len(data)) <= uintptr(len(z.all))-at
+}
+
 // Stat is fs.Stat without the reader of a file's data.
 func (z *zipFS) Stat(name string) (fs.FileInfo, error) {
 	if !fs.ValidPath(name) {

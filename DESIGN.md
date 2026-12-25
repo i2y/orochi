@@ -1731,7 +1731,8 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   the state that is the process's.
 - The code that every start runs (importlib, codecs, the encodings, `os` and what `site` imports)
   is read from marshal data by the first interpreter only. When a second one is made, the data
-  that the first has read becomes templates (`internal/vm/code_shared.go`), and it and all later
+  that the first has read from the executable (the frozen modules and the embedded library, never
+  files or a library of the host's) becomes templates (`internal/vm/code_shared.go`), and it and all later
   ones make their code objects from these. They share what no program can change: interned strs,
   numbers, bytes, tuples and slices of such objects, all with their hashes filled in, the encoded
   instructions and positions, and the specialized instructions, of which each takes a copy when it
