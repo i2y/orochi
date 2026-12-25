@@ -1042,13 +1042,13 @@ func sslCipherRuleSecLevel(rule string, level int) (int, bool) {
 // parse leaves the list alone.
 func sslContextSetCiphers(ts *ThreadState, self Value, rule string) Value {
 	ctx := sslContextCast(self)
-	ctx.mu.Lock()
-	ids, level, parsed := sslCipherList(rule, ctx.securityLevel)
-	ctx.securityLevel = level
-	if parsed {
-		ctx.cipherString = rule
-	}
-	ctx.mu.Unlock()
+	var ids []uint16
+	var parsed bool
+	with_lock(&ctx.mu, func() {
+		if ids, ctx.securityLevel, parsed = sslCipherList(rule, ctx.securityLevel); parsed {
+			ctx.cipherString = rule
+		}
+	})
 	if !parsed || len(ids) == 0 {
 		state := ssl_get_state(ts)
 		PyErr_SetString(ts, sslErrorType(state, state.PySSLErrorObject), "No cipher can be selected.")

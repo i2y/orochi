@@ -830,6 +830,10 @@ func (w *faulthandlerLaterWriter) wait() bool {
 // faulthandler_thread_run is the watchdog thread.
 func faulthandler_thread_run(fh *faulthandlerState, th *faulthandler_thread) {
 	defer close(th.done)
+	run_guard(th.interp.runtime, th.run)
+}
+
+func (th *faulthandler_thread) run() {
 	for {
 		timer := time.NewTimer(th.timeout)
 		select {
@@ -1298,7 +1302,7 @@ func faulthandler_fatal_error_c_thread(ts *ThreadState, self Value) Value {
 
 	interp := ts.interp
 	tid := PyThread_start_new_thread(func(arg any) {
-		faulthandler_fatal_error_thread(interp)
+		run_guard(interp.runtime, func() { faulthandler_fatal_error_thread(interp) })
 	}, nil)
 	if tid == PYTHREAD_INVALID_THREAD_ID {
 		PyErr_SetString(ts, PyExc_RuntimeError, "unable to start the thread")
@@ -1307,7 +1311,11 @@ func faulthandler_fatal_error_c_thread(ts *ThreadState, self Value) Value {
 
 	/* wait until the thread completes: it will never occur, since Py_FatalError()
 	   exits the process immediately. */
-	<-lock
+	// orochi: or it ends the run, and this thread with it (runtime_end.go).
+	select {
+	case <-lock:
+	case <-run_end_event(ts):
+	}
 
 	return Py_None
 }

@@ -1719,8 +1719,16 @@ owns the objects, so an `Object` is a strong reference with no `Close`.
   holds for a lock of one run too when a finalizer of Go's or the hub of the signals takes it, as
   there is one goroutine for the finalizers of the process. A value that is made once for the
   process is made anew after a panic (`retryOnce`), or no interpreter starts any more with what is
-  half made (`failOnce`, for the static types); `sync.Once` alone would go on with it. The `orochi` command
-  is the whole process and ends with Go's report.
+  half made (`failOnce`, for the static types); `sync.Once` alone would go on with it. Two tests
+  read the source for locks that nothing deferred unlocks (`head_lock_test.go`,
+  `mutex_sections_test.go`). The `orochi` command is the whole process and ends with Go's report.
+- What runs for an interpreter on no thread of it (a goroutine of orochi's own, a timer, a
+  finalizer or a clean-up function of Go's) runs in `run_guard`, which ends the run of that
+  interpreter by a mistake. Work for several runs, as the delivery of a signal, has a boundary for
+  the step of each of them (`guardedRuns`). A mistake in what belongs to no run, or to one that has
+  ended and of which the host asks no more, is written to `os.Stderr`, once for the process. The
+  end of a run is made of parts (`endParts`), each of which is done although another one fails, and
+  a start that a mistake ends gives back what it had of the process (`PyRuntime_GiveUp`).
 - A thread that ends with the interpreter while it is in a call of a socket or a file leaves
   that open, as the call still uses the descriptor. The last such thread closes them
   (`leftOpen`).

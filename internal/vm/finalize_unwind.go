@@ -272,7 +272,7 @@ func (run *unwindRun) newRound() {
 // the thread waits with the GIL, as in gc.collect().
 func (run *unwindRun) collect(wait bool) {
 	if !wait {
-		go run.collect(true)
+		go run_guard_shared(func() { run.collect(true) }, run.startedBy)
 		return
 	}
 	done := false
@@ -298,9 +298,11 @@ func (run *unwindRun) collect(wait bool) {
 		})
 		if len(interps) != 0 {
 			for _, interp := range interps {
-				interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64, unwound: r})
+				run_guard(interp.runtime, func() {
+					interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64, unwound: r})
+				})
 			}
-			time.AfterFunc(unwindIdle, r.goOnWithout)
+			r.goOnLater()
 		}
 	}
 	done = true
@@ -312,6 +314,11 @@ func (r *unwindRound) look() {
 	for _, interp := range r.interps {
 		r.ran += interp.fin.unwindRan.Load()
 	}
+}
+
+// goOnLater calls goOnWithout after unwindIdle.
+func (r *unwindRound) goOnLater() {
+	time.AfterFunc(unwindIdle, func() { run_guard_shared(r.goOnWithout, r.run.startedBy) })
 }
 
 // goOnWithout goes on with the unwinding if there are interpreters that have not
@@ -328,7 +335,7 @@ func (r *unwindRound) goOnWithout() {
 	with_lock(&gcUnwind, func() {
 		before := r.ran
 		if r.look(); len(r.interps) != 0 && r.ran != before {
-			time.AfterFunc(unwindIdle, r.goOnWithout)
+			r.goOnLater()
 			return
 		}
 		more = len(r.interps) != 0 && r.run.next(false)

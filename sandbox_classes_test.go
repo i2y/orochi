@@ -546,7 +546,8 @@ func TestSandboxClasses(t *testing.T) {
 	counts := map[sbClass]int{}
 	var checks, fdChecks []string
 	for _, name := range names {
-		if name == "_stuck.wait" { // of the test binary (executor_main_test.go)
+		// Of the test binary (executor_main_test.go, internal_error_test.go).
+		if name == "_stuck.wait" || strings.HasPrefix(name, "_mistake.") {
 			continue
 		}
 		present[name] = true

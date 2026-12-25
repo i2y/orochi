@@ -116,6 +116,7 @@ func (gcstate *_gc_runtime_state) waitWeakrefCall(interp *Interpreter, call weak
 	}
 	var timer *time.Timer
 	timer = time.AfterFunc(weakrefWaitMax, func() {
+		// Without a boundary (run_guard) until scheduleGCAll: nothing in between can panic.
 		gcstate.weakrefMu.Lock()
 		over := w.timer == timer
 		if over {
@@ -124,7 +125,7 @@ func (gcstate *_gc_runtime_state) waitWeakrefCall(interp *Interpreter, call weak
 		}
 		gcstate.weakrefMu.Unlock()
 		if over {
-			scheduleGCAll(interp)
+			run_guard(interp.runtime, func() { scheduleGCAll(interp) })
 		}
 	})
 	w.timer = timer

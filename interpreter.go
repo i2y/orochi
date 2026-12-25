@@ -447,7 +447,8 @@ func (i *Interpreter) Close() error {
 // as fast as possible.
 //
 // The interpreter is closed in any case. When the end of ctx interrupted code
-// or left some out, the error wraps ctx.Err(); otherwise it is that of Close.
+// or left some out, the error wraps ctx.Err(), and that of a fault that ended the
+// interpreter too; otherwise it is that of Close.
 // Only a Run that is active, for which CloseContext returns an error at once
 // as Close does, leaves the interpreter open. While another goroutine closes
 // the interpreter, CloseContext waits for that, and the end of ctx interrupts
@@ -469,6 +470,8 @@ func (i *Interpreter) CloseContext(ctx context.Context) error {
 	switch {
 	case err != nil:
 		return err
+	case interrupted != nil && failed != nil && failed != errFlush:
+		return fmt.Errorf("orochi: interpreter close interrupted: %w; %w", interrupted, failed)
 	case interrupted != nil:
 		return fmt.Errorf("orochi: interpreter close interrupted: %w", interrupted)
 	}

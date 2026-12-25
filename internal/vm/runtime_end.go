@@ -376,6 +376,9 @@ func run_guard_shared(f func(), whose func() *_PyRuntimeState) {
 	f()
 }
 
+// no_run is the argument whose of run_guard_shared for what belongs to no run.
+func no_run() *_PyRuntimeState { return nil }
+
 // run_guard_of is run_guard for what does not keep the interpreter of wi that it works
 // for.
 func run_guard_of(wi weak.Pointer[Interpreter], f func()) {
@@ -385,6 +388,47 @@ func run_guard_of(wi weak.Pointer[Interpreter], f func()) {
 		}
 		return nil
 	})
+}
+
+// guardedRuns is run_guard for a walk over things of several runs with a lock of the
+// process held: a mistake with one of them ends its run and not the walk. Its zero value
+// is ready. end, which is called without the lock, ends the runs, as that takes locks of
+// theirs.
+type guardedRuns struct{ faults []guardedFault }
+
+type guardedFault struct {
+	interp weak.Pointer[Interpreter]
+	fault  *RunFault
+}
+
+// do calls f, a step of the walk that is for the run of the interpreter wi.
+func (g *guardedRuns) do(wi weak.Pointer[Interpreter], f func()) {
+	if !runsEnd.Load() {
+		f()
+		return
+	}
+	set := debug.SetPanicOnFault(true)
+	defer debug.SetPanicOnFault(set)
+	defer func() {
+		if r := recover(); r != nil {
+			fault, _ := fault_of(r, set, 0)
+			if fault == nil {
+				panic_again(r)
+			}
+			g.faults = append(g.faults, guardedFault{wi, fault})
+		}
+	}()
+	f()
+}
+
+func (g *guardedRuns) end() {
+	for _, f := range g.faults {
+		if interp := f.interp.Value(); interp != nil {
+			run_end_by(interp.runtime, f.fault)
+		} else {
+			report_fault(f.fault)
+		}
+	}
 }
 
 // guarded_cleanup returns f, a clean-up function of Go's (runtime.AddCleanup) for an
@@ -438,7 +482,7 @@ func report_fault(f *RunFault) {
 	if f.Mapped || !faultReported.CompareAndSwap(false, true) {
 		return
 	}
-	fmt.Fprintf(os.Stderr, "orochi: an internal error in the clean-up after an interpreter that has ended; the program goes on\n"+
+	fmt.Fprintf(os.Stderr, "orochi: an internal error in work that belongs to no interpreter, or to one that has ended; the program goes on\n"+
 		"panic: %v\n\n%s\n", f.Value, f.Stack)
 }
 

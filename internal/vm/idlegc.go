@@ -156,24 +156,29 @@ func idle_start(tstate *ThreadState, wake idleWaker) {
 // idle_stop ends what idle_start began for the interpreter of tstate, which
 // holds the GIL.
 func idle_stop(tstate *ThreadState) {
-	gil := tstate.interp.ceval.gil
-	MUTEX_LOCK(&gil.mutex)
-	c := gil.idle
-	if c == nil || c.tstate.interp != tstate.interp {
-		MUTEX_UNLOCK(&gil.mutex)
-		return
-	}
-	gil.idle = nil
-	MUTEX_UNLOCK(&gil.mutex)
-	c.timer.Stop()
-	MUTEX_LOCK(&gil.mutex)
-	closing := c.closing
-	MUTEX_UNLOCK(&gil.mutex)
-	if closing != nil {
+	if closing := idle_off(tstate.interp); closing != nil {
 		save := PyEval_SaveThread(tstate)
-		<-closing
+		select {
+		case <-closing:
+		case <-run_end_event(tstate):
+		}
 		PyEval_RestoreThread(save)
 	}
+}
+
+// idle_off ends the collections of interp. It returns what is closed when tick has
+// closed what it found, or nil.
+func idle_off(interp *Interpreter) (closing chan struct{}) {
+	gil := interp.ceval.gil
+	MUTEX_LOCK(&gil.mutex)
+	defer MUTEX_UNLOCK(&gil.mutex)
+	c := gil.idle
+	if c == nil || c.tstate.interp != interp {
+		return nil
+	}
+	gil.idle = nil
+	c.timer.Stop()
+	return c.closing
 }
 
 // idle_watch is called with the GIL when the program made something that
@@ -210,10 +215,10 @@ func idle_queue(interp *Interpreter) {
 		return
 	}
 	MUTEX_LOCK(&gil.mutex)
+	defer MUTEX_UNLOCK(&gil.mutex)
 	if c := gil.idle; c != nil && !c.armed && c.tstate.interp == interp && gil.locked.Load() == 0 {
 		c.arm()
 	}
-	MUTEX_UNLOCK(&gil.mutex)
 }
 
 // released counts a release of the GIL by tstate, which can be nil. The caller
@@ -238,26 +243,45 @@ func (c *idleCollector) arm() {
 
 // tick is the timer's function.
 func (c *idleCollector) tick(gil *_gil_runtime_state) {
+	run_guard(c.tstate.interp.runtime, func() {
+		if l, looks := c.look(gil); looks {
+			c.collect(gil, &l)
+		}
+	})
+}
+
+// idleLook is what one tick does.
+type idleLook struct {
+	// native says that closeNative closes what is found, queued that something is
+	// there to run, and collects that a collection is to look for it.
+	native, queued, collects bool
+	// added is that of the finalizerState before the look, and seen the number of the
+	// newest object then.
+	added, seen uint64
+}
+
+// look is the first part of tick, with the mutex of the GIL: it reports whether there
+// is something to do, and starts the timer again or stops it when there is not.
+func (c *idleCollector) look(gil *_gil_runtime_state) (l idleLook, looks bool) {
 	interp := c.tstate.interp
 	MUTEX_LOCK(&gil.mutex)
+	defer MUTEX_UNLOCK(&gil.mutex)
 	if gil.idle != c || gil.locked.Load() != 0 || run_has_ended(c.tstate) {
 		// The run is over, or a thread runs: it releases the GIL before
 		// the run is idle, which starts the timer.
 		c.armed = false
-		MUTEX_UNLOCK(&gil.mutex)
-		return
+		return l, false
 	}
 	c.sleeps = false
 	drops := c.drops - c.sampled
 	c.sampled = c.drops
-	native := c.wake == nil || c.wake.handler_waits() // closeNative closes what is found
-	ended := goCollections.ended.Load()               // before added, which has what they found
-	added := interp.fin.added.Load()
-	var queued bool
-	if !native {
-		queued = idle_queued(interp) || weakrefCallsWait(interp)
-	} else if added != c.closed { // else closeNative has left what is there
-		queued = interp.fin.nativeQueued()
+	l.native = c.wake == nil || c.wake.handler_waits() // closeNative closes what is found
+	ended := goCollections.ended.Load()                // before added, which has what they found
+	l.added = interp.fin.added.Load()
+	if !l.native {
+		l.queued = idle_queued(interp) || weakrefCallsWait(interp)
+	} else if l.added != c.closed { // else closeNative has left what is there
+		l.queued = interp.fin.nativeQueued()
 	}
 	wait := idle_interval
 	if c.opened.Swap(false) {
@@ -265,7 +289,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	}
 	if drops <= idle_drops {
 		wait = 0
-		if !queued {
+		if !l.queued {
 			wait = max(time.Until(c.next), 0)
 			if c.wake == nil {
 				wait = min(wait, idle_recheck)
@@ -275,9 +299,9 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 			}
 		}
 	}
-	if wait == 0 && !queued && c.wake == nil {
+	if wait == 0 && !l.queued && c.wake == nil {
 		// The mutex stands for the GIL, as for the sweep below.
-		served := c.swept.drops == c.drops && c.swept.added == added && ended > c.swept.begun
+		served := c.swept.drops == c.drops && c.swept.added == l.added && ended > c.swept.begun
 		if served { // by the collection of another run, which found nothing here
 			c.seen = c.swept.seen
 			c.backoff = idle_pause(c.backoff, 0)
@@ -285,43 +309,45 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		}
 		c.watch.Store(idleDropped(c.tstate, c.seen))
 		if served || !c.watch.Load() {
-			if c.armed = false; !interp.fin.idleEnds(added) {
+			if c.armed = false; !interp.fin.idleEnds(l.added) {
 				c.arm()
 			}
-			MUTEX_UNLOCK(&gil.mutex)
-			return
+			return l, false
 		}
-		idleBudget.mu.Lock()
-		if !idleBudget.allows(time.Now(), idle_burst, idle_share) {
-			wait = time.Second
-		}
-		idleBudget.mu.Unlock()
-		if wait > 0 && (c.swept.drops != c.drops || c.swept.added != added) {
-			c.sweep(added)
+		with_lock(&idleBudget.mu, func() {
+			if !idleBudget.allows(time.Now(), idle_burst, idle_share) {
+				wait = time.Second
+			}
+		})
+		if wait > 0 && (c.swept.drops != c.drops || c.swept.added != l.added) {
+			c.sweep(l.added)
 		}
 	}
 	if wait > 0 {
 		c.sleeps = wait > idle_interval
 		c.timer.Reset(wait)
-		MUTEX_UNLOCK(&gil.mutex)
-		return
+		return l, false
 	}
-	looks, seen := !queued, interp.fin.nextSeq
-	if looks {
+	l.collects, l.seen = !l.queued, interp.fin.nextSeq
+	if l.collects {
 		// No thread runs Python code while the mutex is held, so that the
 		// frames can be swept as with the GIL.
-		c.sweep(added)
+		c.sweep(l.added)
 	}
-	MUTEX_UNLOCK(&gil.mutex)
+	return l, true
+}
 
-	if looks {
+// collect does what look has found to do.
+func (c *idleCollector) collect(gil *_gil_runtime_state, l *idleLook) {
+	interp := c.tstate.interp
+	if l.collects {
 		start := startCollection()
 		collectGoGarbage()
 		_, took := start.took()
 		c.collections.Add(1)
-		added = interp.fin.added.Load()
-		if queued = interp.fin.nativeQueued(); !native {
-			queued = idle_queued(interp) || weakrefCallsWait(interp)
+		l.added = interp.fin.added.Load()
+		if l.queued = interp.fin.nativeQueued(); !l.native {
+			l.queued = idle_queued(interp) || weakrefCallsWait(interp)
 		}
 		pause, cost := idle_cost*took, time.Duration(0)
 		if c.wake == nil {
@@ -330,7 +356,7 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 			idleBudget.left -= took
 			idleBudget.mu.Unlock()
 		}
-		if queued {
+		if l.queued {
 			c.backoff = 0
 		} else {
 			c.backoff = idle_pause(c.backoff, cost)
@@ -339,32 +365,42 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		c.next = c.paid.Add(max(c.backoff-pause, 0))
 	}
 	closed := 0
-	if queued && native {
+	if l.queued && l.native {
 		closed = c.closeNative(gil) // of idle_queued: other finalizers stay queued
 	}
-
-	MUTEX_LOCK(&gil.mutex)
-	c.armed = false
-	if looks && closed == 0 {
-		c.seen = seen
-	} else if native && !looks {
-		c.closed = added
-	}
-	if gil.idle != c {
-		queued = false
-	} else if c.drops != c.sampled || closed > 0 || native && !looks || !interp.fin.idleEnds(added) {
-		c.arm()
-	}
-	MUTEX_UNLOCK(&gil.mutex)
-	if queued && !native {
+	if c.done(gil, l, closed) && l.queued && !l.native {
 		interp.fin.idleWake.Store(true)
 		if !c.wake.signal_wake() { // a signal has come since
-			MUTEX_LOCK(&gil.mutex)
-			if gil.idle == c && !c.armed {
-				c.arm()
-			}
-			MUTEX_UNLOCK(&gil.mutex)
+			c.armAgain(gil)
 		}
+	}
+}
+
+// done ends the tick, whose closeNative ran closed finalizers, and starts the timer
+// again if there can be more to do. It reports whether the run goes on.
+func (c *idleCollector) done(gil *_gil_runtime_state, l *idleLook, closed int) bool {
+	MUTEX_LOCK(&gil.mutex)
+	defer MUTEX_UNLOCK(&gil.mutex)
+	c.armed = false
+	if l.collects && closed == 0 {
+		c.seen = l.seen
+	} else if l.native && !l.collects {
+		c.closed = l.added
+	}
+	if gil.idle != c {
+		return false
+	}
+	if c.drops != c.sampled || closed > 0 || l.native && !l.collects || !c.tstate.interp.fin.idleEnds(l.added) {
+		c.arm()
+	}
+	return true
+}
+
+func (c *idleCollector) armAgain(gil *_gil_runtime_state) {
+	MUTEX_LOCK(&gil.mutex)
+	defer MUTEX_UNLOCK(&gil.mutex)
+	if gil.idle == c && !c.armed {
+		c.arm()
 	}
 }
 
@@ -387,14 +423,16 @@ func idle_pause(last, cost time.Duration) time.Duration {
 // closeNative closes what the last collection of a run without signals found,
 // unless the run is over. It returns the number of the finalizers that ran.
 func (c *idleCollector) closeNative(gil *_gil_runtime_state) (n int) {
+	closing := make(chan struct{})
 	MUTEX_LOCK(&gil.mutex)
-	if gil.idle != c {
-		MUTEX_UNLOCK(&gil.mutex)
+	goesOn := gil.idle == c
+	if goesOn {
+		c.closing = closing
+	}
+	MUTEX_UNLOCK(&gil.mutex)
+	if !goesOn {
 		return 0
 	}
-	closing := make(chan struct{})
-	c.closing = closing
-	MUTEX_UNLOCK(&gil.mutex)
 	// Deferred, as the end of the run can end this goroutine.
 	defer func() {
 		MUTEX_LOCK(&gil.mutex)
@@ -418,16 +456,7 @@ func (c *idleCollector) closeNative(gil *_gil_runtime_state) (n int) {
 // idle_end stops the collections of the interpreter of ts, whose run a memory
 // fault has ended (runtime_end.go). It does not wait for one that is under
 // way, which ends when it wants the GIL.
-func idle_end(ts *ThreadState) {
-	gil := ts.interp.ceval.gil
-	MUTEX_LOCK(&gil.mutex)
-	c := gil.idle
-	if c != nil && c.tstate.interp == ts.interp {
-		gil.idle = nil
-		c.timer.Stop()
-	}
-	MUTEX_UNLOCK(&gil.mutex)
-}
+func idle_end(ts *ThreadState) { idle_off(ts.interp) }
 
 // idle_queued reports whether finalizers or callbacks of weak references
 // of interp wait for a thread to run them (_Py_RunGC). Callbacks that wait until

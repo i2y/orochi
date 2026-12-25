@@ -653,7 +653,7 @@ func sighub_watch_sigprof() func() {
 			}
 			if m := atomic.LoadUint32(&signal_prof_count); m != n {
 				n = m
-				sighub_deliver(int(unix.SIGPROF), nil, false, siginfo_t{si_signo: int(unix.SIGPROF), si_code: SI_USER})
+				sighub_caught_one(int(unix.SIGPROF))
 			}
 		}
 	}()

@@ -572,11 +572,13 @@ func sighub_register(tstate *ThreadState) *_signals_runtime_state {
 	// A run that is dropped without _PySignal_Fini leaves the hub when it
 	// is collected.
 	runtime.AddCleanup(rt, func(key weak.Pointer[_PyRuntimeState]) {
-		sighub.mu.Lock()
-		defer sighub.mu.Unlock()
-		if state := sighub.runs[key]; state != nil {
-			sighub_unregister_locked(key, state)
-		}
+		run_guard_shared(func() {
+			sighub.mu.Lock()
+			defer sighub.mu.Unlock()
+			if state := sighub.runs[key]; state != nil {
+				sighub_unregister_locked(key, state)
+			}
+		}, no_run)
 	}, key)
 	return state
 }
@@ -916,8 +918,16 @@ func sighub_giveback(sig int) {
 // sighub_watch hands the signals that os/signal catches on c to the hub.
 func sighub_watch(sig int, c chan os.Signal) {
 	for range c {
-		sighub_deliver(sig, nil, false, siginfo_t{si_signo: sig, si_code: SI_USER})
+		sighub_caught_one(sig)
 	}
+}
+
+// sighub_caught_one delivers a signal that the process got. A mistake there that
+// belongs to no run does not end the goroutine that watches the signal.
+func sighub_caught_one(sig int) {
+	run_guard_shared(func() {
+		sighub_deliver(sig, nil, false, siginfo_t{si_signo: sig, si_code: SI_USER})
+	}, no_run)
 }
 
 // sighub_deliver gives a signal its action: C's signal_handler, and what
@@ -959,6 +969,8 @@ const (
 // is left to do and the Go function to call, with *info changed to that of the
 // sender.
 func sighub_act(sig int, target *_signals_runtime_state, directed bool, info *siginfo_t) (int, func(int, siginfo_t)) {
+	var runs guardedRuns // a mistake with the state of one run is that run's
+	defer runs.end()
 	sighub.mu.Lock()
 	defer sighub.mu.Unlock()
 	if directed && sighub.systemIgnored[sig] {
@@ -992,35 +1004,37 @@ func sighub_act(sig int, target *_signals_runtime_state, directed bool, info *si
 	}
 	var acting []sighub_acting
 	for _, state := range states {
-		// The system discards a signal that is held, or keeps it pending;
-		// Go's preemption signals are not kept (see the top of the file).
-		kept := !sig_discarded_when_blocked(sig, disp) &&
-			(directed || sig != int(unix.SIGURG))
-		if directed {
-			to := state.threads.main
-			if info.ts != nil {
-				to = PyThread_get_thread_ident(info.ts)
+		runs.do(state.interp, func() {
+			// The system discards a signal that is held, or keeps it pending;
+			// Go's preemption signals are not kept (see the top of the file).
+			kept := !sig_discarded_when_blocked(sig, disp) &&
+				(directed || sig != int(unix.SIGURG))
+			if directed {
+				to := state.threads.main
+				if info.ts != nil {
+					to = PyThread_get_thread_ident(info.ts)
+				}
+				if t := state.threads.peek(to); t.holds(sig) {
+					if kept {
+						t.pend.add(sig, *info)
+						state.fire_event()
+					}
+					return
+				}
+				main := info.ts == nil || info.ts.interp == nil || _Py_ThreadCanHandleSignals(info.ts, info.ts.interp)
+				acting = append(acting, sighub_acting{state, main, info.ts})
+				return
 			}
-			if t := state.threads.peek(to); t.holds(sig) {
+			to, waiter := state.threads.receiver(sig)
+			if to == sig_to_none {
 				if kept {
-					t.pend.add(sig, *info)
+					state.hold(sig, waiter, *info)
 					state.fire_event()
 				}
-				continue
+				return
 			}
-			main := info.ts == nil || info.ts.interp == nil || _Py_ThreadCanHandleSignals(info.ts, info.ts.interp)
-			acting = append(acting, sighub_acting{state, main, info.ts})
-			continue
-		}
-		to, waiter := state.threads.receiver(sig)
-		if to == sig_to_none {
-			if kept {
-				state.hold(sig, waiter, *info)
-				state.fire_event()
-			}
-			continue
-		}
-		acting = append(acting, sighub_acting{state, to == sig_to_main, nil})
+			acting = append(acting, sighub_acting{state, to == sig_to_main, nil})
+		})
 	}
 	if len(states) > 0 && len(acting) == 0 {
 		if chandler && !directed {
@@ -1041,9 +1055,11 @@ func sighub_act(sig int, target *_signals_runtime_state, directed bool, info *si
 	}
 	if handled {
 		for _, a := range acting {
-			if directed || a.state.has_python_handler(sig) {
-				signal_handler_trip(a.state, sig, a.main, a.to)
-			}
+			runs.do(a.state.interp, func() {
+				if directed || a.state.has_python_handler(sig) {
+					signal_handler_trip(a.state, sig, a.main, a.to)
+				}
+			})
 		}
 		return sig_action_done, nil
 	}

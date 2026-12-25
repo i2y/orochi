@@ -692,12 +692,14 @@ func finalizerEnqueue(wi weak.Pointer[Interpreter], o *Object, seq uint64) {
 // finalizerEnqueueMade is finalizerEnqueue for an object that the thread state
 // with the number maker has made.
 func finalizerEnqueueMade(wi weak.Pointer[Interpreter], o *Object, seq, maker uint64) {
-	interp := wi.Value()
-	if interp == nil || genFinishedForFinalizer(o) {
-		return
-	}
-	interp.fin.enqueue(interp, finQueued{o: o, seq: seq, maker: maker})
-	unwindQueued(interp)
+	run_guard_of(wi, func() {
+		interp := wi.Value()
+		if interp == nil || genFinishedForFinalizer(o) {
+			return
+		}
+		interp.fin.enqueue(interp, finQueued{o: o, seq: seq, maker: maker})
+		unwindQueued(interp)
+	})
 }
 
 // finalizerEnqueueAction queues action to run with the GIL on a thread of
@@ -710,11 +712,11 @@ func finalizerEnqueueMade(wi weak.Pointer[Interpreter], o *Object, seq, maker ui
 // of the objects it finds, as it runs their finalizers. Those with a lower
 // rank run first. runs says what action runs.
 func finalizerEnqueueAction(wi weak.Pointer[Interpreter], rank uint8, runs actionKind, action func(ts *ThreadState)) {
-	interp := wi.Value()
-	if interp == nil {
-		return
-	}
-	interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action, runs: runs})
+	run_guard_of(wi, func() {
+		if interp := wi.Value(); interp != nil {
+			interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8 + uint64(rank), action: action, runs: runs})
+		}
+	})
 }
 
 // finalizerReleaseRegistered records that an object of ts's interpreter has
@@ -993,7 +995,7 @@ func (fs *finalizerState) handOver(ts *ThreadState, took time.Duration) bool {
 		}
 	}
 	wake()
-	time.AfterFunc(took, wake)
+	time.AfterFunc(took, func() { run_guard_of(wi, wake) })
 	return true
 }
 
@@ -1045,9 +1047,7 @@ func (fs *finalizerState) next(ts *ThreadState) (q finQueued, ok bool) {
 			fs.deferred, waiting = true, true
 			continue
 		}
-		fs.mu.Lock()
-		defer fs.mu.Unlock()
-		return fs.take(i), true
+		return fs.takeNext(i), true
 	}
 	return finQueued{}, false
 }
@@ -1063,6 +1063,13 @@ func (fs *finalizerState) addBatch(list []finQueued) {
 		fs.batch = append(fs.batch, list...)
 	}
 	fs.batches++
+}
+
+// takeNext is take for a caller that does not hold mu.
+func (fs *finalizerState) takeNext(i int) finQueued {
+	fs.mu.Lock()
+	defer fs.mu.Unlock()
+	return fs.take(i)
 }
 
 // take takes the entry i off batch. The caller holds mu.
@@ -1114,8 +1121,10 @@ func (q *finQueued) empty() bool {
 // interrupt is due.
 func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 	if fs.finalizerQueueLen() != 0 {
-		fs.mu.Lock()
-		if !fs.running {
+		with_lock(&fs.mu, func() {
+			if fs.running {
+				return
+			}
 			for i := range fs.batch {
 				if fs.batch[i].dropPython() {
 					fs.batch[i] = finQueued{}
@@ -1127,8 +1136,7 @@ func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 			n := len(fs.queue)
 			fs.queue = slices.DeleteFunc(fs.queue, func(q finQueued) bool { return q.dropPython() })
 			fs.nqueued.Add(int32(len(fs.queue) - n))
-		}
-		fs.mu.Unlock()
+		})
 	}
 	dropPendingWeakrefCallbacks(ts.interp)
 }
@@ -1221,9 +1229,7 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 		if python && (ts.unwinds || after != nil && signalHandlersPending(ts)) {
 			continue // the finalizer before it had switched away, or a signal has arrived
 		}
-		fs.mu.Lock()
-		taken := fs.take(i)
-		fs.mu.Unlock()
+		taken := fs.takeNext(i)
 		if python && PyThreadState_CancelPending(ts) && taken.dropPython() {
 			ts.cancel.leftOut = true
 			n++

@@ -139,6 +139,9 @@ func TestInternalErrorClose(t *testing.T) {
 		"import atexit, _mistake\natexit.register(print, 'no')\natexit.register(_mistake.pointer)",
 		"import threading, _mistake\ndef f():\n    threading.main_thread().join()\n    _mistake.pointer()\nthreading.Thread(target=f, daemon=False).start()",
 		"import _mistake\nclass A:\n    def __del__(self, f=_mistake.pointer): f()\na = A()",
+		"import _mistake, weakref\nclass A: pass\na = A()\nweakref.finalize(a, _mistake.pointer)",
+		"import _mistake, sys\nclass O:\n    closed = False\n    def flush(self): _mistake.pointer()\nsys.stdout = O()",
+		"import warnings; warnings.simplefilter('ignore')\nfrom concurrent import interpreters\ni = interpreters.create()\ni.exec('import atexit, _mistake; atexit.register(_mistake.pointer)')",
 	} {
 		for _, limit := range []bool{false, true} {
 			it := startTestInterpreter(t, nil)

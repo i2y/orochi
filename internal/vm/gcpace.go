@@ -54,6 +54,10 @@ func PyMem_SetGCPercent(percent int) {
 // and re-arms itself.
 func gcPaceCycle(sentinel *gcPaceSentinel) {
 	defer runtime.SetFinalizer(sentinel, gcPaceCycle)
+	run_guard_shared(gc_pace_cycle, no_run)
+}
+
+func gc_pace_cycle() {
 	gcPace.Lock()
 	defer gcPace.Unlock()
 	percent := gcPace.base
