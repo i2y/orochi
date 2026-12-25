@@ -640,3 +640,56 @@ while "called" not in log: pass
 print(sorted(log), g.dead)
 `, "['begin', 'called']\n['begin', 'called', 'end'] True\n['begin', 'called', 'end'] True\n")
 }
+
+// TestResultsThatWaitForHandlers: the result of a call waits for the signal handler
+// that runs at its end. The handler switches away, and another greenlet has a
+// result that waits: each keeps its own, and both hold the exports of their buffers.
+func TestResultsThatWaitForHandlers(t *testing.T) {
+	checkOutput(t, `
+import _thread, functools, operator, signal
+from greenlet import greenlet, getcurrent
+
+# A call that asks for the signal handler and gives a view of b, to which nothing
+# else refers.
+def view(b):
+    return functools.partial(next, map(memoryview, map(operator.itemgetter(1), zip(map(_thread.interrupt_main, [signal.SIGINT]), [b]))))
+
+def resize(who, b):
+    try:
+        b.append(1)
+        print(who, 'resized')
+    except BufferError as e:
+        print(who, e)
+
+def handler(*args):
+    if getcurrent() is main:
+        print('handler of main')
+        other.switch()
+        resize('main', b2)
+    else:
+        print('handler of other')
+        resize('other', b1)
+        main.switch()
+
+def call(f):
+    r = f()
+    return bytes(r)
+
+main = getcurrent()
+other = greenlet(lambda: print('other', call(view(b2))))
+b1, b2 = bytearray(b'one'), bytearray(b'two')
+signal.signal(signal.SIGINT, handler)
+print('main', call(view(b1)))
+resize('main', b1)
+other.switch()
+resize('main', b2)
+`, `handler of main
+handler of other
+other Existing exports of data: object cannot be re-sized
+main Existing exports of data: object cannot be re-sized
+main b'one'
+main resized
+other b'two'
+main resized
+`)
+}

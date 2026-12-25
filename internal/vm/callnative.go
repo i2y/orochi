@@ -285,10 +285,13 @@ func callNativeFast(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.In
 			return nativeCallFail
 		}
 	}
-	regStore(regs, in.A, res)
-	if pendingBreaker(ts) && check_periodics_after_native(ts) != 0 {
-		return nativeCallFail
+	if pendingBreaker(ts) {
+		if storeAfterNative(ts, regs, in.A, res) != 0 {
+			return nativeCallFail
+		}
+		return nativeCallHit
 	}
+	regStore(regs, in.A, res)
 	return nativeCallHit
 }
 
@@ -418,10 +421,13 @@ func callNativeRun(ts *ThreadState, frame *_PyInterpreterFrame, pc int, in *byte
 			return nativeCallFail, ts
 		}
 	}
-	regStore(regs, in.A, res)
-	if pendingBreaker(ts) && check_periodics_after_native(ts) != 0 {
-		return nativeCallFail, ts
+	if pendingBreaker(ts) {
+		if storeAfterNative(ts, regs, in.A, res) != 0 {
+			return nativeCallFail, ts
+		}
+		return nativeCallHit, ts
 	}
+	regStore(regs, in.A, res)
 	return nativeCallHit, ts
 }
 

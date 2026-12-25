@@ -978,8 +978,9 @@ resume:
 					if res.IsNULL() {
 						goto fail
 					}
-					regs[next.A] = res
-					if ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+					if !ts.evalBreaker() {
+						regs[next.A] = res
+					} else if storeAfterPeriodics(ts, pc, regs, next.A, res) != 0 {
 						goto fail
 					}
 				}
@@ -1878,9 +1879,12 @@ resume:
 					}
 					continue
 				}
-				regs[in.A] = next
 				if branches {
+					// The callback comes before the store in C, and a jump of
+					// its own leaves the item out.
+					n := ts.holdResult(next)
 					dest := monitoringJump(ts, frame, PY_MONITORING_EVENT_BRANCH_LEFT, pc, pc+1)
+					ts.dropResults(n)
 					if dest < 0 {
 						pc = ^dest
 						mode = loopUnwind
@@ -1891,6 +1895,7 @@ resume:
 						continue
 					}
 				}
+				regs[in.A] = next
 
 			case bytecode.OpGetYieldFromIter: // GET_YIELD_FROM_ITER
 				iterable := regs[in.B]
@@ -2357,11 +2362,12 @@ resume:
 						fast = true
 					}
 					if fast {
-						regs[in.A] = res
 						// orochi applies this fast path without CPython's adaptive
 						// specialization, so it keeps the unspecialized CALL's
 						// periodic check. CALL_STR_1 has one in CPython too.
-						if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, pc) != 0 {
+						if !plainCall || !ts.evalBreaker() {
+							regs[in.A] = res
+						} else if storeAfterPeriodics(ts, pc, regs, in.A, res) != 0 {
 							goto fail
 						}
 						pc++
@@ -2377,8 +2383,9 @@ resume:
 					if res.IsNULL() {
 						goto fail
 					}
-					regs[in.A] = res
-					if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, pc) != 0 {
+					if !plainCall || !ts.evalBreaker() {
+						regs[in.A] = res
+					} else if storeAfterPeriodics(ts, pc, regs, in.A, res) != 0 {
 						goto fail
 					}
 					pc++
@@ -2394,8 +2401,9 @@ resume:
 						if res.IsNULL() {
 							goto fail
 						}
-						regs[in.A] = res
-						if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, pc) != 0 {
+						if !plainCall || !ts.evalBreaker() {
+							regs[in.A] = res
+						} else if storeAfterPeriodics(ts, pc, regs, in.A, res) != 0 {
 							goto fail
 						}
 						pc++
@@ -2456,8 +2464,9 @@ resume:
 						if res.IsNULL() {
 							goto fail
 						}
-						regs[in.A] = res
-						if plainCall && ts.evalBreaker() && check_periodics_at_end(ts, pc) != 0 {
+						if !plainCall || !ts.evalBreaker() {
+							regs[in.A] = res
+						} else if storeAfterPeriodics(ts, pc, regs, in.A, res) != 0 {
 							goto fail
 						}
 						pc++
@@ -2489,7 +2498,6 @@ resume:
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
 				}
-				regs[in.A] = res
 				// _CHECK_PERIODIC, the end of CALL, which a call C inlines
 				// leaves out: C inlines the call of any Python function
 				// (that of a generator function returns its generator
@@ -2499,9 +2507,11 @@ resume:
 				if plainCall && ts.evalBreaker() &&
 					!(Py_IS_TYPE(callable, &PyFunction_Type) &&
 						isFunc(asFunction(callable).vectorcall, _PyFunction_Vectorcall)) {
-					if check_periodics_at_end(ts, pc) != 0 {
+					if storeAfterPeriodics(ts, pc, regs, in.A, res) != 0 {
 						goto fail
 					}
+				} else {
+					regs[in.A] = res
 				}
 
 			case bytecode.OpCallEx: // CALL_FUNCTION_EX
@@ -2631,12 +2641,11 @@ resume:
 				if runsGeneric(code, instrs) && monitoringFinishCCall(ts, frame, pc, false) {
 					goto fail
 				}
-				regs[in.A] = res
 				// _CHECK_PERIODIC
-				if ts.evalBreaker() {
-					if _Py_HandlePending(ts) != 0 {
-						goto fail
-					}
+				if !ts.evalBreaker() {
+					regs[in.A] = res
+				} else if storeAfterPeriodics(ts, pc, regs, in.A, res) != 0 {
+					goto fail
 				}
 
 			case bytecode.OpLoadBuildClass: // LOAD_BUILD_CLASS

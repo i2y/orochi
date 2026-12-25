@@ -1364,12 +1364,55 @@ func check_periodics_at_end(ts *ThreadState, pc int) int {
 	return _Py_HandlePending(ts)
 }
 
-// check_periodics_after_native is check_periodics_at_end for the CALL that the
-// current frame is at.
+// storeAfterPeriodics ends the CALL at pc of the current frame when the eval
+// breaker is set: the periodic check, and then the store of the result res in
+// regs[a], when the check has not failed. A signal handler can raise here, and
+// it can read the variables of the frame: neither may find the result in a
+// variable, where C's STORE_FAST has not put it yet.
 //
 //go:noinline
-func check_periodics_after_native(ts *ThreadState) int {
-	return check_periodics_at_end(ts, ts.currentFrame.instrPtr)
+func storeAfterPeriodics(ts *ThreadState, pc int, regs []Value, a int32, res Value) int {
+	n := ts.holdResult(res)
+	err := check_periodics_at_end(ts, pc)
+	ts.dropResults(n)
+	if err == 0 {
+		regs[a] = res
+	}
+	return err
+}
+
+// storeAfterNative is storeAfterPeriodics for the CALL that the current frame
+// is at.
+//
+//go:noinline
+func storeAfterNative(ts *ThreadState, regs []Value, a int32, res Value) int {
+	return storeAfterPeriodics(ts, ts.currentFrame.instrPtr, regs, a, res)
+}
+
+// check_periodics_after_native is the periodic check at the end of the CALL that
+// the current frame is at, whose result res nothing stores.
+//
+//go:noinline
+func check_periodics_after_native(ts *ThreadState, res Value) int {
+	n := ts.holdResult(res)
+	err := check_periodics_at_end(ts, ts.currentFrame.instrPtr)
+	ts.dropResults(n)
+	return err
+}
+
+// holdResult keeps res, the result of an instruction that has not stored it yet,
+// where the scan for the exports of a buffer sees it (memoryview_scan.thread):
+// C has it on the stack of the frame. dropResults of what it returns ends that.
+func (ts *ThreadState) holdResult(res Value) int {
+	n := len(ts.heldResults)
+	ts.heldResults = append(ts.heldResults, res)
+	return n
+}
+
+// dropResults forgets the results that are held since holdResult returned n.
+func (ts *ThreadState) dropResults(n int) {
+	clear(ts.heldResults[n:])
+	ts.heldResults = ts.heldResults[:n]
 }
 
 /* Do periodic things, like check for signals and async I/0.

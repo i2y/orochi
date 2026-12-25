@@ -192,7 +192,7 @@ func callHandle(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Instr,
 		return nativeCallInside
 	}
 	res := PyObject_Vectorcall(ts, callback, asTuple(args).ObItem, nil)
-	if _PyContext_Exit(ts, ctx) != 0 || res.IsNULL() || pendingBreaker(ts) && check_periodics_after_native(ts) != 0 {
+	if _PyContext_Exit(ts, ctx) != 0 || res.IsNULL() || pendingBreaker(ts) && check_periodics_after_native(ts, res) != 0 {
 		return nativeCallInside
 	}
 	if next.special != 0 || ts.evalBreakerBits.Load() != 0 {

@@ -1025,8 +1025,27 @@ func (s *memoryview_scan) frame(frame *_PyInterpreterFrame, near bool) bool {
 	return false
 }
 
-// thread scans the chains of frames of ts, innermost to outermost.
+// held scans results that wait for their store (holdResult).
+func (s *memoryview_scan) held(results []Value, near bool) bool {
+	for _, res := range results {
+		if s.variable(res, near) {
+			return true
+		}
+	}
+	return false
+}
+
+// thread scans the results that ts holds for instructions, and the chains of its
+// frames, innermost to outermost.
 func (s *memoryview_scan) thread(ts *ThreadState, near bool) bool {
+	if s.held(ts.heldResults, near) {
+		return true
+	}
+	for r := range ts.waitingGreenlets {
+		if s.held(r.heldResults, near) {
+			return true
+		}
+	}
 	for top := range ts.frameChains {
 		for frame := top; frame != nil; frame = frame.previous {
 			if s.frame(frame, near) {

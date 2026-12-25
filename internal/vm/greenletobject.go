@@ -199,6 +199,10 @@ type greenletRegs struct {
 	// is in: each call closes those that are after its first.
 	sandboxPins []int
 
+	// heldResults are the results of instructions that wait for a signal handler
+	// or a callback, which has switched away (holdResult).
+	heldResults []Value
+
 	// blocked are the calls that the cancellation of the Run ends in their own
 	// way (cancel_block), and sqliteCalls those of SQLite: each is ended by the
 	// greenlet that began it. sqliteCallbacks are the connections that called the
@@ -250,6 +254,10 @@ func (r *greenletRegs) save(ts *ThreadState, cleared bool) {
 	if ts.sandboxPins != nil {
 		r.sandboxPins = ts.sandboxPins
 		ts.sandboxPins = nil
+	}
+	if len(ts.heldResults) != 0 {
+		r.heldResults = ts.heldResults
+		ts.heldResults = nil
 	}
 	if c := cancel_waiting(ts); c != nil && c.blocked != nil { // only the thread changes it
 		r.blocked = cancel_takeBlocked(ts)
@@ -304,6 +312,9 @@ func (r *greenletRegs) load(ts *ThreadState, cleared bool) {
 	}
 	if r.sandboxPins != nil {
 		ts.sandboxPins = r.sandboxPins
+	}
+	if r.heldResults != nil {
+		ts.heldResults = r.heldResults
 	}
 	ts.whatFrame, ts.whatEvent = r.whatFrame, r.whatEvent
 	if r.blocked != nil {

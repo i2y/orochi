@@ -643,6 +643,10 @@ type ThreadState struct {
 	// aotArgs is the buffer of aotArgs (aot_callx.go).
 	aotArgs []Value
 
+	// heldResults are the results of instructions that run a callback or a
+	// signal handler before they store them (holdResult in ceval_gil.go).
+	heldResults []Value
+
 	// sortState is the MergeState that the thread's next list.sort uses
 	// (list_sort_impl).
 	sortState *MergeState

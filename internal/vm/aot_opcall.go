@@ -152,8 +152,9 @@ func aotCallAdaptive(ts *ThreadState, frame *AOTFrame, code *PyCodeObject, pc in
 		if res.IsNULL() {
 			return NULL
 		}
-		regs[out] = res
-		if periodic && !inline && ts.evalBreaker() && check_periodics_at_end(ts, pc) != 0 {
+		if !periodic || inline || !ts.evalBreaker() {
+			regs[out] = res
+		} else if storeAfterPeriodics(ts, pc, regs, out, res) != 0 {
 			return NULL
 		}
 		return res
@@ -314,9 +315,10 @@ func AOTCallEx(ts *ThreadState, frame *AOTFrame, pc int) Value {
 	if res.IsNULL() {
 		return NULL
 	}
-	regs[out] = res
 	// _CHECK_PERIODIC
-	if ts.evalBreaker() && _Py_HandlePending(ts) != 0 {
+	if !ts.evalBreaker() {
+		regs[out] = res
+	} else if storeAfterPeriodics(ts, pc, regs, out, res) != 0 {
 		return NULL
 	}
 	return res
