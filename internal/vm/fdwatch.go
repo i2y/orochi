@@ -14,7 +14,10 @@
 
 package vm
 
-import "sync"
+import (
+	"sync"
+	"weak"
+)
 
 // The events of a descriptor, with the values of selectors.EVENT_READ and
 // EVENT_WRITE.
@@ -33,6 +36,8 @@ type FDEvent struct {
 // interpreter that made it.
 type FDWatcher struct {
 	poller fdPoller
+	// interp is the interpreter that made it.
+	interp weak.Pointer[Interpreter]
 	// c delivers once for each Arm, when there are events to Take.
 	c chan struct{}
 	// arm makes the goroutine wait once; closing it ends the goroutine,
@@ -56,7 +61,7 @@ type FDWatcher struct {
 // NewFDWatcher returns a watcher without descriptors, or nil with OSError
 // set.
 func NewFDWatcher(ts *ThreadState) *FDWatcher {
-	w := &FDWatcher{c: make(chan struct{}, 1)}
+	w := &FDWatcher{c: make(chan struct{}, 1), interp: interpreterWeakPointer(ts.interp)}
 	if errno := w.poller.open(); errno != 0 {
 		PyErr_SetFromErrno(ts, PyExc_OSError, errno)
 		return nil
@@ -135,26 +140,26 @@ func (w *FDWatcher) Arm() {
 // run is the goroutine of w.
 func (w *FDWatcher) run() {
 	defer close(w.done)
-	var buf []FDEvent
-	for range w.arm {
-		buf = w.poller.wait(buf[:0], true)
-		w.mu.Lock()
-		w.found = append(w.found[:0], buf...)
-		w.mu.Unlock()
-		w.c <- struct{}{}
-	}
+	run_guard_of(w.interp, func() {
+		var buf []FDEvent
+		for range w.arm {
+			buf = w.poller.wait(buf[:0], true)
+			with_lock(&w.mu, func() { w.found = append(w.found[:0], buf...) })
+			w.c <- struct{}{}
+		}
+	})
 }
 
 // Take appends to buf the events that C announced, and disarms w.
 func (w *FDWatcher) Take(buf []FDEvent) []FDEvent {
-	w.mu.Lock()
-	for _, e := range w.found {
-		if _, dropped := w.dropped[e.FD]; !dropped {
-			buf = append(buf, e)
+	with_lock(&w.mu, func() {
+		for _, e := range w.found {
+			if _, dropped := w.dropped[e.FD]; !dropped {
+				buf = append(buf, e)
+			}
 		}
-	}
-	w.found = w.found[:0]
-	w.mu.Unlock()
+		w.found = w.found[:0]
+	})
 	clear(w.dropped)
 	w.armed = false
 	return buf

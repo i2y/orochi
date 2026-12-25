@@ -263,17 +263,19 @@ func (set *sqliteStmtSet) tryLater(ts *ThreadState) {
 	}
 	wi := interpreterWeakPointer(ts.interp)
 	time.AfterFunc(set.delay, func() {
-		interp := wi.Value()
-		if interp == nil {
-			return
-		}
-		interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8, runs: runs, action: func(ts *ThreadState) {
-			set.retries = false
-			set.releaseLater(ts, 0)
-			if len(set.later) != 0 {
-				set.tryLater(ts)
+		run_guard_of(wi, func() {
+			interp := wi.Value()
+			if interp == nil {
+				return
 			}
-		}})
+			interp.fin.enqueue(interp, finQueued{seq: math.MaxUint64 - math.MaxUint8, runs: runs, action: func(ts *ThreadState) {
+				set.retries = false
+				set.releaseLater(ts, 0)
+				if len(set.later) != 0 {
+					set.tryLater(ts)
+				}
+			}})
+		})
 	})
 }
 

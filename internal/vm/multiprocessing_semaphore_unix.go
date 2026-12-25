@@ -90,7 +90,7 @@ func multiprocessingSemlock_acquire_impl(ts *ThreadState, self *SemLockObject, b
 			if delay < 10*time.Millisecond {
 				delay *= 2
 			}
-			if e.interrupted() {
+			if e.interrupted() || run_has_ended(ts) {
 				PyEval_RestoreThread(save)
 				if PyErr_CheckSignals(ts) != 0 {
 					return NULL
@@ -222,9 +222,9 @@ func multiprocessingNewSemLockObject(ts *ThreadState, typ *TypeObject, handle ui
 
 	// orochi: semlock_dealloc's SEM_CLOSE. The descriptor number is the
 	// cleanup argument, so the cleanup does not keep the object reachable.
-	runtime.AddCleanup(self, func(handle uintptr) {
+	runtime.AddCleanup(self, guarded_cleanup(ts, func(handle uintptr) {
 		multiprocessingSemCloseHandle(handle)
-	}, handle)
+	}), handle)
 	return selfv
 }
 

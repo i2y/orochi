@@ -1403,9 +1403,12 @@ func interpreterWeakPointer(interp *Interpreter) weak.Pointer[Interpreter] {
 // list has weak references with callbacks, and schedules a collection
 // (_Py_ScheduleGC) on each thread state of the interpreter.
 func weakrefListCleanup(list *weakrefList) {
-	if !list.hasCallbacks.Load() {
-		return
+	if list.hasCallbacks.Load() {
+		run_guard_of(list.interp, list.collected)
 	}
+}
+
+func (list *weakrefList) collected() {
 	interp := list.interp.Value()
 	if interp == nil {
 		return

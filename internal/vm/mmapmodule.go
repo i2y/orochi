@@ -1439,7 +1439,7 @@ func new_mmap_object(ts *ThreadState, type_ *TypeObject, args *TupleObject, kwdi
 
 	// orochi: see mmap_cleanup. The thread can end when it takes the GIL
 	// below (runtime_end.go).
-	runtime.AddCleanup(m_obj, mmap_cleanup, m_obj.resource)
+	runtime.AddCleanup(m_obj, guarded_cleanup(ts, mmap_cleanup), m_obj.resource)
 	_save := PyEval_SaveThread(ts)
 	data, err := unix.Mmap(fd, offset, map_size, prot, flags)
 	if err == nil {

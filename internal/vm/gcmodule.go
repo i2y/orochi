@@ -265,7 +265,8 @@ func startFrameSweepSentinel(interp *Interpreter) {
 // frameSweepCycle runs once per Go GC cycle and re-arms itself. It must not
 // run Python code or sweep frames here: it neither holds the GIL nor runs
 // on a Python thread. It also checks the memory limit (memlimit.go) and lowers
-// the base of the unwindings (finalize_unwind.go).
+// the base of the unwindings (finalize_unwind.go). A mistake in one of these ends
+// the run of interp and does not keep the others from their turn.
 func frameSweepCycle(sentinel *frameSweepSentinel) {
 	if !interp_is_open(sentinel.interp) {
 		return
@@ -274,11 +275,14 @@ func frameSweepCycle(sentinel *frameSweepSentinel) {
 	if interp == nil {
 		return
 	}
-	_Py_set_eval_breaker_bit_all(interp, _PY_FRAME_SWEEP_BIT)
-	mem_cycle(interp)
-	unwindCycle()
-	interp.gc.weakrefGC.cycled(interp.gc.weakrefGC.made.Load())
-	runtime.SetFinalizer(sentinel, frameSweepCycle)
+	defer runtime.SetFinalizer(sentinel, frameSweepCycle)
+	rt := interp.runtime
+	run_guard(rt, func() {
+		_Py_set_eval_breaker_bit_all(interp, _PY_FRAME_SWEEP_BIT)
+		interp.gc.weakrefGC.cycled(interp.gc.weakrefGC.made.Load())
+	})
+	run_guard(rt, func() { mem_cycle(interp) })
+	run_guard(rt, unwindCycle)
 }
 
 // _PyGC_Init makes gc.garbage and gc.callbacks of interp.

@@ -327,7 +327,7 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 	_ = sizehint
 
 	// orochi: see the header.
-	runtime.AddCleanup(self, pyepoll_cleanup, self.pyEpoll_fds)
+	runtime.AddCleanup(self, guarded_cleanup(ts, pyepoll_cleanup), self.pyEpoll_fds)
 	opened.taken()
 
 	return valueOf(self)

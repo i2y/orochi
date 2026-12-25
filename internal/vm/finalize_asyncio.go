@@ -174,9 +174,11 @@ func (fs *finalizerState) armSentinel(ts *ThreadState) {
 	fs.sentinel = true
 	wi := interpreterWeakPointer(ts.interp)
 	runtime.SetFinalizer(&gcSentinel{}, func(*gcSentinel) {
-		if interp := wi.Value(); interp != nil {
-			interp.fin.enqueue(interp, finQueued{collected: true})
-		}
+		run_guard_of(wi, func() {
+			if interp := wi.Value(); interp != nil {
+				interp.fin.enqueue(interp, finQueued{collected: true})
+			}
+		})
 	})
 }
 

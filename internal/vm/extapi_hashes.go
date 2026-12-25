@@ -52,7 +52,7 @@ func RunInterruptible(ts *ThreadState, f func()) bool {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		f()
+		run_guard(ts.interp.runtime, f)
 	}()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()

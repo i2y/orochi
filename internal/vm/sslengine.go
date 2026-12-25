@@ -110,61 +110,57 @@ const sslOpWorkerIdleTimeout = time.Millisecond
 // record apiece; starting a goroutine for every record dominated localhost
 // throughput. The idle timeout keeps the worker bounded even when its Python
 // object is dropped without close.
-func (s *sslOpSlot) waitForTask() (*sslOpTask, bool) {
+func (s *sslOpSlot) waitForTask() *sslOpTask {
 	timer := time.NewTimer(sslOpWorkerIdleTimeout)
 	for {
 		select {
 		case <-s.signal:
-			s.mu.Lock()
-			task := s.task
-			if task != nil {
-				s.task = nil
-				s.mu.Unlock()
-				if !timer.Stop() {
-					select {
-					case <-timer.C:
-					default:
-					}
-				}
-				return task, true
+			if task := s.takeTask(false); task != nil {
+				timer.Stop()
+				return task
 			}
-			s.mu.Unlock()
 		case <-timer.C:
-			s.mu.Lock()
-			if s.task == nil {
-				s.workerActive = false
-				s.mu.Unlock()
-				return nil, false
-			}
-			task := s.task
-			s.task = nil
-			s.mu.Unlock()
-			return task, true
+			return s.takeTask(true)
 		}
 	}
 }
 
-func (s *sslOpSlot) runWorker(first *sslOpTask) {
-	for task := first; task != nil; {
-		s.finish(task.op, task.fn())
+// takeTask returns the task that waits for the worker, or nil: then, with ends, the
+// worker ends.
+func (s *sslOpSlot) takeTask(ends bool) *sslOpTask {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	task := s.task
+	s.task = nil
+	if task == nil && ends {
+		s.workerActive = false
+	}
+	return task
+}
 
-		var ok bool
-		task, ok = s.waitForTask()
-		if !ok {
-			return
+// runWorker is the goroutine of the slot's worker. A mistake in a task ends the run
+// of the interpreter of wi, and then the task, for the threads that wait for it.
+func (s *sslOpSlot) runWorker(first *sslOpTask, wi weak.Pointer[Interpreter]) {
+	task := first
+	run_guard_of(wi, func() {
+		for ; task != nil; task = s.waitForTask() {
+			s.finish(task.op, task.fn())
 		}
+	})
+	if task != nil && !task.op.finished.Load() {
+		s.finish(task.op, sslOpResult{err: net.ErrClosed})
 	}
 }
 
 // finish ends op, an operation of the slot, with res.
 func (s *sslOpSlot) finish(op *sslPendingOp, res sslOpResult) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	op.result = res
 	op.finished.Store(true)
 	if op.done != nil {
 		close(op.done)
 	}
-	s.mu.Unlock()
 }
 
 // doneChan returns the channel that is closed when op, an operation of the
@@ -185,7 +181,7 @@ func (s *sslOpSlot) doneChan(op *sslPendingOp) <-chan struct{} {
 // the slot has none, it starts one of kind, which runs the function that
 // start returns: start runs only then, under the slot's lock. With here, the
 // caller and the threads that wait for the operation run it (stepOp).
-func (s *sslOpSlot) getOrStart(kind sslOpKind, here bool, start func() func() sslOpResult) (*sslPendingOp, bool) {
+func (s *sslOpSlot) getOrStart(ts *ThreadState, kind sslOpKind, here bool, start func() func() sslOpResult) (*sslPendingOp, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.op != nil {
@@ -210,16 +206,16 @@ func (s *sslOpSlot) getOrStart(kind sslOpKind, here bool, start func() func() ss
 		s.signal = make(chan struct{}, 1)
 	}
 	s.workerActive = true
-	go s.runWorker(task)
+	go s.runWorker(task, interpreterWeakPointer(ts.interp))
 	return op, true
 }
 
 func (s *sslOpSlot) collect(op *sslPendingOp) sslOpResult {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.op == op {
 		s.op = nil
 	}
-	s.mu.Unlock()
 	return op.result
 }
 
@@ -1594,11 +1590,11 @@ func sslNewEngine(ts *ThreadState, ctxv Value, serverSide bool, hostname string,
 		e.conn = tls.Server(transport, cfg)
 	}
 	obj.engine = e
-	runtime.AddCleanup(objv.O, func(e *sslEngine) {
+	runtime.AddCleanup(objv.O, guarded_cleanup(ts, func(e *sslEngine) {
 		if e != nil && e.transport != nil {
 			_ = e.transport.Close()
 		}
-	}, e)
+	}), e)
 	if !Is(owner, Py_None) {
 		if sslSocketOwnerSet(ts, objv, owner, nil) < 0 {
 			return NULL
@@ -1960,11 +1956,13 @@ func (e *sslEngine) inputUnchanged() bool {
 // when the cancellation of its Run moves on (nil without one), or raised
 // true when the cancellation interrupts the wait at once (cancel.go). The
 // engine itself needs no input for long, but an operation can wait for
-// another thread that reads the socket, or that runs the SNI callback.
+// another thread that reads the socket, or that runs the SNI callback. The event of
+// a Run without a cancellation is the end of its run: that thread can have ended
+// with it.
 func sslCancelEvent(ts *ThreadState) (event <-chan struct{}, raised bool) {
 	c, stage, pre := cancel_wait(ts)
 	if c == nil {
-		return nil, false
+		return run_end_event(ts), false
 	}
 	event = c.hub.event()
 	if (pre || cancel_moved(c, stage)) && _PyThreadState_CheckCancel(ts) != 0 {
@@ -2214,7 +2212,7 @@ func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctx *PySSLContext) *tl
 // SSL_shutdown. sends is whether the caller sends the pending output: all
 // but SSL_read do (see sslEngine.flushOutput).
 func (e *sslEngine) runInputOperation(ts *ThreadState, kind sslOpKind, line int, sends bool, fn func() sslOpResult) (sslOpResult, bool) {
-	op, compatible := e.input.getOrStart(kind, kind == sslOpRead && e.handshakeComplete(), func() func() sslOpResult { return fn })
+	op, compatible := e.input.getOrStart(ts, kind, kind == sslOpRead && e.handshakeComplete(), func() func() sslOpResult { return fn })
 	if !compatible {
 		return sslOpResult{err: errSSLWouldBlock}, false
 	}
@@ -2554,7 +2552,7 @@ func sslSocketWrite(ts *ThreadState, self Value, data []byte) Value {
 			return NULL
 		}
 		here := handshakeComplete && e.sslWritesHere(len(data))
-		op, compatible := e.output.getOrStart(sslOpWrite, here, func() func() sslOpResult {
+		op, compatible := e.output.getOrStart(ts, sslOpWrite, here, func() func() sslOpResult {
 			if !handshakeComplete {
 				// SSL_write in init runs the handshake and takes no data
 				// until it is done (ssl3_write_bytes): a call that wants

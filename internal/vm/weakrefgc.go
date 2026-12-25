@@ -209,20 +209,16 @@ func (s *weakrefGCState) start(ts *ThreadState) {
 		if !paid {
 			// The program has paid for it by what it has allocated.
 		} else if own {
-			weakrefGC.mu.Lock()
-			weakrefGC.budget.left -= took
-			weakrefGC.mu.Unlock()
+			with_lock(&weakrefGC.mu, func() { weakrefGC.budget.left -= took })
 		} else {
-			idleBudget.mu.Lock()
-			idleBudget.left -= took
-			idleBudget.mu.Unlock()
+			with_lock(&idleBudget.mu, func() { idleBudget.left -= took })
 		}
 		if interp := interp.Value(); interp != nil {
 			interp.gc.weakrefGC.cycled(made)
 		}
 	}
 	if goHeapIsBig() {
-		go collect()
+		go run_guard_of(interp, collect)
 	} else {
 		collect()
 	}

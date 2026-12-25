@@ -1275,6 +1275,8 @@ func signal_wait(ts *ThreadState, ch, cev <-chan struct{}, deadline time.Time) b
 		return true
 	case <-cev:
 		return true
+	case <-run_end_event(ts): // the thread ends now
+		return true
 	case <-timer:
 		return false
 	}
@@ -1309,6 +1311,8 @@ func pause(ts *ThreadState, state *_signals_runtime_state, e eintr) {
 		select {
 		case <-ch:
 		case <-cev:
+		case <-run_end_event(ts): // the thread ends when it wants the GIL
+			return
 		}
 	}
 }

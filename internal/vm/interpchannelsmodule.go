@@ -1657,7 +1657,7 @@ func newchannelid(ts *ThreadState, cls *TypeObject, cid int64, end int, channels
 		}
 		// orochi: C's dealloc looks the channel up again and finds none.
 	} else {
-		runtime.AddCleanup(self, channelid_dealloc, channelid_release{weak.Make(ts.interp.runtime), cid})
+		runtime.AddCleanup(self, guarded_cleanup(ts, channelid_dealloc), channelid_release{weak.Make(ts.interp.runtime), cid})
 	}
 
 	*res = valueOf(self)

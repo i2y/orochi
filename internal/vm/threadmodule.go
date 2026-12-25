@@ -303,21 +303,39 @@ func thread_bootstate_free(boot *bootstate, decref int) {
 	boot.handle = nil
 }
 
+// orochi: this is the outermost boundary of the thread: a mistake in what thread_main
+// does outside of its own ends the run too, and the threads that wait for the end of
+// this one can end.
 func thread_run(boot_raw any) {
 	boot := boot_raw.(*bootstate)
+	tstate, handle, interp := boot.tstate, boot.handle, boot.tstate.interp
+	if interp.runtime.end.ch != nil {
+		defer func() {
+			if r := recover(); r != nil {
+				if !PyThreadState_RunFailed(tstate, r) {
+					panic_again(r)
+				}
+				run_guard(interp.runtime, func() { thread_run_exit(interp, handle) })
+			}
+		}()
+	}
+	thread_main(boot)
+}
+
+func thread_main(boot *bootstate) {
 	tstate := boot.tstate
 	var res Value
 	returned := false // orochi: the thread is at its end
-
-	// Wait until the handle is marked as running
-	// orochi: the thread has no thread state attached yet (C's current
-	// thread state is NULL here).
-	PyEvent_Wait(nil, &boot.handle_ready)
 
 	// `handle` needs to be manipulated after bootstate has been freed
 	handle := boot.handle
 	interp := tstate.interp
 	defer interp.left.threadEnded(tstate) // orochi: runtime_end.go
+
+	// Wait until the handle is marked as running
+	// orochi: the thread has no thread state attached yet (C's current
+	// thread state is NULL here).
+	PyEvent_Wait(nil, &boot.handle_ready)
 
 	// gh-108987: If _thread.start_new_thread() is called before or while
 	// Python is being finalized, thread_run() can called *after*.
@@ -346,7 +364,7 @@ func thread_run(boot_raw any) {
 			// when the run ended (sqliteReleaseEnded).
 			ended, r := PyThreadState_RunEnded(tstate, recover())
 			if r != nil {
-				panic(r)
+				panic_again(r)
 			}
 			if ended && !returned {
 				thread_run_exit(interp, handle)
@@ -426,14 +444,14 @@ exit:
 }
 
 // thread_run_exit is the end of thread_run, also for a thread whose run has
-// ended.
+// ended. A mistake in one of its parts does not keep the others from being done.
 func thread_run_exit(interp *Interpreter, handle *ThreadHandle) {
-	sighub_thread_end(interp, handle.ident.Load()) // orochi: signalmodule_mask.go
+	defer _PyEvent_Notify(&handle.thread_is_exiting)
 
 	// Don't need to wait for this thread anymore
-	remove_from_shutdown_handles(interp, handle)
+	defer remove_from_shutdown_handles(interp, handle)
 
-	_PyEvent_Notify(&handle.thread_is_exiting)
+	sighub_thread_end(interp, handle.ident.Load()) // orochi: signalmodule_mask.go
 }
 
 func force_done(ts *ThreadState, arg any) int {
@@ -505,6 +523,10 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 		goto start_failed
 	}
 
+	// Unblock the thread
+	// orochi: also after a panic, with which the run ends, and so the thread.
+	defer _PyEvent_Notify(&boot.handle_ready)
+
 	// Mark the handle running
 	PyMutex_Lock(ts, &self.mutex)
 	self.ident.Store(ident)
@@ -516,10 +538,6 @@ func ThreadHandle_start(ts *ThreadState, self *ThreadHandle, func_ Value, args *
 	// orochi: the thread has the signal mask of this one
 	// (signalmodule_mask.go).
 	sighub_thread_start(ts, ident)
-
-	// Unblock the thread
-	_PyEvent_Notify(&boot.handle_ready)
-
 	return 0
 
 start_failed:

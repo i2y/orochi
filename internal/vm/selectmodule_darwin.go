@@ -1023,7 +1023,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 	}
 
 	// orochi: see the header.
-	runtime.AddCleanup(self, kqueue_queue_cleanup,
+	runtime.AddCleanup(self, guarded_cleanup(ts, kqueue_queue_cleanup),
 		kqueue_queue_cleanup_arg{fds: self.kqueue_queue_fds, state: state})
 	opened.taken()
 

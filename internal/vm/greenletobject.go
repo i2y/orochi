@@ -786,13 +786,18 @@ func (th *greenletThread) calltrace(ts *ThreadState, switches bool) bool {
 // greenlet_goroutine is the goroutine of a greenlet: C's inner_bootstrap. th
 // and ts are its own until it gives the thread away.
 func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, run Value) {
-	gone := false
+	gone, rt := false, ts.interp.runtime
 	defer func() {
-		if s.host.Ended != nil {
-			s.host.Ended()
-		}
 		if !gone {
 			th.interrupted(ts, s, recover())
+		}
+	}()
+	defer func() {
+		if ended := s.host.Ended; ended == nil {
+		} else if gone { // the thread goes on in another goroutine
+			run_guard(rt, ended)
+		} else {
+			ended()
 		}
 	}()
 	if ts.interp.runtime.end.ch != nil {
@@ -854,17 +859,20 @@ func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, r
 // of its panic, or with runtime.Goexit. If it was not told to end, the panic or
 // the Goexit goes on in the main greenlet of the thread.
 func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) {
-	if s.ends {
-		if r != nil {
-			r = greenlet_panicked(ts, r)
-		}
-		s.ended <- r
-		return
-	}
 	sig := greenletSignal{why: greenletExits}
 	if r != nil {
 		sig = greenletSignal{why: greenletPanics, panicked: greenlet_panicked(ts, r)}
 	}
+	if s.ends {
+		s.ended <- sig.panicked
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil { // a mistake in what follows
+			sig = greenletSignal{why: greenletPanics, panicked: greenlet_panicked(ts, r)}
+		}
+		th.main.s.strand.resume(sig)
+	}()
 	greenletsLocked(ts, func(cleared bool) {
 		if s.active {
 			s.active = false
@@ -876,7 +884,6 @@ func (th *greenletThread) interrupted(ts *ThreadState, s *greenletState, r any) 
 		th.dropRegs(s)
 		th.give(ts, th.main, cleared)
 	})
-	th.main.s.strand.resume(sig)
 }
 
 // greenletsLocked calls f, which changes the greenlets of ts, so that no walk
@@ -994,9 +1001,11 @@ func (g *PyGreenlet) watch(ts *ThreadState) {
 	// greenletDropped calls __del__.
 	runtime.SetFinalizer(g, nil)
 	runtime.SetFinalizer(g, func(g *PyGreenlet) {
-		if interp := wi.Value(); interp != nil {
-			interp.fin.enqueue(interp, finQueued{seq: seq, action: func(ts *ThreadState) { greenletDropped(ts, g) }})
-		}
+		run_guard_of(wi, func() {
+			if interp := wi.Value(); interp != nil {
+				interp.fin.enqueue(interp, finQueued{seq: seq, action: func(ts *ThreadState) { greenletDropped(ts, g) }})
+			}
+		})
 	})
 }
 

@@ -79,6 +79,7 @@ import (
 	"sync/atomic"
 	"time"
 	"unsafe"
+	"weak"
 )
 
 // runEnd is the end of a run (_PyRuntimeState.end).
@@ -373,6 +374,24 @@ func run_guard_shared(f func(), whose func() *_PyRuntimeState) {
 		}
 	}()
 	f()
+}
+
+// run_guard_of is run_guard for what does not keep the interpreter of wi that it works
+// for.
+func run_guard_of(wi weak.Pointer[Interpreter], f func()) {
+	run_guard_shared(f, func() *_PyRuntimeState {
+		if interp := wi.Value(); interp != nil {
+			return interp.runtime
+		}
+		return nil
+	})
+}
+
+// guarded_cleanup returns f, a clean-up function of Go's (runtime.AddCleanup) for an
+// object of the interpreter of ts, in run_guard.
+func guarded_cleanup[S any](ts *ThreadState, f func(S)) func(S) {
+	wi := interpreterWeakPointer(ts.interp)
+	return func(arg S) { run_guard_of(wi, func() { f(arg) }) }
 }
 
 // run_guard_panicked does what run_guard does for the panic r, which the calling
@@ -690,7 +709,7 @@ func run_thread(ts *ThreadState, f func()) {
 			// Also when f returned: it can have held the GIL when the run
 			// ended (sqliteReleaseEnded).
 			if _, r := PyThreadState_RunEnded(ts, recover()); r != nil {
-				panic(r)
+				panic_again(r)
 			}
 		}()
 		f()

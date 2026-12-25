@@ -372,13 +372,13 @@ func sqliteThreadTLS(ts *ThreadState) *libc.TLS {
 	}
 	sqliteTLSs.tsOf[tls] = thread
 	sqliteTLSs.Unlock()
-	runtime.AddCleanup(ts, func(tls *libc.TLS) {
+	runtime.AddCleanup(ts, guarded_cleanup(ts, func(tls *libc.TLS) {
 		sqliteTLSs.Lock()
 		delete(sqliteTLSs.tsOf, tls)
 		sqliteTLSs.Unlock()
 		tls.ID = own
 		tls.Close()
-	}, tls)
+	}), tls)
 	return tls
 }
 

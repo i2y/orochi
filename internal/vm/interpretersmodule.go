@@ -142,7 +142,7 @@ func xibufferview_from_buffer(ts *ThreadState, cls *TypeObject, view *Py_buffer,
 		view:     copied,
 		interpid: interpid,
 	}
-	runtime.AddCleanup(self, xibufferview_dealloc, &xibufferview_release{
+	runtime.AddCleanup(self, guarded_cleanup(ts, xibufferview_dealloc), &xibufferview_release{
 		runtime:  weak.Make(ts.interp.runtime),
 		view:     copied,
 		interpid: interpid,

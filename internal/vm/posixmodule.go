@@ -2957,7 +2957,7 @@ func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, opti
 		if options&unix.WCONTINUED != 0 {
 			wopts |= unix.WCONTINUED
 		}
-		done := waitid_start(waitid_key{idtype, id, wopts})
+		done := waitid_start(ts, waitid_key{idtype, id, wopts})
 		ev := e.event()
 		for waiting := true; waiting; {
 			if e.interrupted() {
@@ -2972,6 +2972,9 @@ func wait4_intr(ts *ThreadState, e eintr, pid int, status *unix.WaitStatus, opti
 				waiting = false
 			case <-ev:
 				ev = e.event()
+			case <-run_end_event(ts): // the thread ends when it wants the GIL
+				ts.errno = EINTR
+				return -1
 			}
 		}
 		if e.cancel == nil {
@@ -3003,8 +3006,8 @@ var waitid_helpers struct {
 // waitid_start returns a channel that is closed when a child of key
 // changes state, or waitid fails (the call that follows reports the
 // error): that of the helper that waits for key already, or that of a new
-// one.
-func waitid_start(key waitid_key) <-chan struct{} {
+// one. A mistake in a new one ends the run of ts.
+func waitid_start(ts *ThreadState, key waitid_key) <-chan struct{} {
 	waitid_helpers.mu.Lock()
 	defer waitid_helpers.mu.Unlock()
 	if done := waitid_helpers.m[key]; done != nil {
@@ -3015,13 +3018,16 @@ func waitid_start(key waitid_key) <-chan struct{} {
 	}
 	done := make(chan struct{})
 	waitid_helpers.m[key] = done
+	wi := interpreterWeakPointer(ts.interp)
 	go func() {
-		for waitid(key.idtype, key.id, key.options) == EINTR {
-		}
-		waitid_helpers.mu.Lock()
-		delete(waitid_helpers.m, key)
-		waitid_helpers.mu.Unlock()
-		close(done)
+		defer func() {
+			with_lock(&waitid_helpers.mu, func() { delete(waitid_helpers.m, key) })
+			close(done)
+		}()
+		run_guard_of(wi, func() {
+			for waitid(key.idtype, key.id, key.options) == EINTR {
+			}
+		})
 	}()
 	return done
 }

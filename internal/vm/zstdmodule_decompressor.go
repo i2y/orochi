@@ -422,7 +422,7 @@ func zstd_ZstdDecompressor_new_impl(ts *ThreadState, type_ *TypeObject, zstd_dic
 		}
 	}
 
-	self.cleanup = runtime.AddCleanup(self, (*zstd.DCtx).Free, self.dctx)
+	self.cleanup = runtime.AddCleanup(self, guarded_cleanup(ts, (*zstd.DCtx).Free), self.dctx)
 	return op
 }
 

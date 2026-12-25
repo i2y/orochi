@@ -939,7 +939,7 @@ func waitid_intr(ts *ThreadState, e eintr, idtype int, id uint32, si *waitid_sig
 	options &^= wait_thread_options
 	e = e.without_end()
 	for !e.none() && options&unix.WNOHANG == 0 {
-		done := waitid_start(waitid_key{idtype, int(id), options | unix.WNOWAIT})
+		done := waitid_start(ts, waitid_key{idtype, int(id), options | unix.WNOWAIT})
 		ev := e.event()
 		for waiting := true; waiting; {
 			if e.interrupted() {
@@ -954,6 +954,9 @@ func waitid_intr(ts *ThreadState, e eintr, idtype int, id uint32, si *waitid_sig
 				waiting = false
 			case <-ev:
 				ev = e.event()
+			case <-run_end_event(ts): // the thread ends when it wants the GIL
+				ts.errno = EINTR
+				return -1
 			}
 		}
 		if e.cancel == nil {
