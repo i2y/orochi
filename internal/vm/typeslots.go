@@ -1464,6 +1464,9 @@ func releasebuffer_call_python(ts *ThreadState, self Value, buffer *Py_buffer) {
 		// without the GIL (runtime_end.go, _PyThreadState_HangThread).
 		return
 	}
+	if ts.bareRelease {
+		return // orochi: a cancelled Run (finalizeBare)
+	}
 	// bf_releasebuffer may be called while an exception is already active.
 	// We have no way to report additional errors up the stack, because
 	// this slot returns void, so we simply stash away the active exception

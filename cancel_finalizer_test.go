@@ -111,6 +111,25 @@ def D(): refs.append(weakref.ref(Object(), callback))`},
 	}
 }
 
+// TestCancelGivesBuffersBack checks that a cancelled Run, which leaves out the methods
+// __release_buffer__ of dropped views, leaves the object under them unlocked.
+func TestCancelGivesBuffersBack(t *testing.T) {
+	it := startTestInterpreter(t, nil)
+	cancelWithFinalizers(t, it, `
+calls = 0
+class Buffer(bytearray):
+    def __release_buffer__(self, view):
+        global calls
+        calls += 1
+buffer = Buffer(4)
+def D(): memoryview(buffer)`, 1000)
+	runtime.GC()
+	waitGoFinalizers(t)
+	if err := it.Exec(context.Background(), "import gc; gc.collect(); buffer.append(1); assert calls < 1000, calls"); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestCancelFinalizersDropped checks that the finalizers and callbacks that wait
 // when a Run is cancelled do not run afterwards: not in its finally blocks,
 // which have their grace, not in the next Run and not when the interpreter ends.

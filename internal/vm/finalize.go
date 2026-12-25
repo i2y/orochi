@@ -201,6 +201,9 @@ type finQueued struct {
 	// late is set when o closes a stream for which an object before it in the
 	// queue holds data (finalize_writers.go).
 	late bool
+	// bare is set when a cancelled Run has left out the Python code of the
+	// finalizer of o: only finalizeBare runs.
+	bare bool
 	// action, when set, is a function that a cleanup of Go's runtime has
 	// queued (finalizerEnqueueAction); o is then nil.
 	action func(ts *ThreadState)
@@ -242,7 +245,7 @@ type finalizerState struct {
 	// nqueued is the length of queue and batch, which a thread that takes
 	// the GIL reads.
 	nqueued atomic.Int32
-	// added changes when something comes to queue or batch.
+	// added changes when something comes to queue or batch, or becomes bare there.
 	added atomic.Uint64
 	// idleEnded says that the collector of an idle run has stopped since something
 	// came to queue (idleEnds). mu guards it.
@@ -933,10 +936,12 @@ func (fs *finalizerState) runQueue(ts *ThreadState, yield bool) int {
 			}
 			return n
 		}
-		if PyThreadState_CancelPending(ts) && q.dropPython() {
+		if PyThreadState_CancelPending(ts) && q.dropPython() { // see dropInterrupted
 			ts.cancel.leftOut = true
-			n++
-			continue // see dropInterrupted
+			if q.empty() {
+				n++
+				continue
+			}
 		}
 		var start time.Time
 		if share && q.maker != 0 && q.maker != ts.id {
@@ -1114,7 +1119,8 @@ func (q *finQueued) empty() bool {
 // weak references off the queues when ts is about to raise the interrupt of its
 // cancelled Run. Each of them would raise it where it starts, and the except
 // and finally blocks of the program would wait for them within their grace. The
-// objects count as finalized. A weakref.finalize object whose callback does not
+// objects count as finalized. What such an object has to give back stays in the
+// queue (finalizeBare). A weakref.finalize object whose callback does not
 // run stays registered: weakref calls it at the exit of the interpreter.
 //
 // runQueue and weakrefCall.run do the same for what they come to while the
@@ -1126,33 +1132,59 @@ func (fs *finalizerState) dropInterrupted(ts *ThreadState) {
 				return
 			}
 			for i := range fs.batch {
-				if fs.batch[i].dropPython() {
-					fs.batch[i] = finQueued{}
+				if q := &fs.batch[i]; q.dropPython() && q.empty() {
 					fs.holes++
 					fs.nqueued.Add(-1)
 				}
 			}
 			fs.trimBatch()
 			n := len(fs.queue)
-			fs.queue = slices.DeleteFunc(fs.queue, func(q finQueued) bool { return q.dropPython() })
+			for i := range fs.queue {
+				fs.queue[i].dropPython()
+			}
+			fs.queue = slices.DeleteFunc(fs.queue, func(q finQueued) bool { return q.empty() })
 			fs.nqueued.Add(int32(len(fs.queue) - n))
+			fs.added.Add(1) // for runQueueNative: what is bare is native
 		})
 	}
 	dropPendingWeakrefCallbacks(ts.interp)
 }
 
 // dropPython reports whether the finalizer of q is Python code or ends in Python
-// code: a __del__ method, a generator, or a report. If so, it does not run any
-// more.
+// code: a __del__ method, a generator, a memoryview, or a report. If so, that code
+// does not run any more: q is then empty, or bare when its object has something to
+// give back.
 func (q *finQueued) dropPython() bool {
-	if q.o == nil {
-		return q.runs == actionReport
-	}
-	if !pythonFinalizer(q.o) {
+	switch {
+	case q.o == nil:
+		if q.runs != actionReport {
+			return false
+		}
+	case q.bare || !pythonFinalizer(q.o):
 		return false
+	default:
+		markFinalized(Value{O: q.o})
+		if hasBareFinalizer(q.o) {
+			q.bare = true
+			return true
+		}
 	}
-	markFinalized(Value{O: q.o})
+	*q = finQueued{}
 	return true
+}
+
+// hasBareFinalizer reports whether the finalizer of o, which is Python code
+// (pythonFinalizer), also gives something back that nothing else does.
+func hasBareFinalizer(o *Object) bool { return o.ObType == &PyMemoryView_Type }
+
+// finalizeBare does the part of the finalizer of o that is not Python code, for a
+// cancelled Run, which leaves out the rest: the object under a memoryview gets its
+// buffer back without a call of its method __release_buffer__.
+func finalizeBare(ts *ThreadState, o Value) {
+	outer := ts.bareRelease
+	ts.bareRelease = true
+	defer func() { ts.bareRelease = outer }()
+	_memory_release(ts, _PyMemoryView_CAST(o))
 }
 
 // pythonFinalizer reports whether the finalizer of o is a __del__ method or
@@ -1230,10 +1262,12 @@ func (fs *finalizerState) runQueueWhere(ts *ThreadState, may func(q *finQueued) 
 			continue // the finalizer before it had switched away, or a signal has arrived
 		}
 		taken := fs.takeNext(i)
-		if python && PyThreadState_CancelPending(ts) && taken.dropPython() {
+		if python && PyThreadState_CancelPending(ts) && taken.dropPython() { // see dropInterrupted
 			ts.cancel.leftOut = true
-			n++
-			continue // see dropInterrupted
+			if taken.empty() {
+				n++
+				continue
+			}
 		}
 		var start time.Time
 		if after != nil {
@@ -1288,7 +1322,7 @@ func (fs *finalizerState) nativeQueued() bool {
 // native reports whether the finalizer of q runs no Python code: a release
 // of a handle that says so, a socket, or a file object of C all the way down.
 func (q *finQueued) native() bool {
-	return q.action != nil && q.runs == actionNative || q.o != nil && nativeFinalizer(q.o)
+	return q.action != nil && q.runs == actionNative || q.bare || q.o != nil && nativeFinalizer(q.o)
 }
 
 // finalizerCall is a finalizer that a thread runs: its object (nil for a
@@ -1334,6 +1368,8 @@ func (q *finQueued) run(ts *ThreadState) (waited bool) {
 		waited = fs.unwindNext(ts, q.unwound)
 	case q.action != nil:
 		q.action(ts)
+	case q.bare:
+		finalizeBare(ts, Value{O: q.o})
 	default:
 		fs.unwindFinalized(q.seq)
 		finalizeObject(ts, Value{O: q.o})
@@ -1468,8 +1504,11 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 				flush_std_files(ts)
 				ran = false
 			}
-			if pythonFinalizer(v.O) && cancel_leave_out(ts) {
-				continue // see dropInterrupted
+			if pythonFinalizer(v.O) && cancel_leave_out(ts) { // see dropInterrupted
+				if hasBareFinalizer(v.O) {
+					finalizeBare(ts, v)
+				}
+				continue
 			}
 			finalizeObject(ts, v)
 			ran = ran || !isFileObject(v)

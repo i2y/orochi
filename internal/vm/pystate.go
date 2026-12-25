@@ -451,6 +451,9 @@ type ThreadState struct {
 	sqliteRuns []uintptr
 	// unwinds is set while a greenlet is unwound (greenletThread.end).
 	unwinds bool
+	// bareRelease is set while the release of a buffer leaves out the method
+	// __release_buffer__ (finalizeBare).
+	bareRelease bool
 
 	// whence says what made the thread state (_PyThreadState_WHENCE_*).
 	whence int
