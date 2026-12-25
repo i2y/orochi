@@ -851,8 +851,8 @@ func greenlet_goroutine(ts *ThreadState, th *greenletThread, s *greenletState, r
 	}
 	/* We ran out of parents, cannot continue */
 	th.main.s.args = result
-	gone = true
 	th.g_switchstack(ts, th.main, NULL, true)
+	gone = true // not before: a mistake in the switch is this goroutine's
 }
 
 // interrupted ends the goroutine of s when it does not return: with r, the value
