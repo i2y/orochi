@@ -684,6 +684,111 @@ socket.create_connection(s.getsockname()).close(); s.close()
 	}
 }
 
+// droppedWait returns a program that waits for the end of a socket whose other end,
+// a, it has dropped, but which is still in the memory of the frame that the function
+// dropped has left. hold is a statement that can put another object there, which has
+// that one.
+func droppedWait(hold string) string {
+	return `
+import socket
+class Holder(socket.socket): pass
+def dropped():
+    a, b = socket.socketpair(); b.settimeout(60)
+    ` + hold + `
+    c = d = e = f = g = h = i = j = k = l = m = n = o = p = a
+    return b
+def wait():
+    b = dropped()
+    return b.recv(1)
+assert wait() == b""
+`
+}
+
+// setIdleBudget sets the budget of the collections of the runs without signals, and
+// returns a function that puts the old one back.
+func setIdleBudget(b collectBudget) (restore func()) {
+	idleBudget.mu.Lock()
+	defer idleBudget.mu.Unlock()
+	old := idleBudget.collectBudget
+	idleBudget.collectBudget = b
+	return func() { setIdleBudget(old) }
+}
+
+// meanwhile calls f again and again until stop is called.
+func meanwhile(f func()) (stop func()) {
+	stopping, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stopping:
+				return
+			case <-time.After(10 * time.Millisecond):
+				f()
+			}
+		}
+	}()
+	return func() {
+		close(stopping)
+		<-stopped
+	}
+}
+
+// TestDroppedIdleAfterOther checks that a run without signals, all of whose threads
+// wait, still looks for what it dropped when a collection of another cause has found
+// something else that it dropped, also when that has to wait for a thread.
+func TestDroppedIdleAfterOther(t *testing.T) {
+	g := newGILTest(t)
+	if err := g.run(g.ts, "import socket\nkept = socket.socket(); kept.close()"); err != "" {
+		t.Fatal(err)
+	}
+	interp, kept := g.ts.interp, g.get("kept")
+	defer setIdleBudget(collectBudget{left: -1000 * time.Hour, at: time.Now()})()
+	go func() {
+		// The collector runs it once the program waits; before, a thread of the
+		// program does.
+		for byCollector := false; !byCollector; {
+			ran := make(chan bool)
+			finalizerEnqueueAction(interpreterWeakPointer(interp), 0, actionNative, func(ts *ThreadState) { ran <- ts.idleCollector })
+			byCollector = <-ran
+		}
+		interp.fin.enqueue(interp, finQueued{o: kept.O, late: true}) // stays in the queue
+		setIdleBudget(collectBudget{})
+	}()
+	if err := g.run(g.ts, droppedWait("pass")); err != "" {
+		t.Error(err)
+	}
+}
+
+// TestDroppedIdleChain checks that a run without signals looks again when it has
+// closed something: Go finds what a socket holds only after the finalizer of that one.
+func TestDroppedIdleChain(t *testing.T) {
+	g := newGILTest(t)
+	defer setIdleBudget(collectBudget{})()
+	defer meanwhile(func() { setIdleBudget(collectBudget{}) })()
+	if err := g.run(g.ts, droppedWait("for _ in range(3): a, a.held = Holder(), a")); err != "" {
+		t.Error(err)
+	}
+}
+
+// TestDroppedIdleBudget checks that a collection of another cause finds what a run
+// without signals waits for while the budget allows it none of its own.
+func TestDroppedIdleBudget(t *testing.T) {
+	g := newGILTest(t)
+	idle := g.ts.interp.ceval.gil.idle
+	before := idle.collections.Load()
+	defer setIdleBudget(collectBudget{left: -1000 * time.Hour, at: time.Now()})()
+	stop := meanwhile(runtime.GC)
+	err := g.run(g.ts, droppedWait("pass"))
+	stop()
+	if err != "" {
+		t.Error(err)
+	}
+	if n := idle.collections.Load() - before; n != 0 {
+		t.Errorf("%d collections of its own", n)
+	}
+}
+
 // TestDroppedHolderKeptBefore checks that a program sees what it has written
 // through an object of a Python class that was a variable, or that another one
 // hid, when the last collection ran, also when the budget is used up.

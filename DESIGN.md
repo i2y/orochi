@@ -871,6 +871,12 @@ finalization of the live objects at exit. `tp_finalize` runs in three places:
   does not release the GIL nothing. Between two such collections there is 50 times the CPU
   time that one takes on all processors, and up to 10 s when they find nothing. The goroutine does not run the finalizers
   itself: they would find a thread that the program does not know.
+  An embedded run has no such wait. While it has a socket, a pipe, a file with data or a lock of a
+  database open, the goroutine collects too, and closes on a thread state of its own what needs no
+  Python code for that. All embedded runs of a process together have a hundredth of the time for these
+  collections. Another one follows when something was closed: Go finds what an object holds only
+  after the finalizer of that object, and what a collection of the host found need not be what the
+  program waits for.
   A program can also look at what it dropped: the session of an object mapper keeps a state for each
   object by a weak reference whose callback removes it, and walks over all states at each commit. So
   there is a collection when the objects that such callbacks watch and that are new since the last

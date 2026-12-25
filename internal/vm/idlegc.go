@@ -41,7 +41,10 @@
 // share, as those that wait are not limited by the processors. What they find is
 // closed on a thread state of the collector's own when that runs no Python code
 // (runQueueNative in finalize.go): other finalizers wait for a thread of the
-// program.
+// program. Another collection follows when something was closed: Go finds what that
+// held after its finalizer only, and what a collection of another cause found need
+// not be what the program waits for. While the budget allows none the dead registers
+// are dropped all the same, so that one of another cause finds what this one would.
 
 package vm
 
@@ -92,9 +95,13 @@ type idleCollector struct {
 	sampled uint64
 
 	// next is the time from which tick may collect again, and backoff the
-	// time that it waits after a collection that found nothing.
+	// time that it waits after a collection that found nothing. closed is
+	// finalizerState.added when tick last closed what another collection had
+	// queued, and swept is drops when it last dropped the dead registers.
 	next    time.Time
 	backoff time.Duration
+	closed  uint64
+	swept   uint64
 
 	// Of a run without signals: watch is set while there is an object that
 	// the program may drop, and opened when there is a new one. seen is the
@@ -209,7 +216,13 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 	drops := c.drops - c.sampled
 	c.sampled = c.drops
 	native := c.wake == nil || c.wake.handler_waits() // closeNative closes what is found
-	queued := native && interp.fin.nativeQueued() || !native && (idle_queued(interp) || weakrefCallsWait(interp))
+	added := interp.fin.added.Load()
+	var queued bool
+	if !native {
+		queued = idle_queued(interp) || weakrefCallsWait(interp)
+	} else if added != c.closed { // else closeNative has left what is there
+		queued = interp.fin.nativeQueued()
+	}
 	wait := idle_interval
 	if c.opened.Swap(false) {
 		c.next, c.backoff = time.Time{}, 0
@@ -239,21 +252,26 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 			wait = time.Second
 		}
 		idleBudget.mu.Unlock()
+		if wait > 0 && c.swept != c.drops {
+			python_sweep_all_frames(c.tstate)
+			c.swept = c.drops
+		}
 	}
 	if wait > 0 {
 		c.timer.Reset(wait)
 		MUTEX_UNLOCK(&gil.mutex)
 		return
 	}
-	if !queued {
+	looks, seen := !queued, interp.fin.nextSeq
+	if looks {
 		// No thread runs Python code while the mutex is held, so that the
 		// frames can be swept as with the GIL.
 		python_sweep_all_frames(c.tstate)
-		c.seen = interp.fin.nextSeq
+		c.swept = c.drops
 	}
 	MUTEX_UNLOCK(&gil.mutex)
 
-	if !queued {
+	if looks {
 		start := startCollection()
 		collectGoGarbage()
 		_, took := start.took()
@@ -275,15 +293,21 @@ func (c *idleCollector) tick(gil *_gil_runtime_state) {
 		}
 		c.next = time.Now().Add(max(pause, c.backoff))
 	}
+	closed := 0
 	if queued && native {
-		c.closeNative(gil) // of idle_queued: other finalizers stay queued
+		closed = c.closeNative(gil) // of idle_queued: other finalizers stay queued
 	}
 
 	MUTEX_LOCK(&gil.mutex)
 	c.armed = false
+	if looks && closed == 0 {
+		c.seen = seen
+	} else if native && !looks {
+		c.closed = added
+	}
 	if gil.idle != c {
 		queued = false
-	} else if c.drops != c.sampled {
+	} else if c.drops != c.sampled || closed > 0 || native && !looks {
 		c.arm()
 	}
 	MUTEX_UNLOCK(&gil.mutex)
@@ -307,12 +331,12 @@ func idle_pause(last, cost time.Duration) time.Duration {
 }
 
 // closeNative closes what the last collection of a run without signals found,
-// unless the run is over.
-func (c *idleCollector) closeNative(gil *_gil_runtime_state) {
+// unless the run is over. It returns the number of the finalizers that ran.
+func (c *idleCollector) closeNative(gil *_gil_runtime_state) (n int) {
 	MUTEX_LOCK(&gil.mutex)
 	if gil.idle != c {
 		MUTEX_UNLOCK(&gil.mutex)
-		return
+		return 0
 	}
 	closing := make(chan struct{})
 	c.closing = closing
@@ -329,11 +353,12 @@ func (c *idleCollector) closeNative(gil *_gil_runtime_state) {
 		ts.idleCollector = true
 		run_thread(ts, func() {
 			PyEval_AcquireThread(ts)
-			ts.interp.fin.runQueueNative(ts)
+			n = ts.interp.fin.runQueueNative(ts)
 			PyThreadState_Clear(ts)
 			_PyThreadState_DeleteCurrent(ts)
 		})
 	}
+	return n
 }
 
 // idle_end stops the collections of the interpreter of ts, whose run a memory
