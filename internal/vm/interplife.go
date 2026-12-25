@@ -81,9 +81,10 @@ func interp_begin_end(interp *Interpreter) int {
 // cancelled.
 func interp_wait_leaving(ts *ThreadState, interp *Interpreter) int {
 	for pause := 20 * time.Microsecond; ; pause = min(2*pause, time.Millisecond) {
-		HEAD_LOCK(interp.runtime)
-		sessions, leaving := interp.sessions, interp.leaving
-		HEAD_UNLOCK(interp.runtime)
+		var sessions, leaving int
+		with_head_lock(interp.runtime, func() {
+			sessions, leaving = interp.sessions, interp.leaving
+		})
 		switch {
 		case sessions == 0:
 			return 1
@@ -103,13 +104,14 @@ func interp_wait_leaving(ts *ThreadState, interp *Interpreter) int {
 // interpreter. It returns false with an exception set when it is too late.
 func interp_begin_making(ts *ThreadState) bool {
 	runtime := ts.interp.runtime
-	HEAD_LOCK(runtime)
-	only := runtime.interpreters.onlyMaker
-	late := only != 0 && only != ts.threadId
-	if !late {
-		runtime.interpreters.making++
-	}
-	HEAD_UNLOCK(runtime)
+	late := false
+	with_head_lock(runtime, func() {
+		only := runtime.interpreters.onlyMaker
+		late = only != 0 && only != ts.threadId
+		if !late {
+			runtime.interpreters.making++
+		}
+	})
 	if late {
 		PyErr_SetString(ts, PyExc_PythonFinalizationError,
 			"can't create new interpreter at interpreter shutdown")
@@ -120,8 +122,8 @@ func interp_begin_making(ts *ThreadState) bool {
 // interp_end_making ends what interp_begin_making began.
 func interp_end_making(runtime *_PyRuntimeState) {
 	HEAD_LOCK(runtime)
+	defer HEAD_UNLOCK(runtime)
 	runtime.interpreters.making--
-	HEAD_UNLOCK(runtime)
 }
 
 // interp_begin_delete says that the calling thread takes interp, which it has
@@ -144,12 +146,12 @@ func interps_of_ended_run(runtime *_PyRuntimeState) []*Interpreter {
 	for pause := 20 * time.Microsecond; ; pause = min(2*pause, time.Millisecond) {
 		var interps []*Interpreter
 		changes := false
-		HEAD_LOCK(runtime)
-		for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
-			interps = append(interps, interp)
-			changes = changes || interp.ceval.gil == nil || interp.deleting
-		}
-		HEAD_UNLOCK(runtime)
+		with_head_lock(runtime, func() {
+			for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
+				interps = append(interps, interp)
+				changes = changes || interp.ceval.gil == nil || interp.deleting
+			}
+		})
 		if !changes {
 			return interps
 		}
@@ -161,12 +163,13 @@ func interps_of_ended_run(runtime *_PyRuntimeState) []*Interpreter {
 // of another interpreter, in interp. It returns false with an exception set
 // when interp is gone.
 func interp_begin_session(ts *ThreadState, interp *Interpreter) bool {
-	HEAD_LOCK(interp.runtime)
-	gone, starting := interp.ending, interp.starting.Load()
-	if !gone && !starting {
-		interp.sessions++
-	}
-	HEAD_UNLOCK(interp.runtime)
+	var gone, starting bool
+	with_head_lock(interp.runtime, func() {
+		gone, starting = interp.ending, interp.starting.Load()
+		if !gone && !starting {
+			interp.sessions++
+		}
+	})
 	switch {
 	case gone:
 		// As _PyInterpreterState_LookUpID.
@@ -184,17 +187,17 @@ func interp_begin_session(ts *ThreadState, interp *Interpreter) bool {
 // interp_leave_session says that a session of interp runs no more code.
 func interp_leave_session(interp *Interpreter) {
 	HEAD_LOCK(interp.runtime)
+	defer HEAD_UNLOCK(interp.runtime)
 	interp.leaving++
-	HEAD_UNLOCK(interp.runtime)
 }
 
 // interp_end_session ends a session of interp_begin_session, after
 // interp_leave_session, when its thread state is deleted.
 func interp_end_session(interp *Interpreter) {
 	HEAD_LOCK(interp.runtime)
+	defer HEAD_UNLOCK(interp.runtime)
 	interp.leaving--
 	interp.sessions--
-	HEAD_UNLOCK(interp.runtime)
 }
 
 // interp_end_unreferenced ends interp, whose last reference has gone, on the
@@ -205,18 +208,19 @@ func interp_end_session(interp *Interpreter) {
 // an interpreter that is left.
 func interp_end_unreferenced(caller *ThreadState, interp *Interpreter, deferred bool) {
 	runtime := interp.runtime
-	HEAD_LOCK(runtime)
-	if interp.ending || interp.starting.Load() || deferred && (!interp.endDeferred || interp.idRefcount.Load() != 0) {
-		HEAD_UNLOCK(runtime)
+	begun := false
+	with_head_lock(runtime, func() {
+		switch {
+		case interp.ending || interp.starting.Load() || deferred && (!interp.endDeferred || interp.idRefcount.Load() != 0):
+		case interp.sessions != 0 || caller != nil && caller.interp == interp:
+			interp.endDeferred = true
+		default:
+			interp.ending, begun = true, true
+		}
+	})
+	if !begun {
 		return
 	}
-	if interp.sessions != 0 || caller != nil && caller.interp == interp {
-		interp.endDeferred = true
-		HEAD_UNLOCK(runtime)
-		return
-	}
-	interp.ending = true
-	HEAD_UNLOCK(runtime)
 
 	tstate := _PyThreadState_NewBoundTo(interp, _PyThreadState_WHENCE_FINI, caller)
 
@@ -246,20 +250,25 @@ func interp_left(runtime *_PyRuntimeState) bool {
 func interp_next_to_finalize(final_tstate *ThreadState) *Interpreter {
 	runtime := final_tstate.interp.runtime
 	for pause := 20 * time.Microsecond; ; pause = min(2*pause, time.Millisecond) {
-		HEAD_LOCK(runtime)
-		left := runtime.interpreters.making != 0
-		for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
-			if interp == runtime.interpreters.main {
-				continue
+		var next *Interpreter
+		left := false
+		with_head_lock(runtime, func() {
+			left = runtime.interpreters.making != 0
+			for interp := runtime.interpreters.head; interp != nil; interp = interp.next {
+				if interp == runtime.interpreters.main {
+					continue
+				}
+				if !interp.ending && !interp.starting.Load() {
+					interp.ending = true
+					next = interp
+					return
+				}
+				left = true
 			}
-			if !interp.ending && !interp.starting.Load() {
-				interp.ending = true
-				HEAD_UNLOCK(runtime)
-				return interp
-			}
-			left = true
+		})
+		if next != nil {
+			return next
 		}
-		HEAD_UNLOCK(runtime)
 		if !left {
 			return nil
 		}

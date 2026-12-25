@@ -322,14 +322,14 @@ func python_sweep_all_frames(ts *ThreadState) {
 		return
 	}
 	swept := false
-	HEAD_LOCK(interp)
-	for thread := interp.threads.head; thread != nil; thread = thread.next {
-		python_sweep_thread_frames(thread)
-		if thread == ts {
-			swept = true
+	with_head_lock(interp, func() {
+		for thread := interp.threads.head; thread != nil; thread = thread.next {
+			python_sweep_thread_frames(thread)
+			if thread == ts {
+				swept = true
+			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	if !swept {
 		python_sweep_thread_frames(ts)
 	}

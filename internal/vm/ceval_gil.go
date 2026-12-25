@@ -857,17 +857,17 @@ func init_own_gil(interp *Interpreter, gil *_gil_runtime_state) {
 // tstate, which takes it.
 func _PyEval_InitGIL(tstate *ThreadState, own_gil int) {
 	// orochi: run_holds_gil reads the GILs of the run (runtime_end.go).
-	HEAD_LOCK(tstate.interp.runtime)
-	if own_gil == 0 {
-		/* The interpreter will share the main interpreter's instead. */
-		main_interp := _PyInterpreterState_Main(tstate.interp.runtime)
-		gil := main_interp.ceval.gil
-		init_shared_gil(tstate.interp, gil)
-	} else {
-		PyThread_init_thread()
-		init_own_gil(tstate.interp, &tstate.interp._gil)
-	}
-	HEAD_UNLOCK(tstate.interp.runtime)
+	with_head_lock(tstate.interp.runtime, func() {
+		if own_gil == 0 {
+			/* The interpreter will share the main interpreter's instead. */
+			main_interp := _PyInterpreterState_Main(tstate.interp.runtime)
+			gil := main_interp.ceval.gil
+			init_shared_gil(tstate.interp, gil)
+		} else {
+			PyThread_init_thread()
+			init_own_gil(tstate.interp, &tstate.interp._gil)
+		}
+	})
 
 	// Lock the GIL and mark the current thread as attached.
 	_PyThreadState_Attach(tstate)
@@ -1210,20 +1210,20 @@ func make_pending_calls(tstate *ThreadState) int {
 // state of interp.
 func _Py_set_eval_breaker_bit_all(interp *Interpreter, bit uint32) {
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
 		_Py_set_eval_breaker_bit(tstate, bit)
 	}
-	HEAD_UNLOCK(interp)
 }
 
 // _Py_unset_eval_breaker_bit_all clears bit in the eval breaker of every
 // thread state of interp.
 func _Py_unset_eval_breaker_bit_all(interp *Interpreter, bit uint32) {
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
 		_Py_unset_eval_breaker_bit(tstate, bit)
 	}
-	HEAD_UNLOCK(interp)
 }
 
 // _Py_FinishPendingCalls makes the pending calls until there are none left

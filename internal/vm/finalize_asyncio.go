@@ -571,11 +571,11 @@ func registerUnused(code *PyCodeObject, pc int, reg int32) bool {
 func (fs *finalizerState) forTaskLists(ts *ThreadState, f func(head *asyncioTaskNode)) {
 	var buf [8]*asyncioTaskNode
 	heads := append(buf[:0], &fs.unscheduled, &ts.interp.asyncioTasksHead)
-	HEAD_LOCK(ts.interp)
-	for t := ts.interp.threads.head; t != nil; t = t.next {
-		heads = append(heads, &t.asyncioTasksHead)
-	}
-	HEAD_UNLOCK(ts.interp)
+	with_head_lock(ts.interp, func() {
+		for t := ts.interp.threads.head; t != nil; t = t.next {
+			heads = append(heads, &t.asyncioTasksHead)
+		}
+	})
 	for _, head := range heads {
 		if head.next != nil {
 			f(head)
@@ -671,13 +671,13 @@ func task_touch(task *TaskObj) {
 // a step.
 func runningTasks(ts *ThreadState) []Value {
 	var running []Value
-	HEAD_LOCK(ts.interp)
-	for t := ts.interp.threads.head; t != nil; t = t.next {
-		if !t.asyncioRunningTask.IsNULL() {
-			running = append(running, t.asyncioRunningTask)
+	with_head_lock(ts.interp, func() {
+		for t := ts.interp.threads.head; t != nil; t = t.next {
+			if !t.asyncioRunningTask.IsNULL() {
+				running = append(running, t.asyncioRunningTask)
+			}
 		}
-	}
-	HEAD_UNLOCK(ts.interp)
+	})
 	return running
 }
 

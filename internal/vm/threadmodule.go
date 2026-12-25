@@ -223,25 +223,25 @@ func ThreadHandle_get_os_handle(ts *ThreadState, handle *ThreadHandle, os_handle
 
 func add_to_shutdown_handles(interp *Interpreter, state *thread_module_state, handle *ThreadHandle) {
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	llist_insert_tail(&state.shutdown_handles, &handle.shutdown_node)
-	HEAD_UNLOCK(interp)
 }
 
 func clear_shutdown_handles(interp *Interpreter, state *thread_module_state) {
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	root := &state.shutdown_handles
 	for node, next := root.next, root.next.next; node != root; node, next = next, next.next {
 		llist_remove(node)
 	}
-	HEAD_UNLOCK(interp)
 }
 
 func remove_from_shutdown_handles(interp *Interpreter, handle *ThreadHandle) {
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	if handle.shutdown_node.next != nil {
 		llist_remove(&handle.shutdown_node)
 	}
-	HEAD_UNLOCK(interp)
 }
 
 func ThreadHandle_new() *ThreadHandle {
@@ -1178,14 +1178,14 @@ func rlock_owner_tstate(ts *ThreadState, owner PyThread_ident_t) *ThreadState {
 	}
 	interp := ts.interp
 	var found *ThreadState
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		if t.threadId == owner {
-			found = t
-			break
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			if t.threadId == owner {
+				found = t
+				break
+			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	if found == nil {
 		found = &ThreadState{interp: interp, threadId: owner}
 	}
@@ -2277,16 +2277,16 @@ func thread_shutdown(ts *ThreadState, self Value) Value {
 		var handle *ThreadHandle
 
 		// Find a thread that's not yet finished.
-		HEAD_LOCK(interp)
-		root := &state.shutdown_handles
-		for node, next := root.next, root.next.next; node != root; node, next = next, next.next {
-			cur := llist_data[ThreadHandle](node, unsafe.Offsetof(ThreadHandle{}.shutdown_node))
-			if cur.ident.Load() != ident {
-				handle = cur
-				break
+		with_head_lock(interp, func() {
+			root := &state.shutdown_handles
+			for node, next := root.next, root.next.next; node != root; node, next = next, next.next {
+				cur := llist_data[ThreadHandle](node, unsafe.Offsetof(ThreadHandle{}.shutdown_node))
+				if cur.ident.Load() != ident {
+					handle = cur
+					break
+				}
 			}
-		}
-		HEAD_UNLOCK(interp)
+		})
 
 		if handle == nil {
 			// No more threads to wait on!

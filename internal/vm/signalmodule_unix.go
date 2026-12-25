@@ -1351,15 +1351,15 @@ func pthread_kill(ts *ThreadState, thread_id uint64, sig int) int {
 	found := false
 	interp := ts.interp
 	var target *ThreadState
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		if PyThread_get_thread_ident_ex(t) == thread_id {
-			found = true
-			target = t
-			break
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			if PyThread_get_thread_ident_ex(t) == thread_id {
+				found = true
+				target = t
+				break
+			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	if !found {
 		return int(unix.ESRCH)
 	}

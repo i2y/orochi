@@ -1025,20 +1025,20 @@ func (s *memoryview_scan) run(ts *ThreadState) bool {
 	}
 	found := false
 	seen := false
-	HEAD_LOCK(interp)
-	for thread := interp.threads.head; thread != nil; thread = thread.next {
-		if thread == ts {
-			seen = true
+	with_head_lock(interp, func() {
+		for thread := interp.threads.head; thread != nil; thread = thread.next {
+			if thread == ts {
+				seen = true
+			}
+			if s.thread(thread, false) {
+				found = true
+				break
+			}
 		}
-		if s.thread(thread, false) {
-			found = true
-			break
+		if !found && !seen {
+			found = s.thread(ts, false)
 		}
-	}
-	if !found && !seen {
-		found = s.thread(ts, false)
-	}
-	HEAD_UNLOCK(interp)
+	})
 	if found {
 		return true
 	}

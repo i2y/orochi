@@ -225,7 +225,29 @@ func (interp *Interpreter) headMutex() *sync.Mutex { return &interp.threads.mute
 func HEAD_LOCK(x headLocked) { x.headMutex().Lock() }
 
 // HEAD_UNLOCK unlocks the list of x.
+//
+// orochi: a deferred call does it, right after HEAD_LOCK, or with_head_lock: a
+// panic in between ends the run, not the process, and the end of the run takes the
+// locks (runtime_end.go).
 func HEAD_UNLOCK(x headLocked) { x.headMutex().Unlock() }
+
+// with_head_lock calls f with the list of x locked, for a part of a function.
+func with_head_lock(x headLocked, f func()) {
+	HEAD_LOCK(x)
+	defer HEAD_UNLOCK(x)
+	f()
+}
+
+// with_head_trylock is with_head_lock when nobody has the lock. Otherwise it returns
+// false and does not call f.
+func with_head_trylock(x headLocked, f func()) bool {
+	if !x.headMutex().TryLock() {
+		return false
+	}
+	defer HEAD_UNLOCK(x)
+	f()
+	return true
+}
 
 /* --- Python/thread.c and Python/thread_pthread.h ---------------------- */
 
@@ -593,18 +615,18 @@ func new_threadstate(interp *Interpreter, whence int) *ThreadState {
 	tstate.thread = &tstate.ownThread // orochi: likewise (runtime_end.go)
 
 	/* We serialize concurrent creation to protect global state. */
-	HEAD_LOCK(interp)
+	with_head_lock(interp, func() {
 
-	// Initialize the new thread state.
-	interp.threads.nextUniqueId += 1
-	id := interp.threads.nextUniqueId
-	init_threadstate(tstate, interp, id, whence)
+		// Initialize the new thread state.
+		interp.threads.nextUniqueId += 1
+		id := interp.threads.nextUniqueId
+		init_threadstate(tstate, interp, id, whence)
 
-	// Add the new thread state to the interpreter.
-	old_head := interp.threads.head
-	add_threadstate(interp, tstate, old_head)
+		// Add the new thread state to the interpreter.
+		old_head := interp.threads.head
+		add_threadstate(interp, tstate, old_head)
 
-	HEAD_UNLOCK(interp)
+	})
 
 	return tstate
 }
@@ -675,9 +697,9 @@ func PyThreadState_Clear(tstate *ThreadState) {
 		if _PyThreadState_IsAttached(tstate) {
 			greenlets_clear(tstate)
 		} else {
-			HEAD_LOCK(tstate.interp)
-			th.cleared = true
-			HEAD_UNLOCK(tstate.interp)
+			with_head_lock(tstate.interp, func() {
+				th.cleared = true
+			})
 		}
 	}
 	tstate.status.finalizing = true // just in case
@@ -817,18 +839,18 @@ func tstate_delete_common(tstate *ThreadState, release_gil int, is_unlinked int)
 		cancel_return(tstate)
 	}
 
-	HEAD_LOCK(interp)
-	if tstate.prev != nil {
-		tstate.prev.next = tstate.next
-	} else {
-		interp.threads.head = tstate.next
-	}
-	if tstate.next != nil {
-		tstate.next.prev = tstate.prev
-	}
-	// orochi: no stop-the-world requests to count down (see the top of the
-	// file).
-	HEAD_UNLOCK(interp)
+	with_head_lock(interp, func() {
+		if tstate.prev != nil {
+			tstate.prev.next = tstate.next
+		} else {
+			interp.threads.head = tstate.next
+		}
+		if tstate.next != nil {
+			tstate.next.prev = tstate.prev
+		}
+		// orochi: no stop-the-world requests to count down (see the top of the
+		// file).
+	})
 	if tstate.thread == &tstate.ownThread {
 		tstate.thread.gone.Store(true) // orochi: see runtime_end.go
 	}
@@ -891,23 +913,24 @@ func _PyThreadState_DeleteCurrent(tstate *ThreadState) {
 func _PyThreadState_RemoveExcept(tstate *ThreadState) *ThreadState {
 	interp := tstate.interp
 
-	HEAD_LOCK(interp)
-	/* Remove all thread states, except tstate, from the linked list of
-	   thread states. */
-	list := interp.threads.head
-	if list == tstate {
-		list = tstate.next
-	}
-	if tstate.prev != nil {
-		tstate.prev.next = tstate.next
-	}
-	if tstate.next != nil {
-		tstate.next.prev = tstate.prev
-	}
-	tstate.prev = nil
-	tstate.next = nil
-	interp.threads.head = tstate
-	HEAD_UNLOCK(interp)
+	var list *ThreadState
+	with_head_lock(interp, func() {
+		/* Remove all thread states, except tstate, from the linked list of
+		   thread states. */
+		list = interp.threads.head
+		if list == tstate {
+			list = tstate.next
+		}
+		if tstate.prev != nil {
+			tstate.prev.next = tstate.next
+		}
+		if tstate.next != nil {
+			tstate.next.prev = tstate.prev
+		}
+		tstate.prev = nil
+		tstate.next = nil
+		interp.threads.head = tstate
+	})
 
 	return list
 }
@@ -1081,14 +1104,14 @@ func PyThreadState_SetAsyncExc(ts *ThreadState, id uint64, exc Value) int {
 	 * head_mutex for the duration.
 	 */
 	var tstate *ThreadState
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		if t.threadId == id {
-			tstate = t
-			break
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			if t.threadId == id {
+				tstate = t
+				break
+			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 
 	if tstate != nil {
 		/* Tricky:  we need to decref the current value
@@ -1224,6 +1247,7 @@ func _PyThread_CurrentFrames(ts *ThreadState) Value {
 	 */
 	i := ts.interp
 	HEAD_LOCK(i)
+	defer HEAD_UNLOCK(i)
 	for t := i.threads.head; t != nil; t = t.next {
 		frame := t.currentFrame
 		frame = _PyFrame_GetFirstComplete(frame)
@@ -1243,14 +1267,10 @@ func _PyThread_CurrentFrames(ts *ThreadState) Value {
 			goto fail
 		}
 	}
-	goto done
+	return result
 
 fail:
-	result = NULL
-
-done:
-	HEAD_UNLOCK(i)
-	return result
+	return NULL
 }
 
 /* The implementation of sys._current_exceptions().  This is intended to be
@@ -1279,6 +1299,7 @@ func _PyThread_CurrentExceptions(ts *ThreadState) Value {
 	 */
 	i := ts.interp
 	HEAD_LOCK(i)
+	defer HEAD_UNLOCK(i)
 	for t := i.threads.head; t != nil; t = t.next {
 		// orochi: _PyErr_GetTopmostException returns the exception of the
 		// stack item (err_info->exc_value), never a missing item.
@@ -1295,14 +1316,10 @@ func _PyThread_CurrentExceptions(ts *ThreadState) Value {
 			goto fail
 		}
 	}
-	goto done
+	return result
 
 fail:
-	result = NULL
-
-done:
-	HEAD_UNLOCK(i)
-	return result
+	return NULL
 }
 
 // Check if a Python thread must call _PyThreadState_HangThread(), rather than

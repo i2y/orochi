@@ -916,6 +916,7 @@ func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, pint
 	   Regardless, we must fully block subinterpreter creation until
 	   after the main interpreter is created. */
 	HEAD_LOCK(runtime)
+	defer HEAD_UNLOCK(runtime)
 
 	interpreters := &runtime.interpreters
 	id := interpreters.next_id
@@ -954,14 +955,10 @@ func _PyInterpreterState_New(tstate *ThreadState, runtime *_PyRuntimeState, pint
 		goto error
 	}
 
-	HEAD_UNLOCK(runtime)
-
 	*pinterp = interp
 	return _PyStatus_OK()
 
 error:
-	HEAD_UNLOCK(runtime)
-
 	// orochi: free_interpreter: Go's collector frees the interpreter.
 	return status
 }
@@ -988,31 +985,28 @@ func PyInterpreterState_Delete(tcur *ThreadState, interp *Interpreter) {
 	// (_PyInterpreterState_FinalizeRefTotal and
 	// _PyInterpreterState_FinalizeAllocatedBlocks).
 
-	HEAD_LOCK(runtime)
-	var p **Interpreter
-	for p = &interpreters.head; ; p = &(*p).next {
-		if *p == nil {
-			HEAD_UNLOCK(runtime)
-			Py_FatalError("PyInterpreterState_Delete: NULL interpreter")
+	with_head_lock(runtime, func() {
+		var p **Interpreter
+		for p = &interpreters.head; ; p = &(*p).next {
+			if *p == nil {
+				Py_FatalError("PyInterpreterState_Delete: NULL interpreter")
+			}
+			if *p == interp {
+				break
+			}
 		}
-		if *p == interp {
-			break
+		if interp.threads.head != nil {
+			Py_FatalError("PyInterpreterState_Delete: remaining threads")
 		}
-	}
-	if interp.threads.head != nil {
-		HEAD_UNLOCK(runtime)
-		Py_FatalError("PyInterpreterState_Delete: remaining threads")
-	}
-	*p = interp.next
+		*p = interp.next
 
-	if interpreters.main == interp {
-		interpreters.main = nil
-		if interpreters.head != nil {
-			HEAD_UNLOCK(runtime)
-			Py_FatalError("PyInterpreterState_Delete: remaining subinterpreters")
+		if interpreters.main == interp {
+			interpreters.main = nil
+			if interpreters.head != nil {
+				Py_FatalError("PyInterpreterState_Delete: remaining subinterpreters")
+			}
 		}
-	}
-	HEAD_UNLOCK(runtime)
+	})
 	interp_ends(interpreterWeakPointer(interp)) // orochi: interplife.go
 
 	// orochi: a subinterpreter ends its use of the sandbox that it shares
@@ -1171,9 +1165,9 @@ func _PyInterpreterState_LookUpID(ts *ThreadState, requested_id int64) *Interpre
 	var interp *Interpreter
 	if requested_id >= 0 {
 		runtime := ts.interp.runtime
-		HEAD_LOCK(runtime)
-		interp = interp_look_up_id(ts, runtime, requested_id)
-		HEAD_UNLOCK(runtime)
+		with_head_lock(runtime, func() {
+			interp = interp_look_up_id(ts, runtime, requested_id)
+		})
 	}
 	if interp == nil && PyErr_Occurred(ts) == nil {
 		PyErr_Format(ts, PyExc_InterpreterNotFoundError,

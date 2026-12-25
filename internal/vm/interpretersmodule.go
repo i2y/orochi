@@ -158,9 +158,9 @@ func xibufferview_dealloc(self *xibufferview_release) {
 		runtime := self.runtime.Value()
 		var interp *Interpreter
 		if self.interpid >= 0 && runtime != nil {
-			HEAD_LOCK(runtime)
-			interp = interp_look_up_id(nil, runtime, self.interpid)
-			HEAD_UNLOCK(runtime)
+			with_head_lock(runtime, func() {
+				interp = interp_look_up_id(nil, runtime, self.interpid)
+			})
 		}
 		if interp == nil {
 			/* The interpreter is no longer alive. */

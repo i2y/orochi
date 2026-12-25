@@ -3212,11 +3212,11 @@ func add_tasks_interp(ts *ThreadState, interp *Interpreter, tasks *ListObject) i
 	// under its lock, which the allocations below must not hold: a collection
 	// takes it.
 	var threads []*ThreadState
-	HEAD_LOCK(interp)
-	for p := interp.threads.head; p != nil; p = p.next {
-		threads = append(threads, p)
-	}
-	HEAD_UNLOCK(interp)
+	with_head_lock(interp, func() {
+		for p := interp.threads.head; p != nil; p = p.next {
+			threads = append(threads, p)
+		}
+	})
 	for _, p := range threads {
 		if add_tasks_llist(ts, &p.asyncioTasksHead, tasks) < 0 {
 			return -1

@@ -282,11 +282,11 @@ func run_end(rt *_PyRuntimeState) {
 			c.end()
 		}
 	})
-	HEAD_LOCK(rt)
-	for interp := rt.interpreters.head; interp != nil; interp = interp.next {
-		interp.endingPipe.finish() // what the threads of ending wait on
-	}
-	HEAD_UNLOCK(rt)
+	with_head_lock(rt, func() {
+		for interp := rt.interpreters.head; interp != nil; interp = interp.next {
+			interp.endingPipe.finish() // what the threads of ending wait on
+		}
+	})
 	if sqliteEndInterrupt != nil {
 		sqliteEndInterrupt(rt)
 	}
@@ -521,11 +521,11 @@ func run_threads(rt *_PyRuntimeState, f func(t *ThreadState)) {
 	HEAD_LOCK(rt)
 	defer HEAD_UNLOCK(rt)
 	for interp := rt.interpreters.head; interp != nil; interp = interp.next {
-		HEAD_LOCK(interp)
-		for t := interp.threads.head; t != nil; t = t.next {
-			f(t)
-		}
-		HEAD_UNLOCK(interp)
+		with_head_lock(interp, func() {
+			for t := interp.threads.head; t != nil; t = t.next {
+				f(t)
+			}
+		})
 	}
 }
 

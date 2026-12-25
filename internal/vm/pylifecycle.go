@@ -1966,14 +1966,15 @@ func make_pre_finalization_calls(tstate *ThreadState, subinterpreters bool) {
 			finalize_subinterpreters(tstate)
 		}
 
-		HEAD_LOCK(interp.runtime)
-		has_subinterpreters := subinterpreters && runtime_has_subinterpreters(interp.runtime)
-		has_threads := interp_has_threads(interp)
-		should_continue := has_threads ||
-			interp_has_atexit_callbacks(interp) ||
-			interp_has_pending_calls(interp) ||
-			has_subinterpreters
-		HEAD_UNLOCK(interp.runtime)
+		has_threads, should_continue := false, false
+		with_head_lock(interp.runtime, func() {
+			has_subinterpreters := subinterpreters && runtime_has_subinterpreters(interp.runtime)
+			has_threads = interp_has_threads(interp)
+			should_continue = has_threads ||
+				interp_has_atexit_callbacks(interp) ||
+				interp_has_pending_calls(interp) ||
+				has_subinterpreters
+		})
 
 		if !should_continue {
 			break
@@ -2273,16 +2274,15 @@ func interpreter_clear(interp *Interpreter, tstate *ThreadState) {
 	}
 
 	// Clear the current/main thread state last.
-	HEAD_LOCK(interp)
-	for p := interp.threads.head; p != nil; p = p.next {
+	var p *ThreadState
+	with_head_lock(interp, func() { p = interp.threads.head })
+	for p != nil {
 		// See https://github.com/python/cpython/issues/102126
 		// Must be called without HEAD_LOCK held as it can deadlock
 		// if any finalizer tries to acquire that lock.
-		HEAD_UNLOCK(interp)
 		PyThreadState_Clear(p)
-		HEAD_LOCK(interp)
+		with_head_lock(interp, func() { p = p.next })
 	}
-	HEAD_UNLOCK(interp)
 	if tstate.interp == interp {
 		/* We fix tstate->_status below when we for sure aren't using it
 		   (e.g. no longer need the GIL). */
@@ -2605,9 +2605,9 @@ func Py_EndInterpreter(tstate *ThreadState) {
 	interp.finalizing = 1
 	// orochi: from here on the interpreter is gone for the other threads
 	// (interplife.go), when the caller has not said so already.
-	HEAD_LOCK(interp.runtime)
-	interp.ending = true
-	HEAD_UNLOCK(interp.runtime)
+	with_head_lock(interp.runtime, func() {
+		interp.ending = true
+	})
 
 	runPendingWeakrefCallbacks(tstate) // orochi: as in _Py_Finalize
 	make_pre_finalization_calls(tstate, false /*subinterpreters*/)
@@ -2680,14 +2680,16 @@ func finalize_subinterpreters(final_tstate *ThreadState) {
 	interpreters := &runtime.interpreters
 
 	/* Get the first interpreter in the list. */
-	HEAD_LOCK(runtime)
-	interp := interpreters.head
-	if interp == main_interp {
-		interp = interp.next
-	}
-	making := interpreters.making != 0 // orochi: interplife.go
-	interpreters.onlyMaker = final_tstate.threadId
-	HEAD_UNLOCK(runtime)
+	var interp *Interpreter
+	making := false
+	with_head_lock(runtime, func() {
+		interp = interpreters.head
+		if interp == main_interp {
+			interp = interp.next
+		}
+		making = interpreters.making != 0 // orochi: interplife.go
+		interpreters.onlyMaker = final_tstate.threadId
+	})
 
 	/* Bail out if there are no subinterpreters left. */
 	if interp == nil && !making {
@@ -3155,13 +3157,13 @@ func Py_ExitStatusException(runtime *_PyRuntimeState, status PyStatus) int {
 // the list of thread states do.
 func handle_thread_shutdown_exception(tstate *ThreadState) {
 	interp := tstate.interp
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		if t.whence == _PyThreadState_WHENCE_THREADING {
-			t.whence = _PyThreadState_WHENCE_THREADING_DAEMON
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			if t.whence == _PyThreadState_WHENCE_THREADING {
+				t.whence = _PyThreadState_WHENCE_THREADING_DAEMON
+			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	PyErr_FormatUnraisable(tstate, "Exception ignored on threading shutdown")
 }
 

@@ -331,34 +331,34 @@ func _PyEval_SetTraceAllThreads(ts *ThreadState, function Value) int {
 		return -1
 	}
 	interp := ts.interp
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		had := !t.traceObj.IsNULL()
-		has := !function.IsNULL()
-		t.traceObj = function
-		if had != has {
-			if has {
-				interp.sysTracingThreads++
-			} else {
-				interp.sysTracingThreads--
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			had := !t.traceObj.IsNULL()
+			has := !function.IsNULL()
+			t.traceObj = function
+			if had != has {
+				if has {
+					interp.sysTracingThreads++
+				} else {
+					interp.sysTracingThreads--
+				}
 			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	events := 0
 	if interp.sysTracingThreads != 0 {
 		events = legacyEventsForTracing()
 	}
 	monitoringSetEvents(ts, PY_MONITORING_SYS_TRACE_ID, events)
 	if interp.sysTracingThreads != 0 {
-		HEAD_LOCK(interp)
 		var frames []*PyFrameObject
-		for t := interp.threads.head; t != nil; t = t.next {
-			if iframe := t.currentFrame; iframe != nil && iframe.frameObj != nil && iframe.frameObj.fTraceOpcodes {
-				frames = append(frames, iframe.frameObj)
+		with_head_lock(interp, func() {
+			for t := interp.threads.head; t != nil; t = t.next {
+				if iframe := t.currentFrame; iframe != nil && iframe.frameObj != nil && iframe.frameObj.fTraceOpcodes {
+					frames = append(frames, iframe.frameObj)
+				}
 			}
-		}
-		HEAD_UNLOCK(interp)
+		})
 		for _, frame := range frames {
 			if _PyEval_SetOpcodeTrace(ts, frame, true) != 0 {
 				return -1
@@ -375,20 +375,20 @@ func _PyEval_SetProfileAllThreads(ts *ThreadState, function Value) int {
 		return -1
 	}
 	interp := ts.interp
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		had := !t.profileObj.IsNULL()
-		has := !function.IsNULL()
-		t.profileObj = function
-		if had != has {
-			if has {
-				interp.sysProfilingThreads++
-			} else {
-				interp.sysProfilingThreads--
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			had := !t.profileObj.IsNULL()
+			has := !function.IsNULL()
+			t.profileObj = function
+			if had != has {
+				if has {
+					interp.sysProfilingThreads++
+				} else {
+					interp.sysProfilingThreads--
+				}
 			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	events := 0
 	if interp.sysProfilingThreads != 0 {
 		events = legacyEventsForProfiling()

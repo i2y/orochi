@@ -442,13 +442,13 @@ func neededElsewhere(ts *ThreadState, need func(o *Object) bool) (call *finalize
 		in   *ThreadState
 	}
 	var all []running
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		for c := t.finalizing; c != nil && t != ts; c = c.outer {
-			all = append(all, running{c, t})
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			for c := t.finalizing; c != nil && t != ts; c = c.outer {
+				all = append(all, running{c, t})
+			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	for _, r := range all {
 		if (call == nil || r.call.n > call.n) && (need == nil && r.call.o == nil || need != nil && r.call.o != nil && need(r.call.o)) {
 			call, in = r.call, r.in
@@ -568,15 +568,15 @@ func finalizing(ts *ThreadState, is func(o *Object) bool) bool { return finalizi
 func finalizingIn(ts, except *ThreadState, is func(o *Object) bool) bool {
 	interp := ts.interp
 	var objs []*Object
-	HEAD_LOCK(interp)
-	for t := interp.threads.head; t != nil; t = t.next {
-		for c := t.finalizing; c != nil && t != except; c = c.outer {
-			if c.o != nil {
-				objs = append(objs, c.o)
+	with_head_lock(interp, func() {
+		for t := interp.threads.head; t != nil; t = t.next {
+			for c := t.finalizing; c != nil && t != except; c = c.outer {
+				if c.o != nil {
+					objs = append(objs, c.o)
+				}
 			}
 		}
-	}
-	HEAD_UNLOCK(interp)
+	})
 	return slices.ContainsFunc(objs, is)
 }
 

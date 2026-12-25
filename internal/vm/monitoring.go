@@ -929,10 +929,10 @@ func codeOfWaitingGreenlets(interp *Interpreter) map[*PyCodeObject]bool {
 func monitoringSetActive(interp *Interpreter, on bool) {
 	interp.monitoring.active = on
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	for t := interp.threads.head; t != nil; t = t.next {
 		t.setMonitoringActive(on)
 	}
-	HEAD_UNLOCK(interp)
 }
 
 // monitoringVersionChanged publishes a new instrumentation version after an

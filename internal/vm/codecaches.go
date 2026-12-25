@@ -195,21 +195,21 @@ func dropYoungCaches(interp *Interpreter) {
 			}
 		}
 	}
-	HEAD_LOCK(interp)
-	mark(true)
 	kept := young[:0]
-	interp.youngCacheCount = 0
-	for _, co := range young {
-		if co.coRunning {
-			kept = append(kept, co)
-			interp.youngCacheCount += int(co.coInlineCount)
-		} else {
-			co.dropCaches()
-			co.coCacheDrops++
+	with_head_lock(interp, func() {
+		mark(true)
+		interp.youngCacheCount = 0
+		for _, co := range young {
+			if co.coRunning {
+				kept = append(kept, co)
+				interp.youngCacheCount += int(co.coInlineCount)
+			} else {
+				co.dropCaches()
+				co.coCacheDrops++
+			}
 		}
-	}
-	mark(false)
-	HEAD_UNLOCK(interp)
+		mark(false)
+	})
 	clear(young[len(kept):])
 	interp.youngCaches = kept
 }

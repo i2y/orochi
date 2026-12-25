@@ -39,6 +39,7 @@ func Py_SetRecursionLimit(ts *ThreadState, newLimit int) {
 	oldLimit := interp.recursionLimit
 	interp.recursionLimit = newLimit
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	for p := interp.threads.head; p != nil; p = p.next {
 		depth := oldLimit - p.pyRecursionRemaining
 		p.pyRecursionRemaining = newLimit - depth
@@ -46,7 +47,6 @@ func Py_SetRecursionLimit(ts *ThreadState, newLimit int) {
 			r.pyRecursionRemaining += newLimit - oldLimit
 		}
 	}
-	HEAD_UNLOCK(interp)
 }
 
 // The special methods of LOAD_SPECIAL, as Include/internal/pycore_ceval.h

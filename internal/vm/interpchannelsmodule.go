@@ -50,9 +50,10 @@ func interpchannels_release_xid_data(ts *ThreadState, rt *_PyRuntimeState, data 
 		// Nothing to release!
 		return 0
 	}
-	HEAD_LOCK(rt)
-	interp := interp_look_up_id(nil, rt, data.interpid)
-	HEAD_UNLOCK(rt)
+	var interp *Interpreter
+	with_head_lock(rt, func() {
+		interp = interp_look_up_id(nil, rt, data.interpid)
+	})
 	if interp == nil {
 		/* The owning interpreter is already destroyed. */
 		return -1
@@ -2199,11 +2200,11 @@ func channelsmod_list_interpreters(ts *ThreadState, self Value, args *TupleObjec
 	// orochi: C walks the list without its lock.
 	rt := ts.interp.runtime
 	var interps []*Interpreter
-	HEAD_LOCK(rt)
-	for interp := PyInterpreterState_Head(rt); interp != nil; interp = PyInterpreterState_Next(interp) {
-		interps = append(interps, interp)
-	}
-	HEAD_UNLOCK(rt)
+	with_head_lock(rt, func() {
+		for interp := PyInterpreterState_Head(rt); interp != nil; interp = PyInterpreterState_Next(interp) {
+			interps = append(interps, interp)
+		}
+	})
 	for _, interp := range interps {
 		interpid := PyInterpreterState_GetID(ts, interp)
 		res := channel_is_associated(&rt.interpchannels.channels, cid, interpid, send != 0)

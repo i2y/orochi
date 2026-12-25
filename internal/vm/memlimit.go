@@ -200,13 +200,13 @@ func mem_cycle(interp *Interpreter) {
 	}
 	memOverCycle.Store(cycles)
 	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
 	for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
 		if tstate.state.Load() == _Py_THREAD_ATTACHED {
 			_Py_set_eval_breaker_bit(tstate, _PY_MEMORY_BIT)
 			tstate.visitsLook.Store(true)
 		}
 	}
-	HEAD_UNLOCK(interp)
 }
 
 // _PyMem_HandleBit raises MemoryError for the _PY_MEMORY_BIT of ts, when it
@@ -307,15 +307,16 @@ func mem_near() {
 	defer openInterps.Unlock()
 	for wi := range openInterps.set {
 		interp := wi.Value()
-		if interp == nil || !interp.headMutex().TryLock() {
+		if interp == nil {
 			continue
 		}
-		for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
-			if tstate.state.Load() == _Py_THREAD_ATTACHED {
-				_Py_set_eval_breaker_bit(tstate, _PY_MEMORY_BIT)
+		with_head_trylock(interp, func() {
+			for tstate := interp.threads.head; tstate != nil; tstate = tstate.next {
+				if tstate.state.Load() == _Py_THREAD_ATTACHED {
+					_Py_set_eval_breaker_bit(tstate, _PY_MEMORY_BIT)
+				}
 			}
-		}
-		HEAD_UNLOCK(interp)
+		})
 	}
 }
 
