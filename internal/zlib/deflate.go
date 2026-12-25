@@ -25,6 +25,8 @@ This file is an altered version of zlib: a translation of the C source into Go.
 
 package zlib
 
+import "unsafe"
+
 /*
  *  ALGORITHM
  *
@@ -334,6 +336,21 @@ func insertString(s *deflateState, str int) (matchHead int) {
 	return matchHead
 }
 
+/* Insert the n strings from str on, as n calls of insertString do. The strings
+ * of a match are most of all when the input repeats itself.
+ */
+func insertStrings(s *deflateState, str, n int) {
+	head, prev := s.head, s.prev
+	h, shift, hashMask, wMask := s.insH, uint(s.hashShift)&31, s.hashMask, s.wMask
+	for _, c := range s.window[str+minMatch-1 : str+minMatch-1+n] {
+		h = ((h << shift) ^ int(c)) & hashMask
+		prev[str&wMask] = head[h]
+		head[h] = uint16(str)
+		str++
+	}
+	s.insH = h
+}
+
 /* Initialize the hash table. prev[] will be initialized on the fly. */
 func clearHash(s *deflateState) {
 	for i := range s.head {
@@ -347,29 +364,37 @@ func clearHash(s *deflateState) {
  * keep the hash table consistent if we switch back to level > 0 later.
  */
 func slideHash(s *deflateState) {
-	wsize := s.wSize
-	head := s.head
-	for i := 0; i < len(head); i++ {
-		m := head[i]
-		if int(m) >= wsize {
-			head[i] = m - uint16(wsize)
-		} else {
-			head[i] = nilPos
-		}
-	}
-	prev := s.prev
-	for i := 0; i < len(prev); i++ {
-		m := prev[i]
-		if int(m) >= wsize {
-			prev[i] = m - uint16(wsize)
-		} else {
-			prev[i] = nilPos
-		}
-		/* If n is not on any hash chain, prev[n] is garbage but
-		 * its value will never be used.
-		 */
-	}
+	slideTable(s.head, uint16(s.wSize))
+	slideTable(s.prev, uint16(s.wSize))
+	/* If n is not on any hash chain, prev[n] is garbage but
+	 * its value will never be used.
+	 */
 	s.slid = 1
+}
+
+/* Subtract wsize, at most 32768, from each entry of table, and make the entries
+ * below it nilPos. Four entries are done at a time in one word, whatever its byte
+ * order.
+ */
+func slideTable(table []uint16, wsize uint16) {
+	const ones, high = 0x0001000100010001, 0x8000800080008000
+	if len(table) >= 4 {
+		sizes := uint64(wsize) * ones
+		words := unsafe.Slice((*uint64)(unsafe.Pointer(&table[0])), len(table)/4)
+		for i, m := range words {
+			/* With its high bit set no entry borrows from the next one. */
+			d := (m | high) - sizes
+			/* The high bit of keep: the entry is not below wsize. */
+			keep := (m | d) & high
+			/* Then the whole entry. */
+			keep |= keep - keep>>15
+			words[i] = (d&^high | d&m&high) & keep
+		}
+		table = table[len(words)*4:]
+	}
+	for i, m := range table {
+		table[i] = m - min(m, wsize)
+	}
 }
 
 /* Read a new buffer from the current input stream, update the adler32
@@ -1742,19 +1767,13 @@ func deflateFast(s *deflateState, flush int) blockState {
 			 * is not too large. This saves time but degrades compression.
 			 */
 			if s.matchLength <= s.maxLazyMatch && s.lookahead >= minMatch {
-				s.matchLength-- /* string at strstart already in table */
-				for {
-					s.strstart++
-					insertString(s, s.strstart)
-					/* strstart never exceeds WSIZE-MAX_MATCH, so there are
-					 * always MIN_MATCH bytes ahead.
-					 */
-					s.matchLength--
-					if s.matchLength == 0 {
-						break
-					}
-				}
-				s.strstart++
+				/* The string at strstart is already in the table. strstart
+				 * never exceeds WSIZE-MAX_MATCH, so there are always
+				 * MIN_MATCH bytes ahead.
+				 */
+				insertStrings(s, s.strstart+1, s.matchLength-1)
+				s.strstart += s.matchLength
+				s.matchLength = 0
 			} else {
 				s.strstart += s.matchLength
 				s.matchLength = 0
@@ -1865,16 +1884,9 @@ func deflateSlow(s *deflateState, flush int) blockState {
 			 */
 			s.lookahead -= s.prevLength - 1
 			s.prevLength -= 2
-			for {
-				s.strstart++
-				if s.strstart <= maxInsert {
-					insertString(s, s.strstart)
-				}
-				s.prevLength--
-				if s.prevLength == 0 {
-					break
-				}
-			}
+			insertStrings(s, s.strstart+1, max(0, min(s.prevLength, maxInsert-s.strstart)))
+			s.strstart += s.prevLength
+			s.prevLength = 0
 			s.matchAvailable = 0
 			s.matchLength = minMatch - 1
 			s.strstart++

@@ -237,6 +237,30 @@ for name, data in (('small', TEXT[:700] + RAND[:300]), ('text', TEXT)):
 `)
 }
 
+// TestZlibFlushInMatch compares streams of few letters that are flushed after
+// every few bytes: most matches end where the input does, up to which their
+// strings are inserted in the hash table and no further.
+func TestZlibFlushInMatch(t *testing.T) {
+	checkZlibProgram(t, zlibPrelude+`
+import random
+r = random.Random(1)
+for letters in (b'\0a', b'\0ab', b'\0\0\0a'):
+    for level in range(1, 10):
+        for wbits in (-9, -15):
+            row = []
+            for flush in (zlib.Z_SYNC_FLUSH, zlib.Z_PARTIAL_FLUSH, zlib.Z_NO_FLUSH):
+                c, d, out, data = zlib.compressobj(level, zlib.DEFLATED, wbits), zlib.decompressobj(wbits), b'', b''
+                for _ in range(400):
+                    piece = bytes(r.choices(letters, k=r.randrange(1, 30)))
+                    data += piece
+                    out += c.compress(piece)
+                    if flush != zlib.Z_NO_FLUSH: out += c.flush(flush)
+                out += c.flush()
+                row.append((digest(out), d.decompress(out) == data))
+            print(letters, level, wbits, row)
+`)
+}
+
 // TestZlibDecompress compares zlib.decompress and the decompression
 // objects of streams in each container with each wbits (the windows, gzip,
 // raw deflate and auto-detection), the initial buffer sizes, and truncated
