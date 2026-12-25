@@ -1,6 +1,9 @@
 package bytecode
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Validate checks a generic code object: operand kinds and ranges, jump
 // targets, positions, the exception table, and the absence of the loader's
@@ -21,7 +24,7 @@ func fusionEntries(instrs []Instr, handlers []Handler) []bool {
 		entry[0] = true
 	}
 	for _, in := range instrs {
-		if in.Op >= opCount {
+		if in.Op >= opCount || !jumps[in.Op] {
 			continue
 		}
 		for field, kind := range OperandKinds[in.Op] {
@@ -45,6 +48,14 @@ func fusionEntries(instrs []Instr, handlers []Handler) []bool {
 	}
 	return entry
 }
+
+// jumps says which operations have an operand that is an instruction index.
+var jumps = func() (jumps [opCount]bool) {
+	for op, kinds := range &OperandKinds {
+		jumps[op] = slices.Contains(kinds[:], OperandJump)
+	}
+	return jumps
+}()
 
 func isCompareOp(op Op) bool { return op >= OpLt && op <= OpGe }
 

@@ -284,6 +284,17 @@ func forIterUnpacks(in, next *Instr, nlocals int) bool {
 	return next.A <= in.A && in.A < next.A+next.C || int(in.A) >= nlocals
 }
 
+// hasSpecialForm reports whether a rule of specializationRules can match an
+// instruction with the generic operation op, or its load is a PoolConst. Most
+// instructions of a program are none of these.
+func hasSpecialForm(op Op) bool {
+	switch op {
+	case OpLoadConst, OpLoadInt, OpLoadCommonConstant, OpIs, OpIsNot, OpLoadGlobal, OpLoadMethod, OpMove, OpForIter, OpBuildMap:
+		return true
+	}
+	return isCompareOp(op)
+}
+
 // Specialize rewrites the generic instructions of a code object into their
 // specific forms, in place and without changing their indices. entry marks
 // the instructions at which control may enter other than by falling
@@ -304,6 +315,9 @@ func Specialize(instrs []Instr, handlers []Handler, nlocals, nconsts int) (pool 
 		// The rules look at the instructions from pc on, and those of
 		// constants match at the load: it is rewritten first.
 		in := &instrs[pc]
+		if !hasSpecialForm(in.Op) {
+			continue
+		}
 		p, pooled := poolConstOf(in)
 		index := 0
 		if pooled {

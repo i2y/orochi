@@ -255,6 +255,9 @@ func (r *marshalCodeReader) number32() (int32, bool) {
 	return int32(v), true
 }
 
+// zigzag7 returns the number whose encoding is the one byte b, below 0x80.
+func zigzag7(b byte) int32 { return int32(b>>1) ^ -int32(b&1) }
+
 // marshal_read_code decodes the instructions of co_code.
 func marshal_read_code(data string) ([]bytecode.Instr, error) {
 	// An instruction takes 5 bytes at least.
@@ -265,6 +268,12 @@ func marshal_read_code(data string) ([]bytecode.Instr, error) {
 func marshal_append_code(instrs []bytecode.Instr, data string, n int) ([]bytecode.Instr, error) {
 	r := marshalCodeReader{data: data}
 	for r.more() && len(instrs) < n {
+		// The operands of most instructions are numbers of one byte.
+		if d := r.data[r.pos:]; len(d) >= 5 && (d[2]|d[3]|d[4]) < 0x80 {
+			instrs = append(instrs, bytecode.Instr{Op: bytecode.Op(d[0]), Flags: d[1], A: zigzag7(d[2]), B: zigzag7(d[3]), C: zigzag7(d[4])})
+			r.pos += 5
+			continue
+		}
 		var in bytecode.Instr
 		op, _ := r.byte()
 		flags, ok1 := r.byte()

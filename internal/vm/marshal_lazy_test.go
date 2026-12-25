@@ -1,6 +1,9 @@
 package vm
 
 import (
+	"encoding/binary"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,5 +113,48 @@ func TestMarshalCountCode(t *testing.T) {
 		if got := marshal_count_code(data); got != n || len(marshal_decode_code(data)) != n {
 			t.Errorf("%d instructions of %d in %q", got, n, strings.ToValidUTF8(data, "?"))
 		}
+	}
+}
+
+// TestDecodeInstructionOperands decodes instructions whose operands take from
+// one byte to five, each in each place, as binary.Varint does, and refuses
+// every beginning of them that ends in the middle of an instruction.
+func TestDecodeInstructionOperands(t *testing.T) {
+	numbers := []int32{0, 1, -1, 63, -64, 64, -65, 8191, -8192, 8192, math.MaxInt32, math.MinInt32}
+	var data []byte
+	var want []bytecode.Instr
+	ends := map[int]bool{0: true}
+	for _, a := range numbers {
+		for _, b := range numbers {
+			for _, c := range numbers {
+				in := bytecode.Instr{Op: bytecode.Op(len(want) % int(bytecode.OpCount)), Flags: uint8(len(want)), A: a, B: b, C: c}
+				want = append(want, in)
+				data = append(data, byte(in.Op), in.Flags)
+				for _, n := range []int32{a, b, c} {
+					data = binary.AppendVarint(data, int64(n))
+				}
+				ends[len(data)] = true
+			}
+		}
+	}
+	got, err := marshal_read_code(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got, want) {
+		for i := range min(len(got), len(want)) {
+			if got[i] != want[i] {
+				t.Fatalf("instruction %d is %+v, want %+v", i, got[i], want[i])
+			}
+		}
+		t.Fatalf("%d instructions, want %d", len(got), len(want))
+	}
+	for n := range 2000 {
+		if _, err := marshal_read_code(string(data[:n])); (err == nil) != ends[n] {
+			t.Errorf("the first %d bytes: error %v", n, err)
+		}
+	}
+	if some, err := marshal_append_code(nil, string(data), 7); err != nil || !slices.Equal(some, want[:7]) {
+		t.Errorf("the first 7 instructions: %d and %v", len(some), err)
 	}
 }
