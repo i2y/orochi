@@ -3,7 +3,6 @@ package vm
 import (
 	"encoding/binary"
 	"math/rand"
-	"runtime"
 	"testing"
 )
 
@@ -198,10 +197,7 @@ func TestBase85EncodeWords(t *testing.T) {
 // TestBinasciiCodecsMemoryLimit checks that each codec raises MemoryError for
 // a result that does not fit into the memory limit, and works after that.
 func TestBinasciiCodecsMemoryLimit(t *testing.T) {
-	runtime.GC()
-	prev := PyMem_SetMemoryLimit(noMemoryLimit)
-	t.Cleanup(func() { PyMem_SetMemoryLimit(prev) })
-	PyMem_SetMemoryLimit(PyMem_GetMemoryInUse() + 64<<20)
+	limitMemory(t, 64<<20)
 	stdout, stderr, status := runOrochi(`
 import binascii
 big = b'A' * (44 << 20)

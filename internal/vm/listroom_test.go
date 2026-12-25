@@ -1,9 +1,6 @@
 package vm
 
-import (
-	"runtime"
-	"testing"
-)
+import "testing"
 
 // TestListRoomSameAsCPython checks lists that grow in every way against
 // CPython: sys.getsizeof shows C's over-allocation and not the room that the
@@ -115,10 +112,7 @@ func TestListFromSliceRoom(t *testing.T) {
 // memory gets no array larger than what is counted against the limit, that it
 // raises MemoryError at the limit, and that it can be used after that.
 func TestListRoomMemoryLimit(t *testing.T) {
-	runtime.GC()
-	prev := PyMem_SetMemoryLimit(noMemoryLimit)
-	t.Cleanup(func() { PyMem_SetMemoryLimit(prev) })
-	PyMem_SetMemoryLimit(PyMem_GetMemoryInUse() + 256<<20)
+	limitMemory(t, 256<<20)
 
 	ts := newTestThreadState(t)
 	l := PyList_New(0)
@@ -131,10 +125,8 @@ func TestListRoomMemoryLimit(t *testing.T) {
 		}
 	}
 
-	PyMem_SetMemoryLimit(noMemoryLimit)
 	l, ts = nil, nil
-	runtime.GC()
-	PyMem_SetMemoryLimit(PyMem_GetMemoryInUse() + 64<<20)
+	limitMemory(t, 64<<20)
 	stdout, stderr, status := runOrochi(`
 l = []
 try:
