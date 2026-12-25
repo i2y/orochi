@@ -259,8 +259,8 @@ show('trace comes')
 `)
 }
 
-// TestSpecialSitesKeepNothing: a site that has met classes with special methods in
-// Python, and then lists, ints and strs, has the instructions of one that has met only
+// TestSpecialSitesKeepNothing: a site that has met a class with special methods in
+// Python, or several, and then lists, ints and strs, has the instructions of one that has met only
 // these, and nothing is left of the trip on which an instruction enters a method.
 func TestSpecialSitesKeepNothing(t *testing.T) {
 	g := newGILTest(t)
@@ -268,13 +268,16 @@ func TestSpecialSitesKeepNothing(t *testing.T) {
 def sites(): # each time with code of its own
     ns = {}
     exec("""
-def item(x, k): return x[k]
-def length(x, k): return len(x)
+def item(x, k):
+    for i in range(100): x[k]
+def length(x, k):
+    for i in range(100): len(x)
 def truth(x, k):
-    if x: return 1
-    if not x: return not x
-    while x: return 2
-    return bool(x)
+    for i in range(100):
+        if x: i = 1
+        if not x: i = not x
+        while x: break
+        i = bool(x)
 """, ns)
     return ns['item'], ns['length'], ns['truth']
 class C:
@@ -286,25 +289,38 @@ class E(C):
     def __len__(self): raise KeyError
     __getitem__ = __bool__ = lambda *a: E.__len__(a)
 def run(sites, *objects):
-    for i in range(100):
-        for x, k in objects:
-            for f in sites:
-                try: f(x, k)
-                except (KeyError, IndexError): pass
-clean, met = sites(), sites()
+    for x, k in objects:
+        for f in sites:
+            try: f(x, k)
+            except (KeyError, IndexError): pass
+clean, met, met3 = sites(), sites(), sites()
 mixed = ([1, 2], 0), ((1, 2), 1), ({3: 4}, 3), ('ab', 0), ([], 0), ({}, 1)
-run(met, (C(), 0), (D(), 0), (E(), 0))
-run(met, *mixed)
-run(clean, *mixed)
-(item, length, truth), (item2, length2, truth2) = clean, met
+run(met, (C(), 0))
+run(met3, (C(), 0), (D(), 0), (E(), 0))
+for s in clean, met, met3: run(s, *mixed)
+(item, length, truth), (item2, length2, truth2), (item3, length3, truth3) = clean, met, met3
 `); err != "" {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"item", "length", "truth"} {
-		clean, met := asFunction(g.get(name)).funcCode, asFunction(g.get(name+"2")).funcCode
-		for pc := range clean.code {
-			if want, got := clean.code[pc].Op, met.code[pc].Op; got != want || got == bytecode.OpEnterSpecial {
-				t.Errorf("%s: the instruction %d is %s after the classes, and %s without them", name, pc, got, want)
+		clean := asFunction(g.get(name)).funcCode
+		for _, n := range []string{"2", "3"} { // one class, and three
+			met, seen := asFunction(g.get(name+n)).funcCode, 0
+			for pc := range clean.code {
+				want, got := clean.code[pc].Op, met.code[pc].Op
+				switch instrBaseOp(clean, &clean.code[pc], pc) {
+				case bytecode.OpGetItem, bytecode.OpCall, bytecode.OpNot, bytecode.OpToBool, bytecode.OpJumpIfTrue, bytecode.OpJumpIfFalse:
+					seen++
+					if got != want {
+						t.Errorf("%s: the instruction %d is %s after the classes, and %s without them", name+n, pc, got, want)
+					}
+				}
+				if got == bytecode.OpEnterSpecial {
+					t.Errorf("%s: the instruction %d has remained %s", name+n, pc, got)
+				}
+			}
+			if seen == 0 {
+				t.Errorf("%s: no instruction to compare", name+n)
 			}
 		}
 	}
