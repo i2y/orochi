@@ -1145,7 +1145,14 @@ func _PySignal_Fini(tstate *ThreadState) {
 		return
 	}
 	idle_stop(tstate)
+	// orochi: also after a panic of sighub_unregister, as nobody finds the state later.
+	defer signal_fini_state(tstate, state)
 	sighub_unregister(state)
+}
+
+// signal_fini_state is what _PySignal_Fini does with state, the state of the run of
+// tstate, when the run has left the hub.
+func signal_fini_state(tstate *ThreadState, state *_signals_runtime_state) {
 	// orochi: the run's interrupt fd (signalmodule_eintr.go).
 	state.intr_close()
 

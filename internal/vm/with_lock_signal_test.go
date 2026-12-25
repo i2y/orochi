@@ -50,3 +50,37 @@ func TestMistakeSignals(t *testing.T) {
 	})
 	othersWork(t, signalsProgram)
 }
+
+// TestMistakeSignalsGivenBack: a mistake while a run that ends gives a signal back
+// keeps neither that one nor the others from the next interpreter.
+func TestMistakeSignalsGivenBack(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	globals := PyDict_New()
+	if PyRun_StringFlags(ts, []byte(`
+import signal
+signal.signal(signal.SIGUSR1, lambda sig, frame: None)
+signal.signal(signal.SIGUSR2, signal.SIG_IGN)
+`), Py_file_input, globals, globals, nil).IsNULL() {
+		t.Fatal(formatExceptionForPanic(ts))
+	}
+	usr1, usr2 := int(unix.SIGUSR1), int(unix.SIGUSR2)
+	with_lock(&sighub.mu, func() {
+		if sighub.chans[usr1] == nil || !sighub.raw[usr2] {
+			t.Fatal("the signals do not have the actions of the program")
+		}
+		close(sighub.chans[usr1]) // it is closed again when the run ends
+	})
+	mistakes(t, "the end of the signals", func() { _PySignal_Fini(ts) })
+	with_lock(&sighub.mu, func() {
+		for _, sig := range []int{usr1, usr2} {
+			if sighub.set[sig] || sighub.raw[sig] || sighub.touched[sig] || sighub.chans[sig] != nil {
+				t.Errorf("the signal %d is not given back", sig)
+			}
+		}
+	})
+	if ts.interp.signals.finished.Load() == nil {
+		t.Error("the state of the run is not finished")
+	}
+	Py_FinalizeEx(ts)
+	othersWork(t, signalsProgram)
+}

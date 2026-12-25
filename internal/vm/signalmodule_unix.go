@@ -662,6 +662,9 @@ func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals
 	if interp := state.interp.Value(); interp != nil {
 		interp.signals.state.CompareAndSwap(state, nil)
 	}
+	var ended sigset_t
+	defer sighub_each(&kept, sighub_apply, false)
+	defer sighub_each(&ended, sighub_release, false)
 	for sig := 1; sig < Py_NSIG; sig++ {
 		mine := sighub.owner[sig] == state
 		if mine {
@@ -673,10 +676,36 @@ func sighub_unregister_locked(key weak.Pointer[_PyRuntimeState], state *_signals
 		// the action.
 		if !sighub.command && sighub.set[sig] && sighub.disp[sig] != sig_chandler &&
 			(mine || sighub.owner[sig] == nil && sighub.disp[sig] == signal_handler) && !sighub_handled_locked(sig) {
-			sighub_release(sig)
+			ended.add(sig)
 		}
 	}
-	sighub_apply_set(kept)
+}
+
+// sighub_each takes the signals out of set and calls f for each. A panic of f goes on
+// after the others have been done, and after a second try for its signal: nobody else
+// gives the action of a signal back when a run ends, and the next interpreter would
+// find it (with_lock.go). The caller holds sighub.mu.
+func sighub_each(set *sigset_t, f func(sig int), again bool) {
+	failed := 0
+	defer func() {
+		if failed == 0 {
+			return
+		}
+		defer sighub_each(set, f, false)
+		if !again {
+			var one sigset_t
+			one.add(failed)
+			sighub_each(&one, f, true)
+		}
+	}()
+	for sig := 1; *set != 0; sig++ {
+		if set.has(sig) {
+			set.del(sig)
+			failed = sig
+			f(sig)
+			failed = 0
+		}
+	}
 }
 
 // sighub_release gives sig back to Go's runtime: the program that embeds
@@ -788,8 +817,8 @@ func sighub_apply(sig int) {
 		// action, even when the kernel has not delivered it yet.
 		sighub_drain(sig)
 		signal.Stop(c)
-		close(c)
 		sighub.chans[sig] = nil
+		close(c)
 	}
 	if !set || sig == int(unix.SIGURG) {
 		// The runtime's again (signal.Stop gives back an inherited
