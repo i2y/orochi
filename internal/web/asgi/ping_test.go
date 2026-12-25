@@ -2,6 +2,7 @@ package asgi
 
 import (
 	"bufio"
+	"context"
 	"io"
 	"net"
 	"net/http"
@@ -9,7 +10,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/internal/web"
+	"github.com/i2y/orochi/internal/web/embed"
+	"github.com/i2y/orochi/stdlib"
 )
 
 // pipeWriter is the ResponseWriter of a handshake whose connection is a pipe.
@@ -26,12 +31,22 @@ func (w pipeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // and then no more. The clock of the test goes on only when everything waits, so
 // each frame comes at its exact time.
 func TestPing(t *testing.T) {
+	// The interpreter in whose boundary the reader runs. Its goroutines have the real clock.
+	interp, err := embed.New(orochi.Options{Stdlib: stdlib.FS})()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer interp.Close(context.Background())
+	var thread *vm.ThreadState
+	if err := interp.Main(context.Background(), func(ts *vm.ThreadState) error { thread = ts; return nil }); err != nil {
+		t.Fatal(err)
+	}
 	synctest.Test(t, func(t *testing.T) {
 		const ping = 20 * time.Second
 		conn, client := net.Pipe()
 		app := &App{cfg: Config{WebSocketPing: ping, WebSocketMaxSize: 100, WriteTime: writeTime, HurriedTime: hurriedTime}}
 		h := &wsSession{notify: make(chan struct{}, 1)}
-		h.w = &worker{app: app, base: new(web.Worker)}
+		h.w = &worker{app: app, base: new(web.Worker), ts: thread}
 		h.room.L = &h.mu
 		served := make(chan bool)
 		go func() {
