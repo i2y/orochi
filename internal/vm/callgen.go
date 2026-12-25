@@ -58,10 +58,7 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 
 	missing := code.coArgcount - int(total) // which their defaults have to give
 	if missing != 0 && (missing < 0 || fn.funcDefaults == nil || missing > len(fn.funcDefaults.ObItem)) || code.coKwonlyargcount != 0 || flags&(CO_VARARGS|CO_VARKEYWORDS) != 0 ||
-		code.coFirsttraceable > 1 || ts.coroutineOriginTrackingDepth != 0 || framestressBuild {
-		// A generator expression is here too: it makes the iterator of its
-		// outermost iterable first, which can run Python code
-		// (genexpr_get_iter), so all that is needed of in is read by now.
+		ts.coroutineOriginTrackingDepth != 0 || framestressBuild {
 		res := makeGenerator(ts, fn, NULL, regs[args0:args0+total:args0+total], int(total), nil)
 		if res.IsNULL() {
 			return nativeCallFail
@@ -74,7 +71,9 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 		return nativeCallAwaited
 	}
 
-	// makeGenerator, with no more to bind than the positional arguments.
+	// makeGenerator, with no more to bind than the positional arguments. A
+	// generator expression makes the iterator of its outermost iterable first,
+	// which can run Python code, so all that is needed of in is read by now.
 	codeReady(ts, code)
 	t, special := &PyGen_Type, uint8(frameRare)
 	if kind == CO_ASYNC_GENERATOR {
@@ -83,14 +82,6 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 		t = &PyCoro_Type
 	}
 	genFrame := newGenFrame(ts, code.coFramesize)
-	gen := &PyGenObject{
-		Object:       Object{ObType: t},
-		giFrame:      genFrame,
-		giCode:       code,
-		giName:       fn.funcName,
-		giQualname:   fn.funcQualname,
-		giFrameState: FRAME_CREATED,
-	}
 	// All of the frame is zero but for the slice of its registers. The pointers
 	// are stored one after the other, for one test of the write barrier.
 	locals := genFrame.localsplus
@@ -98,9 +89,6 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	genFrame.fFuncobj = valueOf(fn).O
 	genFrame.fGlobals = fn.funcGlobals
 	genFrame.fBuiltins = fn.funcBuiltins
-	genFrame.instrPtr = int(code.coFirsttraceable) - 1
-	genFrame.special = special
-	genFrame.owner = FRAME_OWNED_BY_GENERATOR
 	for i := int32(0); i < total; i++ {
 		regStore(locals, i, regLoad(regs, args0+i))
 	}
@@ -110,6 +98,20 @@ func callGenerator(ts *ThreadState, frame *_PyInterpreterFrame, in *bytecode.Ins
 	}
 	if code.coNcellvars|code.coNfreevars != 0 {
 		_PyFrame_MakeCellsAndFreeVars(&genFrame._PyInterpreterFrame, code, fn)
+	}
+	if code.coFirsttraceable > 1 && !genexpr_get_iter(ts, &genFrame._PyInterpreterFrame, code) {
+		return nativeCallFail
+	}
+	genFrame.instrPtr = int(code.coFirsttraceable) - 1
+	genFrame.special = special
+	genFrame.owner = FRAME_OWNED_BY_GENERATOR
+	gen := &PyGenObject{
+		Object:       Object{ObType: t},
+		giFrame:      genFrame,
+		giCode:       code,
+		giName:       fn.funcName,
+		giQualname:   fn.funcQualname,
+		giFrameState: FRAME_CREATED,
 	}
 	// Tracked for finalization, as makeGenerator has it.
 	if finalizable := codeGenFinalizable(code); flags&CO_COROUTINE != 0 {
