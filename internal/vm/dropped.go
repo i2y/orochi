@@ -84,6 +84,8 @@ type fileWriter struct {
 	hasBuf, hasText bool
 	// survived is set when a collection found the file object alive.
 	survived bool
+	// ending is set while the file object is finalized or flush writes for it.
+	ending bool
 }
 
 // fileWriters are the writers of one file.

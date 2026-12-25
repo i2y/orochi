@@ -314,10 +314,8 @@ func (w *fileWriter) holder(ts *ThreadState, files fileObjects) (found bool, sta
 // gone is the state of w when Go has found one of its objects dead: dropGone,
 // unless it is the finalizer of that object that asks.
 func (w *fileWriter) gone(ts *ThreadState) dropState {
-	for c := ts.finalizing; c != nil; c = c.outer {
-		if c.o != nil && writerUnder(c.o) == w {
-			return dropNone
-		}
+	if w.finalizes(ts) {
+		return dropNone
 	}
 	return dropGone
 }
@@ -339,7 +337,7 @@ func writerUnder(o *Object) *fileWriter {
 func (set *fileWriters) need(self *fileio) func(o *Object) bool {
 	return func(o *Object) bool {
 		if w := writerUnder(o); w != nil {
-			return w.set == set && (self == nil || w != self.writer)
+			return w.set == set && w.before(self)
 		}
 		return slices.ContainsFunc(set.list, func(w *fileWriter) bool {
 			files := fileObjects{w.raw.Value(), w.buf.Value(), w.text.Value()}
@@ -376,6 +374,9 @@ func (w *fileWriter) flush(ts *ThreadState) bool {
 	if buf == nil {
 		return false
 	}
+	ending := w.ending
+	w.ending = true
+	defer func() { w.ending = ending }()
 	errno := ts.errno
 	exc := PyErr_GetRaisedException(ts)
 	b := cast[buffered](buf)
@@ -437,11 +438,33 @@ func settleFile(ts *ThreadState, st *unix.Stat_t, self *fileio) bool {
 	return set.settle(ts, self, nil)
 }
 
-// state is the state of the writers of set other than that of self.
+// before reports whether a call of self, a FileIO or nil, waits for what w holds.
+// It is another writer, and an older one when that of self is ending: many that
+// the program has dropped write one after the other, the oldest first, and not
+// each in the write of the one before it.
+func (w *fileWriter) before(self *fileio) bool {
+	if self == nil {
+		return true
+	}
+	own := self.writer
+	return w != own && (own == nil || !own.ending || w.seq < own.seq)
+}
+
+// finalizes reports whether ts runs the finalizer of a file object of w.
+func (w *fileWriter) finalizes(ts *ThreadState) bool {
+	for c := ts.finalizing; c != nil; c = c.outer {
+		if c.o != nil && writerUnder(c.o) == w {
+			return true
+		}
+	}
+	return false
+}
+
+// state is the state of the writers of set that self waits for (before).
 func (set *fileWriters) state(ts *ThreadState, self *fileio) dropState {
 	state := dropNone
 	for _, w := range set.list {
-		if self == nil || w != self.writer {
+		if w.before(self) {
 			state = max(state, w.state(ts))
 		}
 	}
@@ -510,7 +533,7 @@ func (set *fileWriters) lookAgain(ts *ThreadState, collected bool) {
 // the program may have dropped.
 func (set *fileWriters) flushable(ts *ThreadState, self *fileio) bool {
 	for _, w := range set.list {
-		if (self == nil || w != self.writer) && w.state(ts) != dropNone && !w.flushable(ts) {
+		if w.before(self) && w.state(ts) != dropNone && !w.flushable(ts) {
 			return false
 		}
 	}
@@ -526,7 +549,7 @@ func (set *fileWriters) flush(ts *ThreadState, self *fileio) bool {
 	}
 	all := true
 	for _, w := range append([]*fileWriter(nil), set.list...) {
-		if self != nil && w == self.writer || w.state(ts) == dropNone {
+		if !w.before(self) || w.state(ts) == dropNone {
 			continue
 		}
 		all = w.flushable(ts) && w.flush(ts) && all
@@ -714,6 +737,13 @@ func settleWrite(ts *ThreadState, self *fileio) {
 	}
 	settleRawHolders(ts, self)
 	if len(w.set.list) > 1 && w.key != pipeKey {
+		if !w.ending && w.finalizes(ts) {
+			w.ending = true
+			defer func() { w.ending = false }()
+		}
+		if w.ending && w.set.state(ts, self) == dropNone {
+			return
+		}
 		w.set.settle(ts, self, nil)
 	}
 }

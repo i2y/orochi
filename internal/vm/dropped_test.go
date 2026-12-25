@@ -288,6 +288,58 @@ show("zip", lambda: files(archive))
 `)
 }
 
+// TestDroppedWritersOrder: writers of one file that are open at the same time and that
+// the program drops write one after the other, the oldest first, whether their
+// finalizers do it or a look that does without a collection.
+func TestDroppedWritersOrder(t *testing.T) {
+	const drop = `
+import gc, io
+def drop(name, open, n=8):
+    files = [open(name) for i in range(n)]
+    for i, f in enumerate(files): f.write("%d " % i if isinstance(f, io.TextIOBase) else b"%d " % i)
+    f = None
+    while files: files.pop(0)
+def bytes_of(name): return open(P(name), "ab")
+def text_of(name): return open(P(name), "a")
+def shared(name): return io.BufferedWriter(io.FileIO(fd, "wb", closefd=False), 16)
+def check(how):
+    global fd
+    fd = os.open(P("fd"), os.O_CREAT | os.O_TRUNC | os.O_RDWR)
+    for kind, name in (bytes_of, "a" + how), (text_of, "b" + how), (shared, "fd"):
+        drop(name, kind)
+        if how == "collected": gc.collect()
+        show(kind.__name__ + " " + how, lambda: read(name))
+        drop(name, kind); open(P(name), "ab").write(b"end")
+        show("written", lambda: read(name))
+        a, b = kind(name), kind(name)
+        for f, x in (a, "1"), (b, "2"): f.write(x if isinstance(f, io.TextIOBase) else x.encode())
+        f = b = None; a.close() # which waits for the younger one
+        show("closed", lambda: read(name)[-2:])
+    os.close(fd)
+`
+	checkSameAsCPython(t, droppedPrelude+drop+`check("read"); check("collected")`)
+	// A live heap of more than 64 MB: a collection would take too long.
+	checkSameAsCPython(t, droppedPrelude+drop+`big = [bytes(1000) for i in range(100000)]; check("big")`)
+}
+
+// TestDroppedWritersNotNested: the write of one of many dropped writers does not
+// begin in the write of the one before it, which would take from the stack.
+func TestDroppedWritersNotNested(t *testing.T) {
+	stdout, stderr := runOrochiInChild(t, 2<<20, droppedPrelude+`
+import io
+fd = os.open(P("a"), os.O_CREAT | os.O_RDWR)
+big = [bytes(1000) for i in range(100000)]
+def drop():
+    files = [io.BufferedWriter(io.FileIO(fd, "wb", closefd=False), 16) for i in range(3000)]
+    for i, f in enumerate(files): f.write(b"%d " % i)
+drop()
+print(read("a") == b"".join(b"%d " % i for i in range(3000)))
+`)
+	if stdout != "True\n" || stderr != "" {
+		t.Errorf("got %q and %.2000s", stdout, stderr)
+	}
+}
+
 // TestDroppedWriterThreads is TestDroppedWriterReadBack in several threads: a
 // file that one drops may be the one that another closes.
 func TestDroppedWriterThreads(t *testing.T) {
