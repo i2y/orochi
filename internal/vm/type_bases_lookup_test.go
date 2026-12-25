@@ -105,6 +105,32 @@ KeyError
 ['A', 'B'] ['C', 'A', 'B', 'object'] <new x of A> <new x of A> <m of A>
 ['C'] ['E', 'C', 'A', 'B', 'object'] <new x of A> <new x of A> <m of A>
 `},
+		{"fails, with a new base that has an mro() of its own", `
+def of_len(o): return len(o)
+X = make('X', own=True)
+C.__len__ = lambda self: 1
+e = E(); print([of_len(e) for _ in range(9)][-1])
+def h(): C.x = text('x of C'); print('in mro()', look(C), look(E)); raise KeyError
+state(C); state(E)
+hook.append(h); assign(C, (X,))
+state(C); state(E)
+C.x = text('new x of C'); C.__len__ = lambda self: 2; A.m = lambda self: text('new m of A'); gc.collect()
+state(C); state(E); print(of_len(e))
+assign(C, (X,)); state(C); state(E); X.m = lambda self: text('new m of X'); state(E)
+`, `1
+['A'] ['C', 'A', 'object'] <x of A> <x of A> <m of A>
+['C'] ['E', 'C', 'A', 'object'] <x of A> <x of A> <m of A>
+in mro() <x of C> <x of C> <m of X> <x of C> <x of C> <m of A>
+KeyError
+['A'] ['C', 'A', 'object'] <x of C> <x of C> <m of A>
+['C'] ['E', 'C', 'A', 'object'] <x of C> <x of C> <m of A>
+['A'] ['C', 'A', 'object'] <new x of C> <new x of C> <new m of A>
+['C'] ['E', 'C', 'A', 'object'] <new x of C> <new x of C> <new m of A>
+2
+['X'] ['C', 'X', 'object'] <new x of C> <new x of C> <m of X>
+['C'] ['E', 'C', 'X', 'object'] <new x of C> <new x of C> <m of X>
+['C'] ['E', 'C', 'X', 'object'] <new x of C> <new x of C> <new m of X>
+`},
 		{"another thread changes the new base", `
 import threading
 inside, changed = threading.Event(), threading.Event()
