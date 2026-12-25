@@ -434,6 +434,11 @@ var sighub struct {
 	// chandler is the Go function of the signals whose action is
 	// sig_chandler.
 	chandler [Py_NSIG]func(sig int, info siginfo_t)
+	// running counts the calls of these functions for the signals that
+	// os/signal hands the hub: such a signal counts as received when its
+	// function has returned, and the function may give the signal another
+	// action before (that of a fatal signal does).
+	running [Py_NSIG]int
 	// touched says that the hub changed the signal's action, which was
 	// initial (as C sees it) before.
 	touched [Py_NSIG]bool
@@ -990,12 +995,16 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 	}
 	if chandler {
 		fn := sighub.chandler[sig]
+		if !directed {
+			sighub.running[sig]++
+		}
 		sighub.mu.Unlock()
 		if fn != nil {
 			fn(sig, info)
 		}
 		if !directed {
 			sighub.mu.Lock()
+			sighub.running[sig]--
 			sighub_received(sig)
 			sighub.mu.Unlock()
 		}
@@ -1477,13 +1486,14 @@ func sighub_caught(sig int) bool {
 }
 
 // sighub_wait waits until the hub has received sig, which it had received n
-// times, for at most limit, or until it no longer catches sig.
+// times, for at most limit, or until it no longer catches sig and no Go
+// function runs for it.
 func sighub_wait(sig int, n uint64, limit time.Duration) {
 	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	for {
 		sighub.mu.Lock()
-		if sighub.received[sig] != n || !sighub_caught(sig) {
+		if sighub.received[sig] != n || !sighub_caught(sig) && sighub.running[sig] == 0 {
 			sighub.mu.Unlock()
 			return
 		}
