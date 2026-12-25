@@ -391,11 +391,14 @@ func (c *regexLRU) find(pattern string) *rustregex.Regexp {
 	return e.Value.(*rustregex.Regexp)
 }
 
-func (c *regexLRU) get(pattern string) (*rustregex.Regexp, error) {
+func (c *regexLRU) lookup(pattern string) *rustregex.Regexp {
 	c.mu.Lock()
-	regex := c.find(pattern)
-	c.mu.Unlock()
-	if regex != nil {
+	defer c.mu.Unlock()
+	return c.find(pattern)
+}
+
+func (c *regexLRU) get(pattern string) (*rustregex.Regexp, error) {
+	if regex := c.lookup(pattern); regex != nil {
 		return regex, nil
 	}
 	// Without the lock, so that other goroutines can use the cache meanwhile.

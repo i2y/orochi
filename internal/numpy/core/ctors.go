@@ -1212,6 +1212,7 @@ func PyArray_CopyAsFlat(ts *vm.ThreadState, dst, src *PyArrayObject, order NPY_O
 	/* No need to worry about API use in unbuffered iterator */
 	needs_api := (flags & NPY_METH_REQUIRES_PYAPI) != 0
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	if flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
 		fpstatus.ClearFloatstatusBarrier(&barrier)
 	}

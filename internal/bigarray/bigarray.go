@@ -49,11 +49,18 @@ func Make[E any](n int) []E {
 	// The allocation can start a collection, which may end while make still
 	// clears the array and counts it as live: it is in making until then.
 	making.Add(int64(size))
+	made := false
+	defer func() {
+		if !made { // make panics when there can be no such array
+			making.Add(-int64(size))
+		}
+	}()
 	s := make([]E, n)
 	p := weak.Make((*byte)(unsafe.Pointer(unsafe.SliceData(s))))
 	mu.Lock()
 	defer mu.Unlock()
 	making.Add(-int64(size))
+	made = true
 	if len(arrays) >= pruneAt {
 		prune()
 		pruneAt = max(64, 2*len(arrays))

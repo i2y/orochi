@@ -865,6 +865,7 @@ func try_trivial_single_output_loop(ts *vm.ThreadState, context *PyArrayMethod_C
 	}
 
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	if flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
 		fpstatus.ClearFloatstatusBarrier(&barrier)
 	}
@@ -1992,6 +1993,7 @@ func execute_ufunc_loop(ts *vm.ThreadState, context *PyArrayMethod_Context, mask
 	flags = PyArrayMethod_COMBINED_FLAGS(flags, NpyIter_GetTransferFlags(iter))
 
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	if flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
 		fpstatus.ClearFloatstatusBarrier(&barrier)
 	}

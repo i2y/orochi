@@ -32,6 +32,22 @@ func TestLive(t *testing.T) {
 	}
 }
 
+// TestTooLong: an array that there cannot be is not counted.
+func TestTooLong(t *testing.T) {
+	before := Live()
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("no panic")
+			}
+		}()
+		Make[byte](1 << 62)
+	}()
+	if got := Live(); got != before {
+		t.Fatalf("Live() = %d, not %d", got, before)
+	}
+}
+
 func TestRefused(t *testing.T) {
 	if Refused(1 << 40) {
 		t.Fatal("refused without a limit")

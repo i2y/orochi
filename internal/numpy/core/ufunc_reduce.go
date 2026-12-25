@@ -757,6 +757,7 @@ func try_reduce_contiguous(ts *vm.ThreadState,
 	}
 	needs_fperr := flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	if needs_fperr {
 		fpstatus.ClearFloatstatusBarrier(&barrier)
 	}
@@ -948,6 +949,7 @@ func PyUFunc_ReduceWrapper(ts *vm.ThreadState, context *PyArrayMethod_Context,
 	have_initial_buf := false
 
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	fail := func() *PyArrayObject {
 		barrier.Release()
 		NPY_AUXDATA_FREE(auxdata)
@@ -1213,6 +1215,7 @@ func PyUFunc_Accumulate(ts *vm.ThreadState, ufunc *PyUFuncObject, arr, out *PyAr
 	var auxdata NpyAuxData
 	var iter *NpyIter
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	var threads npyThreads
 
 	/* These parameters come from a TLS global */
@@ -1563,6 +1566,7 @@ func PyUFunc_Reduceat(ts *vm.ThreadState, ufunc *PyUFuncObject, arr, ind, out *P
 	var strided_loop PyArrayMethod_StridedLoop
 	var auxdata NpyAuxData
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	var threads npyThreads
 
 	/* The reduceat indices - ind must be validated outside this call */

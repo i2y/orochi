@@ -114,6 +114,7 @@ func raw_array_assign_array(ts *vm.ThreadState, ndim int, shape []npy_intp,
 	}
 
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	if method_flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
 		fpstatus.ClearFloatstatusBarrier(&barrier)
 	}
@@ -520,6 +521,7 @@ func PyArray_CastRawArrays(ts *vm.ThreadState, count npy_intp,
 	}
 
 	var barrier fpstatus.Barrier
+	defer barrier.Release()
 	if flags&NPY_METH_NO_FLOATINGPOINT_ERRORS == 0 {
 		fpstatus.ClearFloatstatusBarrier(&barrier)
 	}

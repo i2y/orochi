@@ -426,13 +426,13 @@ func sqliteFinalTrampoline(tls *libc.TLS, context uintptr) {
 			// was made: the aggregate result is NULL.
 			return
 		}
+		defer sqliteAggregateDelete(id)
 		ctx := sqliteUserDataCtx(tls, context)
 		if ctx == nil {
 			return
 		}
 		exc := PyErr_GetRaisedException(ts)
 		result := PyObject_CallMethodNoArgs(ts, instance, ctx.state.strFinalize)
-		sqliteAggregateDelete(id)
 		ok := false
 		if !result.IsNULL() {
 			ok = sqliteSetResult(ts, tls, context, result) == 0
