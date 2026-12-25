@@ -1860,6 +1860,64 @@ with tempfile.TemporaryDirectory() as d:
 `)
 }
 
+// TestBufferedRawAttributeOfOtherKey: the dict of the raw file has a key of the
+// program that is equal to "readinto" from its nth comparison on, so one question for
+// the method finds none, and the next one does. The memoryview that the method gets is
+// always one of the reader's own buffer, not of memory through which all interpreters
+// of the process read their files.
+func TestBufferedRawAttributeOfOtherKey(t *testing.T) {
+	out, errOut, status := runOrochi(`
+import os, tempfile
+class Key:
+    def __init__(self, name, equal): self.name, self.equal, self.n = name, equal, 0
+    def __hash__(self): return hash(self.name)
+    def __eq__(self, other):
+        self.n += 1
+        return self.equal(self.n)
+kept = []
+def readinto(view):
+    kept.append(view)
+    view[:10] = b"mine\nmore\n"
+    return 10
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, "f")
+    with open(path, "wb") as f: f.write(b"mine\n" * 10)
+    found = 0
+    for n in range(1, 10): # one question makes a few comparisons, as the hash of the name is
+        for read in (lambda f: f.read(4), lambda f: f.readline()[:4], lambda f: f.peek()[:4]):
+            kept.clear()
+            with open(path, "rb") as f:
+                f.raw.__dict__[Key("readinto", lambda i: i >= n)] = readinto
+                assert read(f) == b"mine"
+                if kept:
+                    found += 1
+                    kept[0][:5] = b"MINE\n"
+                    f.seek(0) # within the buffer
+                    assert f.read(5) == b"MINE\n", n
+    print(found > 0)
+
+    # An exception of the comparison is that of the read or the write.
+    def fails(i): raise KeyError(i)
+    with open(path, "rb") as f:
+        f.raw.__dict__[Key("readinto", fails)] = readinto
+        for read in (lambda: f.read(4), lambda: f.read1(4), lambda: f.readline(), lambda: f.peek()):
+            try: read()
+            except KeyError as e: print(repr(e))
+    with open(path, "wb") as f:
+        key = Key("write", fails)
+        f.raw.__dict__[key] = None
+        f.write(b"other")
+        try: f.flush()
+        except KeyError as e: print(repr(e))
+        key.equal = lambda i: False
+    print(os.path.getsize(path))
+`)
+	const want = "True\nKeyError(1)\nKeyError(2)\nKeyError(3)\nKeyError(4)\nKeyError(1)\n5\n"
+	if out != want || errOut != "" || status != 0 {
+		t.Errorf("got %q, %q, %d, want %q", out, errOut, status, want)
+	}
+}
+
 // TestBufferedOperationsLikeCPython compares random operations on files.
 func TestBufferedOperationsLikeCPython(t *testing.T) {
 	checkSameAsCPython(t, `

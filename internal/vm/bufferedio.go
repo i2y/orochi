@@ -402,18 +402,22 @@ func (self *buffered) rawFile() int {
 }
 
 // plainRaw returns the raw stream if it is a FileIO and the program has not
-// set an attribute name of it. The method of that name is then the function of
-// FileIO, which needs no memoryview and leaves the program none of memory that
-// is used again.
-func (self *buffered) plainRaw(ts *ThreadState, name Value) *fileio {
+// set an attribute name of it, and else nil. The method of that name is then the
+// function of FileIO, which needs no memoryview and leaves the program none of
+// memory that is used again. The caller asks once for each call of the method: the
+// keys of the raw stream's dict can be objects of the program that compare
+// otherwise the next time. It returns -1 for an exception of such a key.
+func (self *buffered) plainRaw(ts *ThreadState, name Value) (raw *fileio, err int) {
 	if self.rawFile() == 0 {
-		return nil
+		return nil, 0
 	}
-	raw := cast[fileio](self.raw.O)
-	if raw.dict != nil && PyDict_Contains(ts, valueOf(raw.dict), name) != 0 {
-		return nil
+	raw = cast[fileio](self.raw.O)
+	if raw.dict != nil {
+		if set := PyDict_Contains(ts, valueOf(raw.dict), name); set != 0 {
+			return nil, min(set, 0)
+		}
 	}
-	return raw
+	return raw, 0
 }
 
 /*
@@ -2305,14 +2309,29 @@ func _bufferedreader_call_readinto(ts *ThreadState, self *buffered, start []byte
 }
 
 func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len int) int {
-	var res Value
-	var n int
+	raw, err := _bufferedreader_plain_raw(ts, self)
+	if err != 0 {
+		return -1
+	}
+	return _bufferedreader_read_from(ts, self, raw, start, len)
+}
+
+// _bufferedreader_plain_raw is plainRaw before a call of readinto.
+func _bufferedreader_plain_raw(ts *ThreadState, self *buffered) (raw *fileio, err int) {
 	// orochi: a readinto that is a builtin function can go on without end, and
 	// the loops that call this function have no other check.
 	if _PyIter_CheckBounds(ts, 1) != 0 {
-		return -1
+		return nil, -1
 	}
-	if raw := self.plainRaw(ts, _Py_ID.readinto.value()); raw != nil {
+	return self.plainRaw(ts, _Py_ID.readinto.value())
+}
+
+// _bufferedreader_read_from is the rest of _bufferedreader_raw_read. The program
+// gets a memoryview of start only when raw is nil.
+func _bufferedreader_read_from(ts *ThreadState, self *buffered, raw *fileio, start []byte, len int) int {
+	var res Value
+	var n int
+	if raw != nil {
 		buf := Py_buffer{Buf: start[:len], Len: len}
 		ts.rawFile++ // orochi: dropped.go
 		for {
@@ -2355,15 +2374,10 @@ func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len
 }
 
 // readMemory has the memory into which _bufferedreader_fill_buffer reads, and
-// from which it copies what it got.
+// from which it copies what it got. All interpreters of the process read through
+// it, so nothing but a read of the system from a regular file, which has ended
+// when the call returns, however it ends, may get it.
 var readMemory = sync.Pool{New: func() any { return new([DEFAULT_BUFFER_SIZE]byte) }}
-
-// readsFile reports whether a read of the raw stream is one of the system from
-// a regular file, which has ended when the call returns, however it ends.
-func (self *buffered) readsFile(ts *ThreadState) bool {
-	raw := self.plainRaw(ts, _Py_ID.readinto.value())
-	return raw != nil && raw.regular()
-}
 
 func _bufferedreader_fill_buffer(ts *ThreadState, self *buffered) int {
 	var start, len, n int
@@ -2373,16 +2387,20 @@ func _bufferedreader_fill_buffer(ts *ThreadState, self *buffered) int {
 		start = 0
 	}
 	len = self.bufferSize - start
-	if self.bufferSize > cap(self.bufferMem) && len <= DEFAULT_BUFFER_SIZE && self.readsFile(ts) {
+	raw, err := _bufferedreader_plain_raw(ts, self)
+	if err != 0 {
+		return -1
+	}
+	if raw != nil && raw.regular() && self.bufferSize > cap(self.bufferMem) && len <= DEFAULT_BUFFER_SIZE {
 		// orochi: most files are shorter than a buffer.
 		mem := readMemory.Get().(*[DEFAULT_BUFFER_SIZE]byte)
-		n = _bufferedreader_raw_read(ts, self, mem[:], len)
+		n = _bufferedreader_read_from(ts, self, raw, mem[:], len)
 		if n > 0 {
 			copy(self.bufferRoom(start + n)[start:], mem[:n])
 		}
 		readMemory.Put(mem)
 	} else {
-		n = _bufferedreader_raw_read(ts, self, self.bufferRoom(self.bufferSize)[start:], len)
+		n = _bufferedreader_read_from(ts, self, raw, self.bufferRoom(self.bufferSize)[start:], len)
 	}
 	if n <= 0 {
 		return n
@@ -2806,7 +2824,11 @@ func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, le
 	var res Value
 	var n int
 	var errnum int
-	if raw := self.plainRaw(ts, _Py_ID.write.value()); raw != nil {
+	raw, err := self.plainRaw(ts, _Py_ID.write.value())
+	if err != 0 {
+		return -1
+	}
+	if raw != nil {
 		buf := Py_buffer{Buf: start[:len], Len: len, Readonly: 1}
 		ts.rawFile++ // orochi: dropped.go
 		for {
