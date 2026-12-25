@@ -35,7 +35,7 @@ Not implemented yet (see "Cancellation and budgets" and "Limitations"):
   their code runs in parallel. Some state is the process's (see "Process-wide state").
 - **Interpreters are not cheap.** `orochi -I -S -c pass` takes 10.6 ms, and
   CPython's 7.8 ms (medians of 60 interleaved runs, 2026-12-24). In a Go program that has one interpreter, a further one takes about
-  2.3 ms to make and close, and 1.4 MiB while it waits. DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
+  1.3 ms to make and close, and 1.1 MiB while it waits. DESIGN.md's goal of microseconds and tens of KiB per interpreter is not met.
 - **Execution is bounded in time, steps and memory.** The `ctx` of `Run` cancels running code,
   `Options.MaxSteps` bounds the steps of each Run, and `SetMemoryLimit` limits the memory of the
   process. DESIGN.md's budget for stack depth is not implemented, and memory has no budget for
