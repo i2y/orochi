@@ -3,7 +3,9 @@
 package vm
 
 import (
+	"fmt"
 	"math/bits"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"testing"
@@ -1481,4 +1483,44 @@ drop()
 	if err := g.run(g.ts, "assert read('a') == b'text'; shutil.rmtree(D)"); err != "" {
 		t.Error(err)
 	}
+}
+
+// TestDroppedLongText: a text that a dropped file object holds is read at once, also
+// when it is longer than the buffer of the file.
+func TestDroppedLongText(t *testing.T) {
+	g := newGILTest(t)
+	g.must(fmt.Sprintf("path = %q", filepath.Join(t.TempDir(), "file")))
+	g.must(`
+for i in range(200):
+    text = "x" * (60 + i)
+    open(path, "w", buffering=64).write(text)
+    with open(path, "rb") as f: got = len(f.read())
+    assert got == len(text), (i, got, len(text))
+`)
+}
+
+// TestFlushKeepsLongText: such a text stays in the file object when it cannot be
+// written, for the next flush.
+func TestFlushKeepsLongText(t *testing.T) {
+	g := newGILTest(t)
+	g.must(fmt.Sprintf("path = %q", filepath.Join(t.TempDir(), "file")))
+	g.must(`
+import io, os
+open(path, "w").close()
+fd = os.open(path, os.O_RDONLY)
+raw = io.FileIO(fd, "w"); file = io.TextIOWrapper(io.BufferedWriter(raw, 64))
+text = "x" * 100; file.write(text)
+`)
+	w := writerOf(g.get("raw"))
+	if w == nil || !w.flushable(g.ts) {
+		t.Fatal("no file object that flush can write")
+	}
+	if w.flush(g.ts) {
+		t.Error("flush has written to a descriptor that is open for reading only")
+	}
+	g.must(`
+other = os.open(path, os.O_WRONLY); os.dup2(other, fd); os.close(other)
+file.close()
+assert open(path).read() == text
+`)
 }

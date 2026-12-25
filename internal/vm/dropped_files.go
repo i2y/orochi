@@ -387,19 +387,23 @@ func (w *fileWriter) flush(ts *ThreadState) bool {
 	exc := PyErr_GetRaisedException(ts)
 	b := cast[buffered](buf)
 	ok := !_io__Buffered_flush_impl(ts, b).IsNULL()
+	size, mask := b.bufferSize, b.bufferMask
 	if text := w.text.Value(); ok && w.hasText && text != nil {
 		if t := cast[textio](text); t.pending_bytes_count > 0 {
 			// The text goes to the empty buffer. When that has no room for
-			// it, an error would lose it.
-			ok = t.pending_bytes_count < b.bufferSize && _textiowrapper_writeflush(ts, t) == 0 &&
-				!_io__Buffered_flush_impl(ts, b).IsNULL()
+			// it, an error would lose it, so the buffer is larger until the
+			// text is written.
+			if t.pending_bytes_count >= size {
+				b.bufferSize, b.bufferMask = t.pending_bytes_count+1, 0
+			}
+			ok = _textiowrapper_writeflush(ts, t) == 0 && !_io__Buffered_flush_impl(ts, b).IsNULL()
 		}
 	}
 	if !ok {
 		PyErr_Clear(ts)
 	} else if b.owner == 0 {
 		// Many dropped files can wait for their finalizers.
-		b.bufferMem = nil
+		b.bufferMem, b.bufferSize, b.bufferMask = nil, size, mask
 	}
 	ts.interp.fin.written++
 	PyErr_SetRaisedException(ts, exc)
