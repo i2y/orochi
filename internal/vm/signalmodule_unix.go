@@ -929,17 +929,46 @@ func sighub_watch(sig int, c chan os.Signal) {
 // action is a handler, and takes the default action when its action is
 // SIG_DFL.
 func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info siginfo_t) {
+	switch action, fn := sighub_act(sig, target, directed, &info); action {
+	case sig_action_go:
+		if !directed {
+			// Deferred, as the waits for the signal end with it.
+			defer func() {
+				sighub.mu.Lock()
+				defer sighub.mu.Unlock()
+				sighub.running[sig]--
+				sighub_received(sig)
+			}()
+		}
+		if fn != nil {
+			fn(sig, info)
+		}
+	case sig_action_default:
+		sig_default_action(sig)
+	}
+}
+
+// What is left to do for a signal without sighub.mu.
+const (
+	sig_action_done    = iota // nothing
+	sig_action_go             // the call of the Go function
+	sig_action_default        // the default action
+)
+
+// sighub_act is the part of sighub_deliver that holds sighub.mu. It returns what
+// is left to do and the Go function to call, with *info changed to that of the
+// sender.
+func sighub_act(sig int, target *_signals_runtime_state, directed bool, info *siginfo_t) (int, func(int, siginfo_t)) {
 	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
 	if directed && sighub.systemIgnored[sig] {
 		// posix_system waits: raise finds the process ignoring sig.
-		sighub.mu.Unlock()
-		return
+		return sig_action_done, nil
 	}
 	if !directed && sig == int(unix.SIGCHLD) && sighub.chldHold > 0 {
 		sighub_received(sig)
 		sighub.chldHeld = true
-		sighub.mu.Unlock()
-		return
+		return sig_action_done, nil
 	}
 	var states []*_signals_runtime_state
 	disp, set := sighub_c_disp_now(sig), sighub.set[sig]
@@ -956,7 +985,7 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 			sighub_received(sig)
 		}
 		if sender := sighub.sender[sig]; sender != nil {
-			info = *sender
+			*info = *sender
 			sighub.sender[sig] = nil
 		}
 		states = sighub_states()
@@ -974,7 +1003,7 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 			}
 			if t := state.threads.peek(to); t.holds(sig) {
 				if kept {
-					t.pend.add(sig, info)
+					t.pend.add(sig, *info)
 					state.fire_event()
 				}
 				continue
@@ -986,7 +1015,7 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		to, waiter := state.threads.receiver(sig)
 		if to == sig_to_none {
 			if kept {
-				state.hold(sig, waiter, info)
+				state.hold(sig, waiter, *info)
 				state.fire_event()
 			}
 			continue
@@ -997,25 +1026,13 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 		if chandler && !directed {
 			sighub_received(sig)
 		}
-		sighub.mu.Unlock()
-		return
+		return sig_action_done, nil
 	}
 	if chandler {
-		fn := sighub.chandler[sig]
 		if !directed {
 			sighub.running[sig]++
 		}
-		sighub.mu.Unlock()
-		if fn != nil {
-			fn(sig, info)
-		}
-		if !directed {
-			sighub.mu.Lock()
-			sighub.running[sig]--
-			sighub_received(sig)
-			sighub.mu.Unlock()
-		}
-		return
+		return sig_action_go, sighub.chandler[sig]
 	}
 	handled := set && disp == signal_handler
 	if !directed && sighub.forHandler[sig] {
@@ -1028,15 +1045,13 @@ func sighub_deliver(sig int, target *_signals_runtime_state, directed bool, info
 				signal_handler_trip(a.state, sig, a.main, a.to)
 			}
 		}
-		sighub.mu.Unlock()
-		return
+		return sig_action_done, nil
 	}
-	sighub.mu.Unlock()
 	if disp == SIG_IGN || !directed && sig == int(unix.SIGPROF) {
 		// The runtime took a SIGPROF that no run handles any more.
-		return
+		return sig_action_done, nil
 	}
-	sig_default_action(sig)
+	return sig_action_default, nil
 }
 
 // sighub_acting is a run in which a signal takes its action, and whether
@@ -1081,16 +1096,16 @@ func sig_default_action(sig int) {
 		unix.Kill(unix.Getpid(), unix.SIGSTOP)
 		return
 	}
-	sighub.mu.Lock()
-	if c := sighub.chans[sig]; c != nil {
-		signal.Stop(c)
-		close(c)
-		sighub.chans[sig] = nil
-	}
-	act := sigaction_make(uintptr(SIG_DFL))
-	var errno int
-	sigaction(sig, &act, nil, &errno)
-	sighub.mu.Unlock()
+	with_lock(&sighub.mu, func() {
+		if c := sighub.chans[sig]; c != nil {
+			signal.Stop(c)
+			close(c)
+			sighub.chans[sig] = nil
+		}
+		act := sigaction_make(uintptr(SIG_DFL))
+		var errno int
+		sigaction(sig, &act, nil, &errno)
+	})
 	// The program may have inherited sig blocked, which then every thread
 	// blocks but that of os/signal: this one takes it.
 	runtime.LockOSThread()
@@ -1398,27 +1413,34 @@ func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Dur
 	}
 	n := state.trips.Load()
 	ident := PyThread_get_thread_ident(ts)
-	sighub.mu.Lock()
-	state.threads.get(ident).waiting = set
-	sighub_apply_set(set)
 	defer func() {
-		sighub.mu.Lock()
-		state.threads.get(ident).waiting = 0
-		state.threads.tidy(ident)
-		sighub_apply_set(set)
-		sighub.mu.Unlock()
+		with_lock(&sighub.mu, func() {
+			state.threads.get(ident).waiting = 0
+			state.threads.tidy(ident)
+			sighub_apply_set(set)
+		})
 		// One that came at the end of the wait, and that the thread does
 		// not block.
 		sighub_unhold(ts, state)
 	}()
 	for first := true; ; first = false {
-		if sig, info := state.sigwait_take(ts, set, first); sig != 0 {
-			*si = info
-			sighub.mu.Unlock()
+		var sig int
+		var ch <-chan struct{}
+		with_lock(&sighub.mu, func() {
+			if first {
+				state.threads.get(ident).waiting = set
+				sighub_apply_set(set)
+			}
+			var info siginfo_t
+			if sig, info = state.sigwait_take(ts, set, first); sig != 0 {
+				*si = info
+				return
+			}
+			ch = state.signal_event()
+		})
+		if sig != 0 {
 			return sig
 		}
-		ch := state.signal_event()
-		sighub.mu.Unlock()
 		cev := e.cancel_event()
 		if eintr && state.trips.Load() != n || e.cancelled() {
 			ts.errno = int(unix.EINTR)
@@ -1428,7 +1450,6 @@ func sigtimedwait(ts *ThreadState, set sigset_t, si *siginfo_t, timeout time.Dur
 			ts.errno = int(unix.EAGAIN)
 			return -1
 		}
-		sighub.mu.Lock()
 	}
 }
 

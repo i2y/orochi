@@ -295,15 +295,17 @@ func (state *_signals_runtime_state) sigwait_take(ts *ThreadState, set sigset_t,
 func sighub_unhold(ts *ThreadState, state *_signals_runtime_state) {
 	ident := PyThread_get_thread_ident(ts)
 	for {
-		sighub.mu.Lock()
-		t := state.threads.peek(ident)
-		free := ^(t.mask | t.waiting)
-		sig, info := t.pend.take(free)
-		if sig == 0 {
-			sig, info = state.pend.take(free)
-		}
-		state.threads.tidy(ident)
-		sighub.mu.Unlock()
+		var sig int
+		var info siginfo_t
+		with_lock(&sighub.mu, func() {
+			t := state.threads.peek(ident)
+			free := ^(t.mask | t.waiting)
+			sig, info = t.pend.take(free)
+			if sig == 0 {
+				sig, info = state.pend.take(free)
+			}
+			state.threads.tidy(ident)
+		})
 		if sig == 0 {
 			return
 		}
@@ -324,8 +326,18 @@ func pthread_sigmask(ts *ThreadState, how int, set sigset_t, oset *sigset_t) int
 		}
 		return 0
 	}
-	ident := PyThread_get_thread_ident(ts)
+	freed, errno := state.setmask(PyThread_get_thread_ident(ts), how, set, oset)
+	if freed {
+		sighub_unhold(ts, state)
+	}
+	return errno
+}
+
+// setmask changes the mask of the thread ident for pthread_sigmask. It returns
+// whether the thread no longer blocks a signal that it blocked, and an errno value.
+func (state *_signals_runtime_state) setmask(ident PyThread_ident_t, how int, set sigset_t, oset *sigset_t) (freed bool, errno int) {
 	sighub.mu.Lock()
+	defer sighub.mu.Unlock()
 	old := state.threads.peek(ident).mask
 	*oset = old
 	var mask sigset_t
@@ -337,8 +349,7 @@ func pthread_sigmask(ts *ThreadState, how int, set sigset_t, oset *sigset_t) int
 	case SIG_SETMASK:
 		mask = set
 	default:
-		sighub.mu.Unlock()
-		return int(unix.EINVAL)
+		return false, int(unix.EINVAL)
 	}
 	// The kernel never blocks SIGKILL and SIGSTOP (sigprocmask(2)), and the
 	// C library never the signals that a set of its own cannot have.
@@ -350,17 +361,12 @@ func pthread_sigmask(ts *ThreadState, how int, set sigset_t, oset *sigset_t) int
 		}
 	}
 	if mask == old {
-		sighub.mu.Unlock()
-		return 0
+		return false, 0
 	}
 	state.threads.get(ident).mask = mask
 	state.threads.tidy(ident)
 	sighub_apply_set(old ^ mask)
-	sighub.mu.Unlock()
-	if old&^mask != 0 {
-		sighub_unhold(ts, state)
-	}
-	return 0
+	return old&^mask != 0, 0
 }
 
 // sigpending is the C library's sigpending for the thread of ts.

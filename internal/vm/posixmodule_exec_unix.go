@@ -572,33 +572,38 @@ func posix_system(ts *ThreadState, command string, environ []string) int {
 	p.nofile, p.restoreNofile = nofile_restore()
 
 	state := sighub_state(ts.interp)
-	sighub.mu.Lock()
-	for sig := 1; sig < Py_NSIG; sig++ {
-		var context sigaction_t
-		var errno int
-		if sigaction(sig, nil, &context, &errno) < 0 {
-			continue
-		}
-		if sighub.systemIgnored[sig] {
-			context = sighub.systemSaved[sig]
-		}
-		if sighub_c_disp(sig, &context) == SIG_IGN {
-			p.ignore.add(sig)
-		}
-	}
-	p.mask = exec_child_sigset(sighub_program_mask(ts))
-	sighub.systems++
-	sighub_system_ignore(int(unix.SIGINT))
-	sighub_system_ignore(int(unix.SIGQUIT))
-	sighub.mu.Unlock()
+	counted := false
 	defer func() {
+		if !counted {
+			return
+		}
 		sighub.mu.Lock()
+		defer sighub.mu.Unlock()
 		if sighub.systems--; sighub.systems == 0 {
 			sighub_system_restore(int(unix.SIGINT))
 			sighub_system_restore(int(unix.SIGQUIT))
 		}
-		sighub.mu.Unlock()
 	}()
+	with_lock(&sighub.mu, func() {
+		for sig := 1; sig < Py_NSIG; sig++ {
+			var context sigaction_t
+			var errno int
+			if sigaction(sig, nil, &context, &errno) < 0 {
+				continue
+			}
+			if sighub.systemIgnored[sig] {
+				context = sighub.systemSaved[sig]
+			}
+			if sighub_c_disp(sig, &context) == SIG_IGN {
+				p.ignore.add(sig)
+			}
+		}
+		p.mask = exec_child_sigset(sighub_program_mask(ts))
+		sighub.systems++
+		counted = true
+		sighub_system_ignore(int(unix.SIGINT))
+		sighub_system_ignore(int(unix.SIGQUIT))
+	})
 
 	if system_drops_SIGCHLD && state != nil && state == eintr_state(ts) {
 		defer sighub_hold_chld()()
