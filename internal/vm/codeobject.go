@@ -1743,6 +1743,7 @@ type branchesiterator struct {
 	Object
 	bi_code   *PyCodeObject
 	bi_offset int // orochi: the index of an instruction of orochi's
+	bi_end    int // the number of them (ninstrs), which code that has not run counts anew at each call
 }
 
 // branchesiter_next returns the (src, left, right) byte offsets of the next
@@ -1750,7 +1751,7 @@ type branchesiterator struct {
 func branchesiter_next(ts *ThreadState, self Value) Value {
 	bi := cast[branchesiterator](self.O)
 	u := bi.bi_code.units()
-	for bi.bi_offset < bi.bi_code.ninstrs() {
+	for bi.bi_offset < bi.bi_end {
 		pc := bi.bi_offset
 		bi.bi_offset++
 		if pc > 0 && u.jumpUnit(pc) == u.jumpUnit(pc-1) {
@@ -1784,7 +1785,8 @@ func init() {
 
 // code_branchesiterator is code.co_branches().
 func code_branchesiterator(ts *ThreadState, self Value) Value {
-	bi := &branchesiterator{Object: Object{ObType: &_PyBranchesIterator}, bi_code: asCode(self)}
+	co := asCode(self)
+	bi := &branchesiterator{Object: Object{ObType: &_PyBranchesIterator}, bi_code: co, bi_end: co.ninstrs()}
 	return Value{O: &bi.Object}
 }
 
