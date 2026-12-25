@@ -34,8 +34,8 @@ import (
 // its file there as __file__. The process is set up as the orochi
 // command sets up its own: the descriptors of Go's runtime are out of the
 // way of the program, the signals have C's default actions, the
-// limit of open files is the inherited one, GOGC is 500 unless the
-// environment sets it, OROCHI_CPUPROFILE names a file for a CPU profile,
+// limit of open files is the inherited one, orochi paces the collector
+// unless the environment sets GOGC, OROCHI_CPUPROFILE names a file for a CPU profile,
 // and the bytecode cache of the standard library is the command's. When a
 // KeyboardInterrupt ended the program, Main ends the process by SIGINT, as
 // the command does.
@@ -44,7 +44,7 @@ func Main(lib, files fs.FS, entry string, packages ...string) int {
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
 	if os.Getenv("GOGC") == "" {
-		vm.PyMem_SetGCPercent(500)
+		vm.PyMem_PaceGC()
 	}
 	var profile *os.File
 	if path := os.Getenv("OROCHI_CPUPROFILE"); path != "" {

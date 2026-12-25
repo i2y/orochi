@@ -39,14 +39,10 @@ func main() {
 	// soft limit at start-up. Every child, os.sysconf('SC_OPEN_MAX') and
 	// resource.getrlimit see the inherited one again.
 	vm.UseCFileLimit()
-	// GOGC defaults to 500 when the environment does not set it: speed was
-	// chosen over memory. The heap may grow to about 6 times the live data
-	// instead of about 2 times, and the geometric mean of the 21 benchmarks
-	// is 0.961 of CPython's time against 1.015 under Go's default of 100.
-	// A GOGC in the environment overrides it. The large tables of the
-	// compressors do not count (internal/vm/gcpace.go).
+	// When the environment does not set GOGC, orochi sets the room of the
+	// collector itself, after each collection anew (internal/vm/gcpace.go).
 	if os.Getenv("GOGC") == "" {
-		vm.PyMem_SetGCPercent(500)
+		vm.PyMem_PaceGC()
 	}
 	// OROCHI_CPUPROFILE names a file to write a Go CPU profile to. This is
 	// an implementation facility, not a Python or CPython command-line flag.

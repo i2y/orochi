@@ -5,7 +5,7 @@
 // session of an object mapper that keeps a state for each object it made, by a
 // weak reference whose callback takes the state out again, has the states of the
 // few objects in use. In orochi the states stay until Go's collector has found the
-// objects dead, and it comes by the size of the heap: with GOGC=500 a program with
+// objects dead, and it comes by the size of the heap: with a GOGC of 500 a program with
 // a heap of 35 MB makes tens of thousands of objects before, and walks over all
 // their states at each commit.
 //
@@ -37,13 +37,12 @@
 // budget allows the next one. So there is one, whatever the budget says, when
 // weakrefGCMany lists are new and the heap has doubled since the last collection,
 // which takes a time in proportion to what the program has allocated since. Go's own
-// pace does not do that there: with GOGC=500 it waits for six times the heap, most of
+// pace does not do that there: it waits for up to six times the heap, most of
 // which is tables. In an embedding program,
 // whose heap and GOGC are its own, these collections share the budget of the idle
 // ones (idlegc.go), a hundredth of the time for all interpreters together. It can
 // expect that its objects with callbacks stay longer than in the command, until
-// that budget or Go's own pace allows a collection; with Go's default of GOGC=100
-// that comes five times as often as in the command. There is none when the
+// that budget or Go's own pace allows a collection. There is none when the
 // collector is switched off (GOGC=off).
 
 package vm
@@ -177,11 +176,8 @@ func weakrefGCAllowed(own bool) bool {
 // weakrefGCOwn reports whether the program of interp is orochi's own: it left the
 // percentage of the collector to orochi, or it has the signals (idlegc.go).
 func weakrefGCOwn(interp *Interpreter) bool {
-	gcPace.Lock()
-	own := gcPace.started
-	gcPace.Unlock()
 	c := interp.ceval.gil.idle
-	return own || c != nil && c.wake != nil
+	return gcPaced() || c != nil && c.wake != nil
 }
 
 // start does the collection that is due, or starts it when the heap is big. ts has

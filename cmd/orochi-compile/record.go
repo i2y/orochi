@@ -62,7 +62,7 @@ func record(cfg *config) int {
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
 	if os.Getenv("GOGC") == "" {
-		vm.PyMem_SetGCPercent(500)
+		vm.PyMem_PaceGC()
 	}
 	cacheDir := ""
 	if userCacheDir, err := os.UserCacheDir(); err == nil {

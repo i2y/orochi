@@ -13,7 +13,7 @@
 //	L[n] = base + f*g*(L[n-1] + ... + L[n-k])
 //
 // which multiplies with each collection when f*g*k > 1. The orochi command has
-// g = 5, so objects of one class with a `__del__` and a large attribute are
+// a g of up to 5, so objects of one class with a `__del__` and a large attribute are
 // enough (k = 1, f close to 1), and with a k of 2 or more it happens with Go's
 // default, g = 1, too.
 //

@@ -168,7 +168,7 @@ that programs can observe is translated from the C code of CPython 3.15.3
     through `weak.Pointer`: it keeps nothing alive, so an array nobody took is
     reclaimed by the next collection like any garbage (a cache that held them
     strongly would raise the heap size the collector aims for, six times the
-    live heap at orochi's GOGC of 500, and `gc.collect()` needs no hook). It is
+    live heap at a GOGC of 500, and `gc.collect()` needs no hook). It is
     process-wide rather than a `sync.Pool`, which keeps one copy per P: with
     goroutines moving between Ps a preset-9 encoder's hundreds of megabytes
     would multiply rather than be reused. It matters mostly for speed (a
@@ -894,13 +894,20 @@ This section follows Ekuma's approach where Go and Python allow it.
   never gives it to a temporary. Without that an object that only the iterator holds was
   freed inside the body, and a bytearray that `re.finditer` scans could be resized there
   (`BufferError` in CPython).
-- Garbage collection setting: the `orochi` command sets Go's `GOGC` to 500 when the environment
-  does not set it, and an environment `GOGC` overrides it. orochi trades memory for speed here: the heap can grow to about 6 times the live data instead of about 2 times, and the
-  geometric mean of the 21 benchmarks is 0.62 of CPython's time against 0.63 under
-  `GOGC=100` (2026-12-16). Embedders that call `vm.Py_BytesMain` keep their own setting. The large arrays of
+- The pace of the collector (`internal/vm/gcpace.go`): the `orochi` command and compiled programs
+  set Go's percentage (`GOGC`) after each collection anew, unless the environment sets `GOGC`. A
+  collection takes from the computing thread about as long as Go marks, 0.1 ms for each MB of live
+  heap with eight processors or more (measured on an M-series Mac with 14), because the evaluation
+  loop makes a twentieth of its progress while each store of a pointer goes through the write
+  barrier. So the room for garbage grows with the square root of the bytes that the program
+  allocates per second, with the power 3/4 of the live heap, and when there are few processors. It is
+  half of the live heap at least and five times at most, and the first collection comes at 20 MB,
+  so that a short program has none. One constant, `gcPercentUsual`, trades memory for time.
+  `orochi.serve` has a fixed percentage of 200: how fast a server allocates depends on its clients.
+  Embedders keep their own setting. The large arrays of
   the compressors, which hold no pointers and cost the collector nothing to mark, do not count:
-  after each collection the percentage is set so that the goal is their size and 6 times the rest
-  (`internal/vm/gcpace.go`). Otherwise the 768 MB of a zstd compressor of level 22 would let the
+  after each collection the percentage is set so that the goal is their size and what the rest
+  would have without them. Otherwise the 768 MB of a zstd compressor of level 22 would let the
   heap grow to 4.6 GB.
 ### Finalization
 
@@ -1043,8 +1050,9 @@ Memory that waits for finalizers (`internal/vm/finalize_unwind.go`): Go frees an
 finalizer, and all that it refers to, only after the finalizer has run, so a payload under `k` such
 objects that refer to each other survives `k` collections. If it is the share `f` of what the
 program allocates, and the heap may grow by `g` (GOGC / 100) times its live part between
-collections, the live heap multiplies with each collection when `f*g*k > 1`: with GOGC=500 one
-object with a `__del__` and a large attribute is enough, and so are the streams of asyncio over TLS.
+collections, the live heap multiplies with each collection when `f*g*k > 1`: with `g` = 5, the
+most that the command has, one object with a `__del__` and a large attribute is enough, and so are
+the streams of asyncio over TLS.
 So when the finalizers that a collection queued have run and the live heap is 64 MB or more and
 twice the base (what the last unwinding left, or the smaller heap that a collection found since),
 orochi starts the next collection at once, and goes on as long as a collection still finds objects
