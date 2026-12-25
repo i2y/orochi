@@ -106,15 +106,15 @@ func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
 		return nil, err
 	}
 	sb.refs.Store(1)
-	sandboxLive.Add(1)
+	sandboxMade.Store(true)
 	return sb, nil
 }
 
-// sandboxLive is the number of sandboxes in use in the process: the hooks
-// that every interpreter passes through (SQLite's system calls,
-// sqlite3sandbox_unix.go) look for the caller's sandbox only when there is
-// one.
-var sandboxLive atomic.Int32
+// sandboxMade is set once the process has made a sandbox: the hooks that every
+// interpreter passes through (SQLite's system calls, sqlite3sandbox_unix.go)
+// look for the caller's sandbox only then. It stays set after the last Release:
+// a thread of the interpreter can still be in SQLite.
+var sandboxMade atomic.Bool
 
 // sandboxSQLiteDenial is a refusal of the sandbox's SQLite authorizer
 // (sqlite3sandbox.go), which the error of the statement reports.
@@ -135,7 +135,6 @@ func (sb *Sandbox) Release() {
 	if sb.refs.Add(-1) == 0 {
 		sb.files.close()
 		sb.fds.closeAll()
-		sandboxLive.Add(-1)
 	}
 }
 

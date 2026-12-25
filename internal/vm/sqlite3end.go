@@ -26,6 +26,7 @@
 package vm
 
 import (
+	"runtime"
 	"runtime/debug"
 	"sync/atomic"
 
@@ -141,6 +142,7 @@ func sqliteReleaseEnded(rt *_PyRuntimeState, ts *ThreadState) (done bool) {
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	// The TLS of ts, whose sandbox says which files SQLite may delete.
 	tls := sqliteThreadTLS(ts)
+	defer runtime.KeepAlive(ts) // the TLS knows it by a weak pointer
 	tlss[tls.ID] = tls
 	sqliteHeirs.Store(tls.ID, tlss)
 	sqliteHeirCount.Add(1)

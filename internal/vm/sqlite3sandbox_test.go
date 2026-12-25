@@ -3,9 +3,14 @@
 package vm
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/sys/unix"
+	"modernc.org/libc"
 )
 
 // TestSandboxPragmas checks that the sandbox knows every pragma of the SQLite
@@ -46,5 +51,41 @@ print(*(name for name, in sqlite3.connect(':memory:').execute('pragma pragma_lis
 		if err := sqliteSandboxPragma(name, true); err != errSandboxIgnored {
 			t.Errorf("the unknown pragma %q: %v", name, err)
 		}
+	}
+}
+
+// TestSQLiteFilesAfterRelease checks that a thread that is still in SQLite when the host
+// releases the last sandbox of the process reaches no file outside of it.
+func TestSQLiteFilesAfterRelease(t *testing.T) {
+	if r := runPymainOrochi([]string{"-I", "-c", "import sqlite3; sqlite3.connect(':memory:').close()"}, "", nil); r.status != 0 {
+		t.Fatalf("status %d: %s", r.status, r.stderr) // it puts the hooks in
+	}
+	sb, err := NewSandbox(SandboxConfig{Write: []string{t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := newTestThreadState(t)
+	ts.interp.sandbox = sb
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("outside"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tls := sqliteThreadTLS(ts)
+	name := sqliteCString(tls, file)
+	defer libc.Xfree(tls, name)
+	for _, when := range []string{"before", "after"} {
+		if fd := sqliteSandboxOpen(tls, name, unix.O_RDWR, 0); fd != -1 {
+			unix.Close(int(fd))
+			t.Errorf("SQLite opens the file %s the release", when)
+		}
+		if sqliteSandboxUnlink(tls, name) != -1 {
+			t.Errorf("SQLite removes the file %s the release", when)
+		}
+		if when == "before" {
+			sb.Release()
+		}
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Error(err)
 	}
 }
