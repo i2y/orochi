@@ -649,6 +649,7 @@ func init_sockobject(ts *ThreadState, state *socket_state, s *PySocketSockObject
 	// that internal_setblocking below, which lets it run, is still making.
 	s.state = state
 	set_sock_fd(s, fd)
+	s.errorhandler = set_error // orochi: set with the descriptor (sock_has_fd)
 	s.sock_family = family
 
 	s.sock_type = type_
@@ -668,7 +669,6 @@ func init_sockobject(ts *ThreadState, state *socket_state, s *PySocketSockObject
 
 	s.sock_proto = proto
 
-	s.errorhandler = set_error
 	if HAVE_SOCK_NONBLOCK && type_&SOCK_NONBLOCK != 0 {
 		s.sock_timeout = 0
 	} else {
@@ -688,14 +688,16 @@ func init_sockobject(ts *ThreadState, state *socket_state, s *PySocketSockObject
    If the creation fails, return NULL and set an exception (implicit
    in NEWOBJ()). */
 
+// orochi: opened has fd until the socket has it.
 func new_sockobject(ts *ThreadState, state *socket_state, fd SOCKET_T, family, type_,
-	proto int) *PySocketSockObject {
+	proto int, opened *unownedFd) *PySocketSockObject {
 	tp := state.sock_type
 	obj := PyType_GenericAlloc(ts, tp, 0)
 	if obj.IsNULL() {
 		return nil
 	}
 	s := _PySocketSockObject_CAST(obj)
+	opened.taken()
 	if init_sockobject(ts, state, s, fd, family, type_, proto) == -1 {
 		return nil
 	}

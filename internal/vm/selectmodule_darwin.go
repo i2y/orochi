@@ -976,6 +976,8 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 	var self *kqueue_queue_Object
 	self = cast[kqueue_queue_Object](PyType_GenericAlloc(ts, type_, 0).O) // queue_alloc(type, 0)
 	self.kqueue_queue_fds = &kqueue_queue_fds{}                           // orochi: see the header
+	opened := unownedFd{ts, -1}
+	defer opened.close()
 
 	if fd == -1 {
 		_save := PyEval_SaveThread(ts)
@@ -984,6 +986,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 		if self.kqfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
 			self.kqfd = kqueue(ts)
 		}
+		opened.fd = self.kqfd
 		// orochi: the code's, held until the object is made
 		// (sandbox_fds.go).
 		sandboxFdAddHeld(ts, self.kqfd)
@@ -1006,6 +1009,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 
 	if fd == -1 {
 		if _Py_set_inheritable(ts, self.kqfd, 0, nil) < 0 {
+			opened.taken()
 			kqueue_queue_finalize(ts, valueOf(self)) // Py_DECREF(self)
 			return NULL
 		}
@@ -1013,6 +1017,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 
 	state := _selectstate_by_type(type_)
 	if kqueue_tracking_add(ts, state, self) < 0 {
+		opened.taken()
 		kqueue_queue_finalize(ts, valueOf(self)) // Py_DECREF(self)
 		return NULL
 	}
@@ -1020,6 +1025,7 @@ func newKqueue_Object(ts *ThreadState, type_ *TypeObject, fd int) Value {
 	// orochi: see the header.
 	runtime.AddCleanup(self, kqueue_queue_cleanup,
 		kqueue_queue_cleanup_arg{fds: self.kqueue_queue_fds, state: state})
+	opened.taken()
 
 	return valueOf(self)
 }

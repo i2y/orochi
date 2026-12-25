@@ -91,13 +91,12 @@ func sock_accept(ts *ThreadState, self Value) Value {
 	settleAccept(ts, int(get_sock_fd(s))) // orochi: dropped_files.go
 	returned := false
 	defer func() {
-		if !returned && ctx.result != INVALID_SOCKET {
-			unix.Close(int(ctx.result)) // the thread ends (restore_or)
+		if !returned {
+			(&unownedFd{ts, ctx.result}).close()
 		}
 	}()
-	ret := sock_call(ts, s, 0, sock_accept_impl, &ctx)
-	returned = true
-	if ret < 0 {
+	if sock_call(ts, s, 0, sock_accept_impl, &ctx) < 0 {
+		returned = true
 		return NULL
 	}
 	newfd = ctx.result
@@ -107,6 +106,7 @@ func sock_accept(ts *ThreadState, self Value) Value {
 
 	if !HAVE_ACCEPT4 || atomic.LoadInt32(&accept4_works) == 0 {
 		if _Py_set_inheritable(ts, newfd, 0, nil) < 0 {
+			returned = true
 			sandboxClose(ts, newfd)
 			goto finally
 		}
@@ -114,6 +114,7 @@ func sock_accept(ts *ThreadState, self Value) Value {
 
 	sock = PyLong_FromSocket_t(newfd)
 	if sock.IsNULL() {
+		returned = true
 		sandboxClose(ts, newfd)
 		goto finally
 	}
@@ -127,6 +128,7 @@ func sock_accept(ts *ThreadState, self Value) Value {
 	res = PyTuple_Pack(sock, addr)
 
 finally:
+	returned = true
 	return res
 }
 
@@ -2393,6 +2395,8 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 
 		/* UNIX */
 		collected := false
+		opened := unownedFd{ts, INVALID_SOCKET}
+		defer opened.close()
 	again:
 		_save := PyEval_SaveThread(ts)
 		if HAVE_SOCK_CLOEXEC && atomic.LoadInt32(&sock_cloexec_works) != 0 {
@@ -2419,15 +2423,18 @@ func sock_initobj_impl(ts *ThreadState, self *PySocketSockObject, family, type_,
 			set_error(ts)
 			return -1
 		}
+		opened.fd = fd
 		// orochi: the code's, held until __init__ returns
 		// (sandbox_fds.go).
 		sandboxFdAddHeld(ts, fd)
 		defer sandboxFdDone(ts, fd)
 
 		if _Py_set_inheritable(ts, fd, 0, atomic_flag_works) < 0 {
+			opened.taken()
 			sandboxClose(ts, fd)
 			return -1
 		}
+		opened.taken() // init_sockobject gives it to the socket first
 	}
 	if init_sockobject(ts, state, self, fd, family, type_, proto) == -1 {
 		sandboxClose(ts, fd) // orochi: libc_close (sandbox_fds.go)

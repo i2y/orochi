@@ -297,6 +297,8 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 	var self *pyEpoll_Object
 	self = cast[pyEpoll_Object](PyType_GenericAlloc(ts, type_, 0).O) // epoll_alloc(type, 0)
 	self.pyEpoll_fds = &pyEpoll_fds{}                                // orochi: see the header
+	opened := unownedFd{ts, -1}
+	defer opened.close()
 
 	if fd == -1 {
 		_save := PyEval_SaveThread(ts)
@@ -305,6 +307,7 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 		if self.epfd < 0 && collectDescriptors(ts) { // orochi: dropped_files.go
 			self.epfd = epoll_create1(ts, EPOLL_CLOEXEC)
 		}
+		opened.fd = self.epfd
 		sandboxFdAdd(ts, self.epfd) // orochi: the code's (sandbox_fds.go)
 	} else if !sandboxFdKnown(ts, fd) {
 		// orochi: fromfd of a descriptor that is not the code's, which
@@ -325,6 +328,7 @@ func newPyEpoll_Object(ts *ThreadState, type_ *TypeObject, sizehint int, fd int)
 
 	// orochi: see the header.
 	runtime.AddCleanup(self, pyepoll_cleanup, self.pyEpoll_fds)
+	opened.taken()
 
 	return valueOf(self)
 }

@@ -404,6 +404,9 @@ func socket_socketpair(ts *ThreadState, self Value, args *TupleObject) Value {
 	}
 
 	collected := false
+	opened := [2]unownedFd{{ts, INVALID_SOCKET}, {ts, INVALID_SOCKET}}
+	defer opened[0].close()
+	defer opened[1].close()
 again:
 	_save := PyEval_SaveThread(ts)
 	if HAVE_SOCK_CLOEXEC && atomic.LoadInt32(&sock_cloexec_works) != 0 {
@@ -432,6 +435,7 @@ again:
 	if ret < 0 {
 		return set_error(ts)
 	}
+	opened[0].fd, opened[1].fd = int(sv[0]), int(sv[1])
 	// orochi: the code's, held until socketpair returns (sandbox_fds.go).
 	sandboxFdAddHeld(ts, int(sv[0]))
 	sandboxFdAddHeld(ts, int(sv[1]))
@@ -445,17 +449,19 @@ again:
 		goto finally
 	}
 
-	s0 = new_sockobject(ts, state, int(sv[0]), family, type_, proto)
+	s0 = new_sockobject(ts, state, int(sv[0]), family, type_, proto, &opened[0])
 	if s0 == nil {
 		goto finally
 	}
-	s1 = new_sockobject(ts, state, int(sv[1]), family, type_, proto)
+	s1 = new_sockobject(ts, state, int(sv[1]), family, type_, proto, &opened[1])
 	if s1 == nil {
 		goto finally
 	}
 	res = PyTuple_Pack(valueOf(s0), valueOf(s1))
 
 finally:
+	opened[0].taken()
+	opened[1].taken()
 	if res.IsNULL() {
 		if s0 == nil {
 			sandboxClose(ts, int(sv[0])) // orochi: libc_close
