@@ -97,3 +97,22 @@ print(run(2, C.ASSERT, (0,), [C.SUCCESS]))
 	}
 	checkSameAsCPython(t, strings.Replace(src, "DEPTH", "40", -1))
 }
+
+// TestNestedCodeFilename gives nested code objects a new file name.
+func TestNestedCodeFilename(t *testing.T) {
+	stdout, stderr := runOrochiInChild(t, 8<<20, `
+import _imp
+def f(): pass
+c = f.__code__
+for i in range(200000): c = c.replace(co_consts=(c, None))
+_imp._fix_co_filename(c, 'new')
+n = 0
+while type(c.co_consts[0]) is type(c):
+    n += c.co_filename == 'new'
+    c = c.co_consts[0]
+print(n, c.co_filename)
+`)
+	if stdout != "200000 new\n" || stderr != "" {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
+	}
+}

@@ -1543,19 +1543,20 @@ func PyImport_ExecCodeModuleObject(ts *ThreadState, name, co, pathname, cpathnam
 // update_code_filenames makes newname the file name of co and of its code
 // constants, recursively, whose file name is oldname.
 func update_code_filenames(ts *ThreadState, co *PyCodeObject, oldname, newname Value) {
-	if PyUnicode_Compare(ts, co.coFilename.value(), oldname) != 0 {
-		return
-	}
+	// orochi: a loop, since code.replace() makes a nest of any depth.
+	for todo := []*PyCodeObject{co}; len(todo) != 0; {
+		co := todo[len(todo)-1]
+		todo = todo[:len(todo)-1]
+		if PyUnicode_Compare(ts, co.coFilename.value(), oldname) != 0 {
+			continue
+		}
 
-	co.coFilename = asStr(newname)
+		co.coFilename = asStr(newname)
 
-	constants := co.coConsts
-	n := len(constants.ObItem)
-	for i := 0; i < n; i++ {
-		tmp := constants.ObItem[i]
-		if PyCode_Check(tmp) {
-			update_code_filenames(ts, asCode(tmp),
-				oldname, newname)
+		for _, tmp := range co.coConsts.ObItem {
+			if PyCode_Check(tmp) {
+				todo = append(todo, asCode(tmp))
+			}
 		}
 	}
 }
