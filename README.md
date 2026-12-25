@@ -140,8 +140,8 @@ Lower is faster: below 1, orochi is faster than CPython.
   process costs eight interpreters about 1%.
 - **Start-up and memory**: `orochi -I -S -c pass` takes 11.2 ms, against
   8.3 ms, and an empty process about 34 MB of memory, against 14 MB. The
-  command sets `GOGC=500`, which trades memory for speed; set `GOGC` to change
-  it.
+  command chooses how often Go's garbage collector runs; set `GOGC` to choose
+  yourself.
 - **Slowest operations**: calls of class methods, creating tuples, fields of
   named tuples, products of large ints and class attributes read through an
   instance (1.9x to 2.0x), sorting ten items, `itertools.chain`, `str.split`
@@ -302,9 +302,9 @@ basic REPL, which reads lines without editing, as CPython does without its
 `readline` module, which orochi does not have. A program that
 `KeyboardInterrupt` ends makes the command end by SIGINT, as `python3` does.
 
-Three environment variables are specific to the command. `GOGC` is set to 500
-when the environment does not set it, and a value in the environment overrides
-that. `OROCHI_CPUPROFILE=file` writes a Go CPU profile, and
+Three environment variables are specific to the command. `GOGC` sets how often
+Go's garbage collector runs; without it the command chooses, after each run of
+the collector. `OROCHI_CPUPROFILE=file` writes a Go CPU profile, and
 `OROCHI_CPUPROFILE_HZ` sets its rate.
 
 Compiled bytecode of the embedded standard library is cached in the user cache

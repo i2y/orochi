@@ -22,7 +22,7 @@ Yes. A Go program can serve the application as an `http.Handler`, beside its own
 
 ## Why does it use more memory than CPython?
 
-An empty process takes about 34 MB, against CPython's 14 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector, which the command runs less often (`GOGC=500`) because that is faster. Set `GOGC=100` for a smaller heap.
+An empty process takes about 34 MB, against CPython's 14 MB. Part of that is the embedded standard library and Go's runtime. The rest is Go's garbage collector: it lets some garbage gather before it runs, because that is faster. Set `GOGC` to a low value, such as `GOGC=50`, for a smaller heap.
 
 ## Does orochi have a GIL?
 

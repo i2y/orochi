@@ -15,8 +15,8 @@ the application: a global variable of the application is one per interpreter,
 as it is one per process with the worker processes of another server.
 
 The server sets GOGC, the percentage of Go's garbage collector, to 200, unless
-the environment has the variable. GOGC=500, the default of the orochi command,
-gives a plain ASGI application some percent more requests, for more memory.
+the environment has the variable. GOGC=500 gives a plain ASGI application some
+percent more requests, for more memory.
 
 SIGINT (Ctrl-C) and SIGTERM end it, once the requests that run have ended. A
 second SIGINT does not wait for them.

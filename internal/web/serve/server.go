@@ -281,9 +281,9 @@ func (s *server) thisInterp() (*web.Interp, error) {
 	}, nil
 }
 
-// setGC sets the GOGC of the server, unless the environment does: each
-// interpreter has an application of its own, 60 MB for one of FastAPI, and the
-// orochi command lets the heap grow to six times that.
+// setGC sets the GOGC of the server, unless the environment does. The command
+// orochi changes it by how fast the program allocates (internal/vm/gcpace.go),
+// which depends on the clients here.
 func setGC() {
 	if os.Getenv("GOGC") == "" {
 		vm.PyMem_SetGCPercent(200)

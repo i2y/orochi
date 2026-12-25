@@ -19,9 +19,9 @@
 // processes of another server. A request goes to the interpreter that has the
 // fewest.
 //
-// A Go program collects garbage more often than the orochi command, which
-// has a GOGC of 500 where Go's default is 100: debug.SetGCPercent(500) makes
-// requests of a FastAPI application 10 to 15% faster, for a heap that grows
+// How often Go collects garbage is the program's choice, also for the objects of
+// the application: with debug.SetGCPercent(500), where Go's default is 100,
+// requests of a FastAPI application are 10 to 15% faster, for a heap that grows
 // to three times the size.
 //
 // To end, let the http.Server finish its requests and then the App:

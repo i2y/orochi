@@ -107,7 +107,7 @@ orochi reads the same `PYTHON*` variables that CPython does, such as `PYTHONPATH
 
 | Variable | Effect |
 |---|---|
-| `GOGC` | How often Go's garbage collector runs. The command uses `500` unless you set it. Lower values use less memory and run a little slower. |
+| `GOGC` | How often Go's garbage collector runs: how much the program may allocate before the next run, in percent of its live data. Unless you set it, the command chooses a value between 50 and 500 after each run, by the size of the data and by how fast the program allocates. A lower value of your own uses less memory and runs a little slower. |
 | `OROCHI_CPUPROFILE=file` | Write a Go CPU profile of the run to `file` |
 | `OROCHI_CPUPROFILE_HZ` | The sampling rate of that profile |
 

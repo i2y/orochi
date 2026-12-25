@@ -12,7 +12,7 @@ faster, and below 1 orochi is faster than CPython. Means are geometric.
 | Machine | Apple M4 Max (10 performance and 4 efficiency cores), 36 GB of memory, macOS 27.0.1 |
 | orochi | v0.16.0, built as a release is (docs/go-api.md, "Making a release"): `go generate ./stdlib` for the standard library's compiled bytecode, then `go build ./cmd/orochi` (Go 1.27.0, with the PGO profile `cmd/orochi/default.pgo`, no build flags) |
 | CPython | 3.15.3, built from its source with the options of Homebrew's formula for 3.14: Clang 21, PGO and LTO (`--enable-optimizations --with-lto`), without the experimental JIT |
-| Environment variables | Both interpreters run with an empty environment, except that `bench/` gives orochi `PYTHONPATH` (the standard library's sources) and pyperformance gives both `PATH` and `HOME`. So orochi uses its default `GOGC=500`. `scripts/interpscale` is a Go program of its own and runs with Go's default `GOGC=100` |
+| Environment variables | Both interpreters run with an empty environment, except that `bench/` gives orochi `PYTHONPATH` (the standard library's sources) and pyperformance gives both `PATH` and `HOME`. So the `orochi` command sets the pace of its collector itself ([Start-up and memory](#start-up-and-memory)). `scripts/interpscale` is a Go program of its own and runs with Go's default `GOGC=100` |
 
 ## bench/
 
@@ -113,10 +113,12 @@ of 60 interleaved runs, 2026-12-26). An empty orochi process (`-c pass`)
 peaks at about 34 MB of resident memory, against 14 MB for CPython (medians of
 10 runs, the same day).
 
-The `orochi` command sets `GOGC=500` when the environment does not set
-`GOGC`, so the heap can grow to about six times the live data. Programs that
-allocate much run faster for it, at the cost of memory. The large tables of the
-zstd and LZMA compressors are left out of that count: they add their own size.
+Go's garbage collector runs when a program has allocated a certain part of its
+live data anew. When the environment does not set `GOGC`, the `orochi` command
+chooses that part after each run of the collector: from half of the live data to
+five times as much. A program that allocates fast gets more room, one with much
+live data less, in proportion. The large tables of the zstd and LZMA compressors
+are left out of that count: they add their own size.
 
 ## Interpreters in parallel
 
