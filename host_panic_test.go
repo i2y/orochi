@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -412,6 +413,34 @@ func TestHostPanicOfTool(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestHostPanicOfStdlib checks what an Execute says of an interpreter that a panic of the
+// host's fs.FS has ended: in the start of a subinterpreter, where nothing can go on.
+func TestHostPanicOfStdlib(t *testing.T) {
+	var bad atomic.Bool
+	files := &startFS{base: stdlib.FS, at: func(int64) error {
+		if bad.Load() {
+			panic("mine")
+		}
+		return nil
+	}}
+	e := newTestExecutor(t, ExecOptions{Stdlib: files})
+	checkStop(t, execute(t, e, "x = 1; import _interpreters"), StopFinished, "")
+	bad.Store(true)
+	r, err := recoveredIn(t, func(ctx context.Context, code string) error {
+		_, err := e.Execute(ctx, code)
+		return err
+	}, "_interpreters.create()")
+	bad.Store(false)
+	if r != "mine" {
+		t.Fatalf("the panic of the host's fs.FS: %v, %v", r, err)
+	}
+	res := execute(t, e, "x")
+	if res.Stop != StopCrash || !res.SessionLost || res.Crash != ErrInterpreterEnded || !strings.Contains(res.Hint, "was not run. The names") {
+		t.Errorf("after it: %s\nCrash: %v", resultJSON(res), res.Crash)
+	}
+	checkStop(t, execute(t, e, "x = 2"), StopFinished, "")
 }
 
 // TestHostRecoversHostPanic calls Python code from a function of the host that recovers

@@ -613,12 +613,14 @@ func (e *Executor) loseInterp(res *Result, before bool) {
 	}
 	if _, internal := res.Crash.(*InternalError); internal {
 		res.Hint += ": an internal error of the interpreter, which the same code can cause again."
-	} else {
+	} else if res.Crash == errMappedFileGone {
 		who := "the code"
 		if before {
 			who = "a thread of earlier code"
 		}
 		res.Hint += ": " + who + " used the memory of a mapped file (mmap) that is no longer there, as the file was cut short or its disk is full."
+	} else {
+		res.Hint += "." // by a panic of the host's code, which the host has seen
 	}
 	res.Hint += " The names that earlier code defined are gone; the next run is in a new session."
 }
