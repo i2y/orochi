@@ -284,7 +284,16 @@ func inherit_slots(ts *ThreadState, t, base *TypeObject, suites *TypeSlots) int 
 		// Copy comparison-related slots only when not overriding them
 		// anywhere
 		if t.TpRichcompare == nil && t.TpHash == nil {
+			// orochi: a key of the dict can have an __eq__ in Python, which can
+			// know t from its __class__ cell, so t gets what it has inherited.
+			code := !DK_IS_UNICODE(t.TpDict.maKeys)
+			if code {
+				setInheritedSuites(t, suites)
+			}
 			r := overrides_hash(ts, t)
+			if code {
+				*suites = *t.TypeSlots
+			}
 			if r < 0 {
 				return -1
 			}

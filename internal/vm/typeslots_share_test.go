@@ -228,6 +228,44 @@ func TestSlotsOfStaticTypesInParallel(t *testing.T) {
 	}
 }
 
+// TestSlotsInsidePyTypeReady compares objects of a class that PyType_Ready has not
+// ended with CPython: the __eq__ of a key of its dict, which looks for __eq__ and
+// __hash__ there, uses the class or raises.
+func TestSlotsInsidePyTypeReady(t *testing.T) {
+	checkSameAsCPython(t, `
+import types
+class I(int): __slots__ = ()
+class L(list): __slots__ = ()
+class T(tuple): __slots__ = ()
+def tried(f, *a):
+    try: return f(*a)
+    except Exception as e: return type(e).__name__, str(e)
+def use(C, x):
+    print(tried(setattr, x, '__class__', C), type(x).__name__)
+    for f in (len, abs, int, list, bytes, lambda x: x * 2, lambda x: 'a' * x, lambda x: x[0], lambda x: 1 in x, lambda x: x + 1, lambda x: x @ 1):
+        print(tried(f, x))
+    C.__matmul__ = lambda self, other: 'matmul'
+    print(tried(lambda: x @ 1))
+for name in '__eq__', '__hash__':
+    for raises in False, True:
+        for make in lambda: I(3), lambda: L([1, 2]), lambda: T((1, 2)):
+            cell = types.CellType()
+            seen = []
+            class Key(str):
+                def __hash__(self): return hash(name)
+                def __eq__(self, other):
+                    if not seen and other == name:
+                        try: C = cell.cell_contents
+                        except ValueError: return False
+                        seen.append(C)
+                        if raises: raise KeyError(name)
+                        use(C, make())
+                    return False
+            print(name, raises, tried(lambda: type('C', type(make()).__bases__, {'__slots__': (), '__classcell__': cell, Key('k'): 1}).__name__))
+            use(seen[0], make())
+`)
+}
+
 // TestSlotsOfClassesRandom compares what operators do with objects of random
 // classes with CPython, while special methods are assigned, replaced and deleted,
 // bases are replaced and objects change their class.
