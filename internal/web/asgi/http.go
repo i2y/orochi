@@ -50,6 +50,8 @@ type httpSession struct {
 	notify chan struct{}
 
 	mu sync.Mutex
+	// panicked is what a body of the host's has panicked with in readBody, for serve.
+	panicked any
 	// The response: the parts for serve, their bytes, whether a call of send
 	// waits for them to become fewer, and the end.
 	parts     []part
@@ -111,7 +113,7 @@ func (a *App) serveHTTP(base *web.Worker, rw http.ResponseWriter, r *http.Reques
 				// It is there when the application asks for it: the
 				// thread of the loop does not go to sleep for it.
 				h.readDone = make(chan struct{})
-				go h.readBody(h.readDone)
+				go h.readBody(h.w, h.readDone)
 			}
 		case "*http.expectContinueReader", "*http2.requestBody":
 			// Its read asks the client for the body, or HTTP/2 has it.
@@ -170,10 +172,13 @@ func (h *httpSession) serve(rw http.ResponseWriter) (again bool) {
 		h.mu.Lock()
 		parts, h.parts = h.parts, parts[:0]
 		finished, abort := h.finished, h.abort
-		wrote := h.pending
+		wrote, panicked := h.pending, h.panicked
 		again = h.refused || isDead && !h.hasBegun
 		h.refused = false
 		h.mu.Unlock()
+		if panicked != nil {
+			panic(panicked)
+		}
 		if again {
 			return true
 		}
@@ -375,62 +380,108 @@ func (h *httpSession) leave() {
 
 // readBody reads the body of the request, at most highWater bytes ahead of
 // the application.
-func (h *httpSession) readBody(done chan<- struct{}) {
+func (h *httpSession) readBody(w *worker, done chan<- struct{}) {
 	defer close(done)
-	size, read := 4<<10, int64(0)
-	for {
-		h.mu.Lock()
-		for len(h.body) >= highWater && !h.gone {
-			h.room.Wait()
-		}
-		if h.gone {
-			h.mu.Unlock()
-			return
-		}
-		h.mu.Unlock()
+	finished := false
+	r := w.guard(func() {
+		h.readParts()
+		finished = true
+	})
+	if finished {
+		return
+	}
+	// The interpreter has ended by a mistake, or the body of the host's has panicked: that
+	// goes on in the goroutine of the handler, where net/http takes it.
+	h.mu.Lock()
+	h.panicked, h.bodyErr = r, errBodyPanic
+	h.mu.Unlock()
+	if r != nil {
+		h.tell() // otherwise serve waits for the end of the interpreter: it answers 500
+	}
+	h.w.post(evReceive, &h.session)
+}
 
+var errBodyPanic = errors.New("the read of the body panicked")
+
+// guard calls f, the work of a goroutine that reads for a request of w. A mistake of
+// orochi's in it ends the interpreter of w. The panic of a reader of the host's is
+// returned, and logged with its stack, which net/http does not see.
+func (w *worker) guard(f func()) (panicked any) {
+	panicked, stack := vm.PyInterpreterState_GuardHost(vm.PyThreadState_GetInterpreter(w.ts), f)
+	if panicked != nil && panicked != http.ErrAbortHandler {
+		w.app.cfg.Logf("asgi: a read of the request panicked: %v\n%s", panicked, stack)
+	}
+	return panicked
+}
+
+// readParts reads the body until its end, an error, or the end of the request.
+func (h *httpSession) readParts() {
+	size, read := 4<<10, int64(0)
+	for h.hasRoom() {
 		room := size
 		if rest := h.r.ContentLength - read; rest > 0 && rest < int64(size) {
 			room = int(rest)
 		}
 		buf := make([]byte, room)
-		if h.turn != nil {
-			h.turn <- struct{}{}
-		}
-		n, err := h.r.Body.Read(buf)
-		h.freeBody()
+		n, err := h.readPart(buf)
 		read += int64(n)
 		if n == size && size < highWater {
 			size *= 2
 		}
-		h.mu.Lock()
-		h.bodyRead += int64(n)
-		if h.body == nil {
-			h.body = buf[:n]
-		} else {
-			h.body = append(h.body, buf[:n]...)
-		}
-		switch {
-		case err == io.EOF:
-			h.bodyEOF = true
-		case h.readEnded && errors.Is(err, os.ErrDeadlineExceeded):
-			h.mu.Unlock()
-			return
-		case err != nil:
-			h.bodyErr = err
-		}
-		tell := h.receiveWaits && (n > 0 || err != nil)
-		if tell {
-			h.receiveWaits = false
-		}
-		h.mu.Unlock()
+		tell, over := h.came(buf[:n], err)
 		if tell {
 			h.w.post(evReceive, &h.session)
 		}
-		if err != nil {
+		if over {
 			return
 		}
 	}
+}
+
+// hasRoom waits until the application has taken enough of the body, and reports whether
+// the request goes on.
+func (h *httpSession) hasRoom() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for len(h.body) >= highWater && !h.gone {
+		h.room.Wait()
+	}
+	return !h.gone
+}
+
+// readPart reads a part of the body, in its turn.
+func (h *httpSession) readPart(buf []byte) (int, error) {
+	if h.turn != nil {
+		h.turn <- struct{}{}
+	}
+	defer h.freeBody()
+	return h.r.Body.Read(buf)
+}
+
+// came adds a part of the body, whose read returned err. It reports whether the
+// application waits for it, and whether nothing more comes.
+func (h *httpSession) came(part []byte, err error) (tell, over bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.bodyRead += int64(len(part))
+	if h.body == nil {
+		h.body = part
+	} else {
+		h.body = append(h.body, part...)
+	}
+	switch {
+	case err == io.EOF:
+		h.bodyEOF = true
+	case h.readEnded && errors.Is(err, os.ErrDeadlineExceeded):
+		return false, true
+	case err != nil:
+		h.bodyErr = err
+	}
+	tell = h.receiveWaits && (len(part) > 0 || err != nil)
+	if tell {
+		h.receiveWaits = false
+	}
+	return tell, err != nil
 }
 
 /* ----- the thread of the loop */
@@ -469,7 +520,7 @@ func (h *httpSession) receiveStep(ts *vm.ThreadState) (vm.Value, step) {
 		// The first read makes net/http send 100 Continue to a client that
 		// waits for it.
 		h.readDone = make(chan struct{})
-		go h.readBody(h.readDone)
+		go h.readBody(h.w, h.readDone)
 	}
 	h.mu.Unlock()
 	return vm.NULL, stepWait

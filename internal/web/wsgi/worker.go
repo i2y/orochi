@@ -106,6 +106,9 @@ func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 				panic(http.ErrAbortHandler)
 			}
 		}
+		if q.panicked != nil {
+			panic(q.panicked)
+		}
 		if q.cut {
 			panic(http.ErrAbortHandler)
 		}

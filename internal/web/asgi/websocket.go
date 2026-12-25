@@ -252,7 +252,19 @@ func (h *wsSession) upgrade(rw http.ResponseWriter, p *wsPart, parts []wsPart) {
 	reader := &frameReader{r: bufio.NewReader(io.MultiReader(bytes.NewReader(bytes.Clone(early)), live)), max: h.w.app.cfg.WebSocketMaxSize}
 	go func() {
 		defer close(w.done)
-		w.end = h.read(reader)
+		w.end = &closeError{closeInternalError, ""} // unless the read returns
+		w.panicked = h.w.guard(func() { w.end = h.read(reader) })
+	}()
+	defer func() {
+		// live.finish has waited for the reader, unless run has panicked. The panic of a
+		// connection of the host's goes on here, where net/http takes it.
+		select {
+		case <-w.done:
+			if w.panicked != nil {
+				panic(w.panicked)
+			}
+		default:
+		}
 	}()
 	w.run(parts)
 	// The reader stops with the connection, or before.
@@ -328,6 +340,8 @@ type wsWriter struct {
 
 	done chan struct{} // closes when read has returned end
 	end  error
+	// panicked is what a connection of the host's has panicked with in read.
+	panicked any
 
 	closeSent  bool
 	peerClosed bool
@@ -478,33 +492,44 @@ func (h *wsSession) read(r *frameReader) error {
 			h.disconnect(closeAbnormal, reason)
 			return err
 		}
-		h.mu.Lock()
-		tell, answer := false, false
-		switch op {
-		case opPing:
-			// Only the last one needs an answer (5.5.3).
-			h.pong, answer = data, true
-		case opText, opBinary:
-			if h.over {
-				break // the application has closed it
-			}
-			h.in = append(h.in, wsMessage{op, data})
-			h.inBytes += len(data)
-			tell = h.receiveWaits
-			h.receiveWaits = false
-		}
-		h.mu.Unlock()
+		tell, answer := h.came(op, data)
 		if answer {
 			h.tell()
 		}
 		if tell {
 			h.w.post(evReceive, &h.session)
 		}
-		h.mu.Lock()
-		for h.full() {
-			h.room.Wait()
+		h.waitForRoom()
+	}
+}
+
+// came takes a frame of the client's. It reports whether the application waits for it,
+// and whether it needs an answer.
+func (h *wsSession) came(op byte, data []byte) (tell, answer bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	switch op {
+	case opPing:
+		// Only the last one needs an answer (5.5.3).
+		h.pong, answer = data, true
+	case opText, opBinary:
+		if h.over {
+			break // the application has closed it
 		}
-		h.mu.Unlock()
+		h.in = append(h.in, wsMessage{op, data})
+		h.inBytes += len(data)
+		tell = h.receiveWaits
+		h.receiveWaits = false
+	}
+	return tell, answer
+}
+
+// waitForRoom waits until the application has taken enough messages.
+func (h *wsSession) waitForRoom() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for h.full() {
+		h.room.Wait()
 	}
 }
 

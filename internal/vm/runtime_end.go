@@ -368,6 +368,37 @@ func PyInterpreterState_Guard(interp *Interpreter, f func()) {
 	guard_call(f, func() *_PyRuntimeState { return interp.runtime }, true)
 }
 
+// PyInterpreterState_GuardHost is PyInterpreterState_Guard for a goroutine that the host
+// has not started, where its panic would end the program: it returns that one, with the
+// stack, for the caller to raise in a goroutine of the host's. In the orochi command it
+// only calls f.
+func PyInterpreterState_GuardHost(interp *Interpreter, f func()) (panicked any, stack []byte) {
+	if interp.runtime.end.ch == nil {
+		f()
+		return nil, nil
+	}
+	defer func() {
+		if panicked = recover(); panicked != nil {
+			stack = debug.Stack()
+		}
+	}()
+	run_guard(interp.runtime, f)
+	return nil, nil
+}
+
+// PyRuntime_GuardAll calls f, which works for interpreters of the host but not in a run
+// of theirs, and returns the mistake of orochi's that ended f, or nil. A panic of the
+// host's goes on, and so does every panic in the orochi command.
+func PyRuntime_GuardAll(f func()) (fault *RunFault) {
+	defer func() {
+		if panicked_in_orochi() {
+			fault, _ = fault_of(recover(), false, 0)
+		}
+	}()
+	f()
+	return nil
+}
+
 // panic_again raises r, a panic that is not a mistake of orochi's, again. Its name
 // tells panic_origin so.
 func panic_again(r any) { panic(r) }

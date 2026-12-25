@@ -31,7 +31,7 @@ func (q *request) readBody(ts *vm.ThreadState, read func(r *bufio.Reader) error)
 		if q.body == nil {
 			q.body = bufio.NewReader(bodyReader{q})
 		}
-		if err = read(q.body); err == io.EOF {
+		if err = q.guard(ts, func() error { return read(q.body) }); err == io.EOF {
 			err = nil
 		} else if err != nil {
 			q.bodyErr = err

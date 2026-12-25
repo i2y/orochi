@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -52,6 +53,24 @@ type Config struct {
 	Stop func(w *Worker, force bool)
 	// Logf logs a line.
 	Logf func(format string, args ...any)
+}
+
+// StackError is the error of an interpreter that ended by an internal error, with
+// the stack of its goroutine for the log.
+type StackError struct {
+	Err   error
+	Stack []byte
+}
+
+func (e *StackError) Error() string { return e.Err.Error() }
+func (e *StackError) Unwrap() error { return e.Err }
+
+// stackText returns the stack of err for the end of a log line, or "".
+func stackText(err error) string {
+	if e := (*StackError)(nil); errors.As(err, &e) {
+		return "\n" + strings.TrimRight(string(e.Stack), "\n")
+	}
+	return ""
 }
 
 // ErrClosed is the error of Acquire after the pool's Shutdown.
@@ -164,7 +183,7 @@ func (p *Pool) slot(slot int, first chan<- error) {
 				first = nil
 			}
 		}
-		err := p.run(w)
+		err := guard(func() error { return p.run(w) })
 		closing := false
 		select {
 		case <-p.closing:
@@ -181,13 +200,13 @@ func (p *Pool) slot(slot int, first chan<- error) {
 			if p.cfg.Once {
 				p.close()
 				closing = true
-				p.cfg.Logf("%s: the interpreter ended: %v", p.cfg.Name, err)
+				p.cfg.Logf("%s: the interpreter ended: %v%s", p.cfg.Name, err, stackText(err))
 				break
 			}
-			p.cfg.Logf("%s: interpreter %d ended: %v; a new one starts", p.cfg.Name, slot, err)
+			p.cfg.Logf("%s: interpreter %d ended: %v; a new one starts%s", p.cfg.Name, slot, err, stackText(err))
 		case err != nil && err != ErrClosed && p.ctx.Err() == nil:
 			// Not the pool ended it: it would have no error then.
-			p.cfg.Logf("%s: interpreter %d ended: %v", p.cfg.Name, slot, err)
+			p.cfg.Logf("%s: interpreter %d ended: %v%s", p.cfg.Name, slot, err, stackText(err))
 		}
 		p.bury(w)
 		if first != nil {
@@ -216,31 +235,60 @@ func (p *Pool) slot(slot int, first chan<- error) {
 // run runs w from the start of its interpreter to its end.
 func (p *Pool) run(w *Worker) error {
 	p.cfg.Init(w)
-	p.mu.Lock()
-	if p.closed {
-		p.mu.Unlock()
+	if !p.register(w) {
 		return ErrClosed
 	}
-	p.all[w] = struct{}{}
-	p.mu.Unlock()
-
-	p.count(1)
-	interp, err := p.cfg.New()
+	interp, err := p.start()
 	if err != nil {
-		p.count(-1)
 		return err
 	}
-	err = interp.Main(p.ctx, func(ts *vm.ThreadState) error { return p.cfg.Serve(ts, w) })
-	p.remove(w)
-	// The end of the interpreter runs code of the application (atexit), for
-	// which its successor does not wait.
-	p.closes.Add(1)
-	go func() {
-		defer p.closes.Done()
-		interp.Close(p.ctx)
-		p.count(-1)
+	defer func() {
+		p.remove(w)
+		// The end of the interpreter runs code of the application (atexit), for
+		// which its successor does not wait.
+		p.closes.Add(1)
+		go func() {
+			defer p.closes.Done()
+			defer p.count(-1)
+			// The other errors are of the application's code and of a Shutdown that
+			// does not wait.
+			err := guard(func() error { return interp.Close(p.ctx) })
+			if stack := stackText(err); stack != "" {
+				p.cfg.Logf("%s: interpreter %d did not close: %v%s", p.cfg.Name, w.Slot, err, stack)
+			}
+		}()
 	}()
+	return interp.Main(p.ctx, func(ts *vm.ThreadState) error { return p.cfg.Serve(ts, w) })
+}
+
+// guard calls f, a part of the work of the pool, and returns its error, or the mistake
+// of orochi's that ended it: that ends an interpreter, and not the program of the host.
+func guard(f func() error) (err error) {
+	if fault := vm.PyRuntime_GuardAll(func() { err = f() }); fault != nil {
+		err = &StackError{Err: fmt.Errorf("an internal error in %s: %v", fault.Where, fault.Value), Stack: fault.Stack}
+	}
 	return err
+}
+
+// register adds w to the workers, unless the pool is closed.
+func (p *Pool) register(w *Worker) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.closed {
+		p.all[w] = struct{}{}
+	}
+	return !p.closed
+}
+
+// start makes an interpreter, which counts until it is closed.
+func (p *Pool) start() (interp *Interp, err error) {
+	p.count(1)
+	defer func() {
+		if interp == nil {
+			p.count(-1)
+		}
+	}()
+	return p.cfg.New()
 }
 
 // bury tells the requests of w, whose run has returned, that nobody answers

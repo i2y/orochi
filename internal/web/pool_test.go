@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/internal/vm"
+	"github.com/i2y/orochi/stdlib"
 )
 
 // fake is what a test pool runs: servers without interpreters, which end
@@ -348,5 +350,74 @@ func TestDefault(t *testing.T) {
 	}
 	if err := p.Shutdown(context.Background()); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestPoolInternalError: a mistake of orochi's own in what the pool does around the run of
+// an interpreter costs that interpreter, and the pool starts another one.
+func TestPoolInternalError(t *testing.T) {
+	// From the first interpreter of a host on, a mistake does not end the process.
+	interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	interp.Close()
+	mistake := func() { *(*int)(nil) = 1 }
+	for _, where := range []string{"Init", "New", "Main", "Serve", "Close", "the end"} {
+		t.Run(where, func(t *testing.T) {
+			f := &fake{}
+			cfg := f.config(1)
+			calls := map[string]int{} // of the goroutine of the slot
+			bad := func(name string) {
+				if calls[name]++; name == where && calls[name] == 2 {
+					mistake()
+				}
+			}
+			init, make, serve := cfg.Init, cfg.New, cfg.Serve
+			cfg.Init = func(w *Worker) { bad("Init"); init(w) }
+			cfg.New = func() (*Interp, error) {
+				bad("New")
+				i, err := make()
+				main, end, number := i.Main, i.Close, calls["New"]
+				i.Main = func(ctx context.Context, fn func(ts *vm.ThreadState) error) error {
+					bad("Main")
+					return main(ctx, fn)
+				}
+				i.Close = func(ctx context.Context) error {
+					end(ctx)
+					switch {
+					case number != 2:
+						return errors.New("the application's") // not for the log
+					case where == "Close":
+						mistake()
+					case where == "the end":
+						return &StackError{Err: errors.New("an internal error in web.end"), Stack: []byte("goroutine 1 [running]:\n")}
+					}
+					return nil
+				}
+				return i, err
+			}
+			cfg.Serve = func(ts *vm.ThreadState, w *Worker) error { bad("Serve"); return serve(ts, w) }
+			p := startPool(t, cfg)
+			ends := 1
+			if where == "Close" || where == "the end" {
+				ends = 2
+			}
+			for range ends {
+				w := acquire(t, p)
+				w.Data.(*fakeServer).end <- errors.New("ended")
+				<-w.Dead()
+				w.Release()
+			}
+			w := acquire(t, p)
+			w.Release()
+			if err := p.Shutdown(context.Background()); err != nil || p.Interpreters() != 0 {
+				t.Errorf("Shutdown: %v, %d interpreters", err, p.Interpreters())
+			}
+			got := strings.Join(f.log, "\n")
+			if strings.Count(got, "an internal error in web.") != 1 || strings.Count(got, "[running]") != 1 || strings.Count(got, "a new one starts") != 2 {
+				t.Errorf("log: %s", got)
+			}
+		})
 	}
 }

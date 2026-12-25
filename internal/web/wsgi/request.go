@@ -3,6 +3,7 @@ package wsgi
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -31,6 +32,10 @@ type request struct {
 	// more. Then cut says that the response is cut off.
 	done chan struct{}
 	cut  bool
+
+	// panicked is what rw or a body of the host's has panicked with in a thread of the
+	// interpreter: that goes on in ServeHTTP, where net/http takes it. Under io.
+	panicked any
 
 	// io is held, without the GIL, while rw or the body is used. over ends
 	// that: the request has ended, or its interpreter.
@@ -73,7 +78,23 @@ func newRequest(rw http.ResponseWriter, r *http.Request) *request {
 var (
 	errOver = errors.New("the request has ended")
 	errLong = errors.New("the body is longer than its Content-Length")
+
+	errPanicked = errors.New("the ResponseWriter or the body has panicked")
 )
+
+// guard calls f, which uses rw or the body, and returns its error, or errPanicked. The
+// caller holds q.io.
+func (q *request) guard(ts *vm.ThreadState, f func() error) error {
+	if q.panicked != nil {
+		return errPanicked
+	}
+	err := errPanicked
+	r, stack := vm.PyInterpreterState_GuardHost(vm.PyThreadState_GetInterpreter(ts), func() { err = f() })
+	if q.panicked = r; r != nil && r != http.ErrAbortHandler {
+		q.w.log(fmt.Sprintf("The use of a request panicked: %v\n%s", r, stack))
+	}
+	return err
+}
 
 // interrupt ends the reads and writes that wait for the client, now and
 // later.
@@ -106,7 +127,7 @@ func (q *request) finish(ts *vm.ThreadState, cut bool) {
 		if cut {
 			// The client gets what there is, and then the end of the
 			// connection instead of the end of the response.
-			http.NewResponseController(q.rw).Flush()
+			q.guard(ts, http.NewResponseController(q.rw).Flush)
 		}
 		close(q.done)
 	}
@@ -254,7 +275,7 @@ func (q *request) send(ts *vm.ThreadState, data string, flush bool) error {
 		q.length -= int64(len(data))
 	}
 	save := vm.PyEval_SaveThread(ts)
-	err := q.writeOut(data, flush)
+	err := q.writeOut(ts, data, flush)
 	vm.PyEval_RestoreThread(save)
 	if err == nil && long {
 		return errLong
@@ -262,12 +283,16 @@ func (q *request) send(ts *vm.ThreadState, data string, flush bool) error {
 	return err
 }
 
-func (q *request) writeOut(data string, flush bool) error {
+func (q *request) writeOut(ts *vm.ThreadState, data string, flush bool) error {
 	q.io.Lock()
 	defer q.io.Unlock()
 	if q.over {
 		return errOver
 	}
+	return q.guard(ts, func() error { return q.writePart(data, flush) })
+}
+
+func (q *request) writePart(data string, flush bool) error {
 	if !q.sent {
 		q.sent = true
 		web.SetHeaders(q.rw.Header(), q.headers)
@@ -310,7 +335,10 @@ func (q *request) failed(ts *vm.ThreadState) bool {
 			}
 		}
 		q.sent = true
-		web.WriteError(q.rw, status)
+		q.guard(ts, func() error {
+			web.WriteError(q.rw, status)
+			return nil
+		})
 	}
 	q.io.Unlock()
 	vm.PyEval_RestoreThread(save)
