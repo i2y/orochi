@@ -371,9 +371,7 @@ print("done")
 `,
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := t.TempDir() + "/f.txt"
-			src := finalizerWarnings + strings.ReplaceAll(src, "PATH", "'"+path+"'")
-			checkSameAsCPython(t, strings.ReplaceAll(src, path, "/tmp/orochi-finalize-test-file"))
+			checkSameAsCPython(t, finalizerWarnings+strings.ReplaceAll(src, "PATH", "'"+t.TempDir()+"/f.txt'"))
 		})
 	}
 }
