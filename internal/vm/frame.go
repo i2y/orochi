@@ -100,6 +100,16 @@ func (frame *_PyInterpreterFrame) atStore() bool {
 	return frame.frameObj != nil && frame.frameObj.fKeptAt == frameAtStore
 }
 
+// keeps reports whether fKept has the value of the variable in the register r.
+func (f *PyFrameObject) keeps(r int) bool {
+	if f.fKeptAt <= 0 {
+		return false
+	}
+	co := asCode(f.fFrame.fExecutable)
+	in := &monitoringBaseInstructions(co)[f.fKeptAt-1]
+	return int(in.A) == r && in.StoresVariable(co.coNlocalsplus)
+}
+
 // registerSlice is the layout of localsplus, for a store of the slice that
 // needs no check of its bounds.
 type registerSlice struct {
@@ -526,13 +536,13 @@ type PyFrameObject struct {
 	// (orochi's; aot_loop.go): compiled code that runs the frame has its own
 	// copy of the variable.
 	fLocalsWritten bool
-	// fKeptAt is one more than the register of a variable while an instruction runs
-	// that writes it and that has an INSTRUCTION event after it
-	// (monitoringPendInstruction), and fKept points to the value that the variable
-	// had, or to NULL. fKeptAt is frameAtStore while the frame is at the store that
-	// the instruction at its instrPtr does itself: in the callbacks of the
-	// INSTRUCTION event of the store, and when one has raised, until the frame goes
-	// on. Else it is zero, and fKept is nil or points to NULL.
+	// fKeptAt is one more than the index of the instruction that runs while that one
+	// has an INSTRUCTION event after it (monitoringPendInstruction), and if it writes
+	// a variable, fKept points to the value that the variable had, or to NULL.
+	// fKeptAt is frameAtStore while the frame is at the store that the instruction at
+	// its instrPtr does itself: in the callbacks of the INSTRUCTION event of the
+	// store, and when one has raised, until the frame goes on. Else it is zero, and
+	// fKept is nil or points to NULL.
 	fKeptAt int32
 	fKept   *Value
 	// operands are those of an instruction that can enter a special method, as they

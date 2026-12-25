@@ -1006,9 +1006,191 @@ False 5 (None, None, ['gone']) [('x', 'None'), ('x', 'seen')]
 `)
 }
 
+// TestStoreVariableTurnedOn has callbacks that jump and turn INSTRUCTION events on, or off and on again, before or after
+// the jump: the frame goes on at another instruction, so the one before that has not run, and its store has no event. A
+// callback of a store that raises leaves the variables as they are.
+func TestStoreVariableTurnedOn(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis, warnings
+warnings.simplefilter('ignore')  # a jump gives None to the variables without a value
+M = sys.monitoring; E = M.events
+def g(v): return v
+def lines(xs, x, y):
+    x = 1 + len(xs)
+    y = x + 1
+    z = x - y
+    x = z * 2
+    y = x - z
+    x = y + z
+    return x, y
+def calls(xs, x, y):
+    g(1)
+    x = g(2)
+    g(3); y = g(x)
+    while y != 9:
+        y = g(9)
+    g(x)
+    x = xs[0]
+    return x, y
+NAMES = {f.__code__: {i.offset: i.opname for i in dis.get_instructions(f)} for f in (lines, calls)}
+def variables(frame): return ' '.join(f'{k}={v!r}' for k, v in sorted(frame.f_locals.items()) if k != 'xs')
+def call(f):
+    try: return f([1, 2], 'x', 'y')
+    except Exception as e:
+        t = e.__traceback__
+        while t.tb_frame.f_code is not f.__code__: t = t.tb_next
+        return type(e).__name__, t.tb_lineno - f.__code__.co_firstlineno, variables(t.tb_frame)
+def stored(code, offset, frame, *names):
+    if NAMES[code][offset].startswith(('STORE_FAST', *names)):
+        log.append((offset, frame.f_lineno - code.co_firstlineno, variables(frame)))
+        return True
+def traced(f, line, to, order, fails):
+    code = f.__code__; left = [1]
+    def trace(frame, event, arg):
+        if frame.f_code is not code: return None
+        if event == 'opcode':
+            if stored(code, frame.f_lasti, frame) and fails: raise KeyError
+        elif event == 'line':
+            log.append(frame.f_lineno - code.co_firstlineno)
+            if log[-1] == line and left:
+                left.clear()
+                try:
+                    if order == 'on, jump': frame.f_trace_opcodes = True
+                    if to: frame.f_lineno = code.co_firstlineno + to
+                    if order != 'on, jump': frame.f_trace_opcodes = True
+                    if order == 'jump, on, off, on': sys.settrace(None); sys.settrace(trace)
+                except ValueError as e: log.append(str(e))
+        return trace
+    sys.settrace(trace)
+    try: return call(f)
+    finally: sys.settrace(None)
+def monitored(f, line, to, order, fails):
+    code = f.__code__; left = [1]
+    def on(): M.set_local_events(4, code, E.LINE | E.INSTRUCTION)
+    def off(): M.set_local_events(4, code, E.LINE)
+    def at(code, offset):
+        if stored(code, offset, sys._getframe(1), 'POP_TOP') and fails: raise KeyError
+    def at_line(code, number):
+        log.append(number - code.co_firstlineno)
+        if log[-1] == line and left:
+            left.clear()
+            try:
+                for step in order.split(', '):
+                    if step == 'jump':
+                        if to: sys._getframe(1).f_lineno = code.co_firstlineno + to
+                    elif step == 'on': on()
+                    elif step == 'off': off()
+                    else: M.restart_events()
+            except ValueError as e: log.append(str(e))
+    M.use_tool_id(4, 't'); M.register_callback(4, E.INSTRUCTION, at); M.register_callback(4, E.LINE, at_line)
+    off()
+    try: return call(f)
+    finally:
+        M.set_local_events(4, code, 0); M.register_callback(4, E.INSTRUCTION, None); M.register_callback(4, E.LINE, None); M.free_tool_id(4)
+for f in lines, calls:
+    for line in range(1, 8):
+        for to in range(8):
+            for fails in False, True:
+                for order in 'on, jump', 'jump, on', 'jump, on, off, on':
+                    log = []; r = traced(f, line, to, order, fails); print('trace', f.__name__, line, to, order, fails, r, *log)
+                for order in 'on, jump', 'jump, on', 'on, jump, off, on', 'on, off, jump, on', 'jump, on, restart':
+                    log = []; r = monitored(f, line, to, order, fails); print('tool', f.__name__, line, to, order, fails, r, *log)
+`)
+}
+
+// TestStoreVariableOldValueFreed has callbacks after which the instruction does not come to its store, or has none with an
+// event: the frame does not keep the value that the variable had.
+func TestStoreVariableOldValueFreed(t *testing.T) {
+	checkOutput(t, `
+import sys, gc, weakref
+M = sys.monitoring; E = M.events
+class Old: pass
+def g(v): return v
+def fail(v): raise KeyError(v)
+def off(v): M.set_events(4, 0); M.set_local_events(4, f.__code__, 0); return v
+def on(): M.set_local_events(4, f.__code__, local | E.INSTRUCTION)
+def f(call, n):
+    x = Old(); old = [weakref.ref(x)]
+    try:
+        x = call(n)
+        x = Old(); old.append(weakref.ref(x))
+        x = n + 1
+    except KeyError: pass
+    x = None
+    gc.collect()
+    return [ref() for ref in old]
+def called(code, offset, callable, arg):
+    if callable is g and code is f.__code__: raise KeyError
+def line(code, number):
+    if number == code.co_firstlineno + 5: on(); raise KeyError
+def raised(code, offset, exc):
+    if code is f.__code__: on()
+M.use_tool_id(4, 't'); M.register_callback(4, E.INSTRUCTION, lambda *a: None)
+for event, callback, call, local, everywhere in (
+    ('CALL', called, g, E.INSTRUCTION | E.CALL, 0), ('LINE', line, g, E.LINE, 0), ('RAISE', raised, fail, 0, E.RAISE),
+    ('RAISE', raised, fail, E.INSTRUCTION, E.RAISE), ('LINE', lambda *a: None, off, E.INSTRUCTION, 0)):
+    M.register_callback(4, getattr(E, event), callback)
+    M.set_local_events(4, f.__code__, local); M.set_events(4, everywhere)
+    print(event, call.__name__, f(call, 1))
+    M.set_events(4, 0); M.set_local_events(4, f.__code__, 0); M.register_callback(4, getattr(E, event), None)
+M.free_tool_id(4)
+`, `CALL g [None]
+LINE g [None, None]
+RAISE fail [None]
+RAISE fail [None]
+LINE off [None, None]
+`)
+}
+
+// TestStoreVariableTwoTools has two tools at a store: the one that is called first turns all events off, and the callback of
+// the other, which is a C function, raises. The traceback has the store, and in the handler the frame is there no longer.
+func TestStoreVariableTwoTools(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys, dis, functools
+M = sys.monitoring; E = M.events
+def g(v): return v
+def lasti(): f = sys._getframe(1); return f.f_lasti in STORES, f.f_lineno - f.f_code.co_firstlineno
+def quiet(v, x):
+    x = 'old'
+    for i in 1, 2:
+        try: x = g(v); break
+        except KeyError: pass
+        except ValueError: x = 'value'
+    y = lasti()
+    return x, y
+def shown(v, x):
+    x = 'old'; y = None
+    try: x = g(v)
+    except KeyError as e: y = e.__traceback__.tb_lineno - shown.__code__.co_firstlineno, e.__traceback__.tb_lasti in STORES, lasti()
+    return x, y
+missing = functools.partial('{0[k]}'.format, {})  # called with (code, offset), it raises KeyError
+def run(f, nth):
+    c = f.__code__; seen = []
+    STORES.clear(); STORES.update(i.offset for i in dis.get_instructions(c) if i.opname.startswith('STORE_FAST'))
+    def first(code, offset):
+        if offset in STORES:
+            seen.append(offset)
+            if len(seen) == nth:
+                M.set_local_events(1, c, 0); M.set_local_events(2, c, 0)
+                M.register_callback(1, E.INSTRUCTION, missing)
+    for tool in 1, 2: M.use_tool_id(tool, str(tool)); M.set_local_events(tool, c, E.INSTRUCTION)
+    M.register_callback(2, E.INSTRUCTION, first)
+    try: return f(5, 0)
+    except KeyError as e: return 'KeyError', e.__traceback__.tb_next.tb_lineno - c.co_firstlineno, e.__traceback__.tb_next.tb_lasti in STORES
+    finally:
+        for tool in 1, 2: M.set_local_events(tool, c, 0); M.register_callback(tool, E.INSTRUCTION, None); M.free_tool_id(tool)
+STORES = set()
+for f in quiet, shown:
+    run(f, 0)  # CPython gives the first tool its events beside those of a second one from the next time on
+    for nth in 1, 2, 3, 4:
+        print(f.__name__, nth, run(f, nth))
+`)
+}
+
 // TestStoreVariableLoopEnd changes code so that a loop ends at the instruction after a call that stores its result, which
 // the compiler never makes: the end of the loop is not the end of that call, so there is no event of its store and its
-// variable keeps its value.
+// variable keeps its value, also when the callback of the end of the loop turns INSTRUCTION events on, and when the
+// callback of an instruction raises then.
 func TestStoreVariableLoopEnd(t *testing.T) {
 	ts := newInitializedThreadState(t)
 	module := marshalTestCompile(t, ts, `def f(xs, x, y):
@@ -1043,6 +1225,18 @@ def events(*args):
     return r, len(log), sorted(set(log), key=repr)
 M.set_local_events(4, f.__code__, E.INSTRUCTION)
 got = [events([], 'x', 'y'), events([1], 'x', 'y'), events([], 'x', 'y')]
+def right(code, src, dst): M.set_local_events(4, code, E.INSTRUCTION | E.BRANCH_RIGHT)
+M.register_callback(4, E.BRANCH_RIGHT, right)
+M.set_local_events(4, f.__code__, E.BRANCH_RIGHT)
+late = events([], 'x', 'y')
+assert late[0] == ('x', 'y') and late[1] and late[2] == [('x', 'y')], late
+def fails(code, offset): at(code, offset); raise KeyError
+M.set_local_events(4, f.__code__, E.BRANCH_RIGHT); M.register_callback(4, E.INSTRUCTION, fails)
+try: f([], 'x', 'y')
+except KeyError as e: tb = e.__traceback__
+while tb.tb_frame.f_code is not f.__code__: tb = tb.tb_next
+late = tb.tb_frame.f_locals['x'], tb.tb_frame.f_locals['y']
+assert late == ('x', 'y'), late
 M.set_local_events(4, f.__code__, 0); M.free_tool_id(4)
 empty, one, again = got
 assert empty == again == (('x', 'y'), empty[1], [('x', 'y')]), got

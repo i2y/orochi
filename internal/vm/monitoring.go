@@ -130,8 +130,8 @@ const (
 	// the JUMP event comes after it.
 	monPendingJump = 1 << 0
 	// monPendingInstruction: the instruction runs that is before one with
-	// monWrapAfterCall. When it writes a variable, the frame object has the
-	// value that the variable had (PyFrameObject.fKept).
+	// monWrapAfterCall. The frame object has its index, and when it writes a
+	// variable, the value that the variable had (PyFrameObject.fKeptAt).
 	monPendingInstruction = 1 << 1
 	// monPendingRedirect: a callback has assigned f_lineno, so the frame goes on
 	// at its instrPtr, with the registers of that instruction.
@@ -838,26 +838,7 @@ func ensureCodeInstrumentation(interp *Interpreter, co *PyCodeObject) {
 func instrumentExecutingCode(interp *Interpreter, only *PyCodeObject) {
 	HEAD_LOCK(interp)
 	defer HEAD_UNLOCK(interp)
-	executing := func(f func(frame *_PyInterpreterFrame, co *PyCodeObject, waits bool)) {
-		chain := func(frame *_PyInterpreterFrame, waits bool) {
-			for ; frame != nil; frame = frame.previous {
-				if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
-					if co := asCode(frame.fExecutable); only == nil || co == only {
-						f(frame, co, waits)
-					}
-				}
-			}
-		}
-		for t := interp.threads.head; t != nil; t = t.next {
-			chain(t.currentFrame, false)
-		}
-		for t := interp.threads.head; t != nil; t = t.next {
-			for r := range t.waitingGreenlets {
-				chain(r.currentFrame, true)
-			}
-		}
-	}
-	executing(func(frame *_PyInterpreterFrame, co *PyCodeObject, _ bool) {
+	executingFrames(interp, only, func(frame *_PyInterpreterFrame, co *PyCodeObject, _ bool) {
 		if md := co.coMonitoring; md == nil || md.active[PY_MONITORING_EVENT_LINE] == 0 {
 			keep := uint8(monPendingRedirect | monKeepRegisters | monPendingArrive)
 			if md != nil && md.active != ([_PY_MONITORING_LOCAL_EVENTS]uint8{}) {
@@ -871,7 +852,7 @@ func instrumentExecutingCode(interp *Interpreter, only *PyCodeObject) {
 			frame.monNext = lineArrival(frame.instrPtr, arriveFrom)
 		}
 	})
-	executing(func(frame *_PyInterpreterFrame, co *PyCodeObject, waits bool) {
+	executingFrames(interp, only, func(frame *_PyInterpreterFrame, co *PyCodeObject, waits bool) {
 		if waits && only == nil {
 			updateWaitingCode(interp, co)
 		} else {
@@ -879,14 +860,39 @@ func instrumentExecutingCode(interp *Interpreter, only *PyCodeObject) {
 		}
 		// The event after a call is only for a call that runs now: one
 		// that has ended while the tool was off has none left, and the
-		// frame may come to the instruction after it on another way.
+		// frame may come to the instruction after it on another way. Nor does the
+		// one at instrPtr run where the frame only goes on there: a callback has
+		// jumped to it, or runs before the frame comes to it, or after it has raised.
 		if !frame.atStore() {
 			monitoringForgetStore(frame)
-			if md := co.coMonitoring; md != nil {
+			if md := co.coMonitoring; md != nil && frame.monPending&(monPendingRedirect|monPendingArrive|monKeepRegisters) == 0 {
 				monitoringPendInstruction(frame, co, md, frame.instrPtr)
 			}
 		}
 	})
+}
+
+// executingFrames calls f for each frame of the threads, and for those that wait in
+// greenlets, which run code, or only for those of the code object only. The caller
+// has the lock of the threads.
+func executingFrames(interp *Interpreter, only *PyCodeObject, f func(frame *_PyInterpreterFrame, co *PyCodeObject, waits bool)) {
+	chain := func(frame *_PyInterpreterFrame, waits bool) {
+		for ; frame != nil; frame = frame.previous {
+			if Py_IS_TYPE(frame.fExecutable, &PyCode_Type) {
+				if co := asCode(frame.fExecutable); only == nil || co == only {
+					f(frame, co, waits)
+				}
+			}
+		}
+	}
+	for t := interp.threads.head; t != nil; t = t.next {
+		chain(t.currentFrame, false)
+	}
+	for t := interp.threads.head; t != nil; t = t.next {
+		for r := range t.waitingGreenlets {
+			chain(r.currentFrame, true)
+		}
+	}
 }
 
 // monitoringAnyEvents reports whether a tool has global events, or local
@@ -938,6 +944,10 @@ func monitoringDeinstrumentAll(interp *Interpreter) {
 	}
 	clear(interp.monitoring.instrumented)
 	interp.monitoring.instrumented = interp.monitoring.instrumented[:0]
+	// The instructions that run now have no events after them.
+	HEAD_LOCK(interp)
+	defer HEAD_UNLOCK(interp)
+	executingFrames(interp, nil, func(frame *_PyInterpreterFrame, _ *PyCodeObject, _ bool) { monitoringForgetStore(frame) })
 }
 
 // codeOfWaitingGreenlets returns the code of the functions that wait in greenlets
@@ -1283,7 +1293,7 @@ func monitoringJump(ts *ThreadState, frame *_PyInterpreterFrame, event, src, des
 // monitoringJumpFrom is monitoringJump where the instruction before dest is
 // from.
 func monitoringJumpFrom(ts *ThreadState, frame *_PyInterpreterFrame, event, src, dest, from int) int {
-	if event == PY_MONITORING_EVENT_BRANCH_RIGHT && frame.monPending&monPendingInstruction != 0 {
+	if event == PY_MONITORING_EVENT_BRANCH_RIGHT {
 		monitoringForgetStore(frame) // the end of a loop, whose variable gets no value
 	}
 	if ts.tracing != 0 || ts.unwinds {
@@ -1296,6 +1306,9 @@ func monitoringJumpFrom(ts *ThreadState, frame *_PyInterpreterFrame, event, src,
 	}
 	before := frame.instrPtr
 	failed := monitoringFire(ts, frame, event, src, MakeInt(int64(dest))) != 0
+	if event == PY_MONITORING_EVENT_BRANCH_RIGHT {
+		monitoringForgetStore(frame) // the callback can have turned INSTRUCTION on
+	}
 	redirected := monitoringRedirected(frame)
 	if redirected && !failed && frame.instrPtr == before && (dest == before || isPlainJump(monitoringBaseOp(co, before))) {
 		// The callback has jumped to the instruction that jumps: it goes where
@@ -1970,9 +1983,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	}
 	if !ts.monitoringActive {
 		// The first run of a FOR_ITER since it had events: C calls a generator there.
-		if frame.monPending&monPendingInstruction != 0 {
-			monitoringForgetStore(frame)
-		}
+		monitoringForgetStore(frame)
 		frame.monPending = 0
 		if md.wrappers[pc]&monWrapWarmup != 0 {
 			frame.monPending = monPendingWarmup
@@ -1984,6 +1995,7 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	}
 	if ts.tracing != 0 {
 		// A callback runs this code: it has no events.
+		monitoringForgetStore(frame)
 		frame.instrPtr = pc
 		return pc, monStepRun
 	}
@@ -1998,15 +2010,20 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 	pending := frame.monPending
 	if pending != 0 {
 		frame.monPending = 0
-		if pending&monPendingInstruction != 0 && kinds&monWrapAfterCall == 0 {
-			monitoringForgetStore(frame)
-		} else if pending&monPendingInstruction != 0 {
+		after := pending&monPendingInstruction != 0
+		if after && (kinds&monWrapAfterCall == 0 || int(_PyFrame_GetFrameObject(frame).fKeptAt) != pc) {
+			monitoringForgetStore(frame) // the frame does not come from the instruction before pc
+			after = false
+		}
+		if after {
 			frame.instrPtr = pc - 1
 			failed := false
 			if md.generic[pc-1].StoresVariable(co.coNlocalsplus) {
 				failed = monitoringStore(ts, frame, co, md, pc-1) != 0
 			} else {
+				monitoringForgetStore(frame)
 				failed = monitoringFire(ts, frame, PY_MONITORING_EVENT_INSTRUCTION, pc-1, Py_None) != 0
+				monitoringForgetStore(frame) // a callback can have turned INSTRUCTION on
 				frame.monPending = 0
 			}
 			if failed {
@@ -2134,21 +2151,23 @@ func monitoringBeforeInstruction(ts *ThreadState, frame *_PyInterpreterFrame, pc
 }
 
 // monitoringPendInstruction notes that the instruction at pc of frame, which
-// runs co, has an INSTRUCTION event after it. When it writes a variable, that
-// event shows the variable as it is before the store: the frame object keeps the
-// value for it.
+// runs co, has an INSTRUCTION event after it. The frame object keeps the index, as
+// only the instruction after pc has that event, and only when the frame comes from
+// pc. When pc writes a variable, the event shows the variable as it is before the
+// store: the frame object keeps the value for it.
 func monitoringPendInstruction(frame *_PyInterpreterFrame, co *PyCodeObject, md *pyCodeMonitoring, pc int) {
 	pending := md.pendingInstruction(pc)
 	if pending == 0 {
 		return
 	}
 	frame.monPending |= pending
+	f := _PyFrame_GetFrameObject(frame)
+	f.fKeptAt = int32(pc + 1)
 	if in := &md.generic[pc]; in.StoresVariable(co.coNlocalsplus) {
-		f := _PyFrame_GetFrameObject(frame)
 		if f.fKept == nil {
 			f.fKept = new(Value)
 		}
-		f.fKeptAt, *f.fKept = in.A+1, frame.localsplus[in.A]
+		*f.fKept = frame.localsplus[in.A]
 	}
 }
 
@@ -2216,12 +2235,17 @@ func monitoringSetLasti(frame *_PyInterpreterFrame, lasti int) {
 	}
 }
 
-// monitoringForgetStore is called when the instruction of frame has raised, or a
-// callback of the event of its store: no event of a store comes after it.
+// monitoringForgetStore is called when the instruction of frame has raised or does
+// not run, when a callback of the event of its store has raised, and at the end of a
+// loop: no event of a store or a call comes after it, and the frame object does not
+// keep the old value of the variable any longer.
 func monitoringForgetStore(frame *_PyInterpreterFrame) {
 	frame.monPending &^= monPendingInstruction
 	if f := frame.frameObj; f != nil && f.fKeptAt > 0 {
-		f.fKeptAt, *f.fKept = 0, NULL
+		f.fKeptAt = 0
+		if f.fKept != nil {
+			*f.fKept = NULL
+		}
 	}
 }
 
@@ -2368,10 +2392,12 @@ func monitoringFireCurrentExceptionActive(ts *ThreadState, frame *_PyInterpreter
 		if pc == frame.instrPtr { // not that of a RERAISE
 			pc = monitoringStoreIndex(asCode(frame.fExecutable), pc)
 		}
-	} else if frame.monPending&monPendingInstruction != 0 {
+	} else {
 		monitoringForgetStore(frame)
 	}
-	return monitoringFireProtected(ts, frame, event, pc, exc)
+	err := monitoringFireProtected(ts, frame, event, pc, exc)
+	monitoringForgetStore(frame) // a callback can have turned INSTRUCTION on
+	return err
 }
 
 // instrBaseOp is the operation of in, the instruction at pc of code, without

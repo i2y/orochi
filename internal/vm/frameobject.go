@@ -252,7 +252,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 			keepOperands(frame)
 			fast[i] = value
 			frame.fLocalsWritten = true
-			if int(frame.fKeptAt) == i+1 {
+			if frame.keeps(i) {
 				*frame.fKept = value
 			}
 		}
@@ -2039,6 +2039,8 @@ func frame_lineno_set_impl(ts *ThreadState, self *PyFrameObject, value Value) in
 	for r, v := range regs {
 		self.fFrame.localsplus[r] = v
 	}
+	// An instruction that a callback had made one with an event after it does not run.
+	monitoringForgetStore(self.fFrame)
 	self.fFrame.instrPtr = bestAddr
 	// The jump lands directly on the target line's first instruction, so its
 	// line event does not fire: in CPython the events of neither the source

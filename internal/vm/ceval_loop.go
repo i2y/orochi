@@ -246,6 +246,7 @@ resume:
 				newpc, step := monitoringBeforeInstruction(ts, frame, pc)
 				if step == monStepFailed {
 					pc = newpc
+					monitoringForgetStore(frame)
 					frame.monPending = 0
 					monitoringNotRun(code, regs, pc)
 					goto fail

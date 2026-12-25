@@ -68,6 +68,11 @@ func holdTraceback(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObje
 	if ts.monitoringActive || _PyFrame_IsIncomplete(frame) {
 		return -1
 	}
+	if frame.atStore() {
+		// The traceback has the store and not the instruction at pc: a callback has
+		// raised there after another one turned the last events off.
+		return -1
+	}
 	h := get_exception_handler(code, pc)
 	if h == nil || !handlerIsQuiet(code, h) {
 		return -1
