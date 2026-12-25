@@ -19,6 +19,74 @@ func checkSmallStack(t *testing.T, src, want string) {
 	}
 }
 
+// TestCloseGeneratorChain closes, and throws into, chains of generators that
+// are longer than the stack of Go is deep. The frames of a chain do not take
+// from that stack while it runs. A short chain does the same in CPython.
+func TestCloseGeneratorChain(t *testing.T) {
+	const src = `
+import sys
+N = 30
+sys.setrecursionlimit(10**9)
+log = []
+def g(n, end):
+    if n == 0:
+        yield from end
+    elif n % (N // 3) == 0:
+        try: yield from g(n - 1, end)
+        finally: log.append(n * 3 // N)
+    else:
+        yield from g(n - 1, end)
+async def a(n, end):
+    if n == 0:
+        await end
+    elif n % (N // 3) == 0:
+        try: await a(n - 1, end)
+        finally: log.append(n * 3 // N)
+    else:
+        await a(n - 1, end)
+class End:
+    def __init__(self, how): self.how = how
+    def __iter__(self): return self
+    __await__ = __iter__
+    def __next__(self): return 1
+    def close(self):
+        if self.how == 'raise': raise KeyError('close')
+    def throw(self, e):
+        if self.how == 'raise': raise e
+        return self.how
+def show(f, *args):
+    try: print(f(*args))
+    except BaseException as e: print(type(e).__name__, e)
+def start(f, how):
+    x = f(N, End(how))
+    print(x.send(None))
+    return x
+
+for f in g, a:
+    for how in 'go on', 'raise':
+        x = start(f, how)
+        show(x.close); print(log); log.clear()
+        show(x.close)
+        print(x.gi_running if f is g else x.cr_running)
+
+        x = start(f, how)
+        show(x.throw, ValueError('v')); print(log); log.clear()
+        print(x.gi_running if f is g else x.cr_running)
+        show(x.send, None)
+        show(x.throw, GeneratorExit() if how == 'go on' else KeyError(2)); print(log); log.clear()
+        x = None
+`
+	n := "300000"
+	if framestressBuild {
+		n = "3000" // it moves all frames at each call
+	}
+	long := strings.Replace(src, "N = 30\n", "N = "+n+"\n", 1)
+	// The output does not depend on N.
+	want, _ := runOrochiInChild(t, 0, src)
+	checkSmallStack(t, long, want)
+	checkSameAsCPython(t, src)
+}
+
 // TestGetterIsType has a type as the getter of a special method that the call
 // of the type looks up again. Nothing counts the call of such a type.
 func TestGetterIsType(t *testing.T) {

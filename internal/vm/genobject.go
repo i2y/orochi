@@ -505,10 +505,10 @@ func virtualIterable(iter Value) Value {
 	return Value{O: iter.O}
 }
 
-// gen_close is the generator's close().
-func gen_close(ts *ThreadState, self Value) Value {
-	gen := _PyGen_CAST(self)
-
+// gen_close_begin is gen_close up to the call for the subiterator, which it
+// returns, or NULL when there is none. It returns done when gen has nothing to
+// close, with the result of close().
+func gen_close_begin(ts *ThreadState, gen *PyGenObject) (yf Value, done bool, res Value) {
 	gen.showSelf()
 	frameState := gen.giFrameState
 	if frameState == FRAME_CREATED_RECORDED {
@@ -518,25 +518,68 @@ func gen_close(ts *ThreadState, self Value) Value {
 	if frameState == FRAME_CREATED {
 		gen.giFrameState = FRAME_CLEARED
 		gen_clear_frame(ts, gen)
-		return Py_None
+		return NULL, true, Py_None
 	}
 	if FRAME_STATE_FINISHED(frameState) {
-		return Py_None
+		return NULL, true, Py_None
 	}
 	if frameState == FRAME_EXECUTING {
 		gen_raise_already_executing_error(ts, gen)
-		return NULL
+		return NULL, true, NULL
 	}
 
 	// orochi: the subiterator is in a frame register; take it before the
 	// state becomes FRAME_EXECUTING (CPython reads the frame stack after
 	// the transition).
-	yf := genYieldFromRegister(gen)
+	yf = genYieldFromRegister(gen)
 	gen.giFrameState = FRAME_EXECUTING
-	err := 0
 	if !yf.IsNULL() {
-		err = gen_close_iter(ts, virtualIterable(yf))
+		yf = virtualIterable(yf)
 	}
+	return yf, false, NULL
+}
+
+// gen_close is the generator's close().
+//
+// orochi: C calls gen_close for a subiterator that is a generator. The
+// evaluation loop runs a chain of them without the stack of Go, so that it can
+// be longer than what fits there: outer has those that wait for gen.
+func gen_close(ts *ThreadState, self Value) Value {
+	var small [4]*PyGenObject
+	outer := small[:0]
+	gen := _PyGen_CAST(self)
+	var retval Value
+	for {
+		yf, done, res := gen_close_begin(ts, gen)
+		if done {
+			retval = res
+			break
+		}
+		if !yf.IsNULL() && (PyGen_CheckExact(yf) || PyCoro_CheckExact(yf)) {
+			outer = append(outer, gen)
+			gen = _PyGen_CAST(yf)
+			continue
+		}
+		err := 0
+		if !yf.IsNULL() {
+			err = gen_close_iter(ts, yf)
+		}
+		retval = gen_close_end(ts, gen, err)
+		break
+	}
+	for i := len(outer) - 1; i >= 0; i-- {
+		err := 0
+		if retval.IsNULL() {
+			err = -1
+		}
+		retval = gen_close_end(ts, outer[i], err)
+	}
+	return retval
+}
+
+// gen_close_end is the rest of gen_close, once the subiterator is closed: err is
+// -1 when it raised an exception.
+func gen_close_end(ts *ThreadState, gen *PyGenObject, err int) Value {
 	// orochi: CPython completes a generator that waits at a yield with no
 	// exception handler around it but its own without running it (its
 	// RESUME's exception depth is 1); raising GeneratorExit there has the
@@ -551,9 +594,9 @@ func gen_close(ts *ThreadState, self Value) Value {
 	}
 	if !retval.IsNULL() {
 		msg := "generator ignored GeneratorExit"
-		if PyCoro_CheckExact(self) {
+		if PyCoro_CheckExact(valueOf(gen)) {
 			msg = "coroutine ignored GeneratorExit"
-		} else if PyAsyncGen_CheckExact(self) {
+		} else if PyAsyncGen_CheckExact(valueOf(gen)) {
 			msg = ASYNC_GEN_IGNORED_EXIT_MSG
 		}
 		PyErr_SetString(ts, PyExc_RuntimeError, msg)
@@ -616,23 +659,70 @@ func gen_throw_current_exception(ts *ThreadState, gen *PyGenObject) Value {
 	return result
 }
 
+// genThrowing is a generator that waits in _gen_throw for the one that it
+// delegates to.
+type genThrowing struct {
+	gen        *PyGenObject
+	frameState int8
+	prev       *_PyInterpreterFrame
+}
+
 // _gen_throw raises the exception typ (val, tb) in gen, or in the
-// subiterator it delegates to.
+// subiterator it delegates to. orochi: a loop, see gen_close.
 func _gen_throw(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val, tb Value) Value {
+	var small [4]genThrowing
+	outer := small[:0]
+	var ret Value
+	for {
+		inner, frameState, res := gen_throw_begin(ts, gen, closeOnGenexit, typ, val, tb)
+		if inner == nil {
+			ret = res
+			break
+		}
+		// Link frame into the stack to enable complete backtraces.
+		// XXX We should probably be updating the current frame
+		// somewhere in ceval.c.
+		outer = append(outer, genThrowing{gen, frameState, ts.currentFrame})
+		gen.link(ts)
+		gen = inner
+	}
+	for i := len(outer) - 1; i >= 0; i-- {
+		o := &outer[i]
+		o.gen.unlink(ts, o.prev)
+		ret = gen_throw_end(ts, o.gen, o.frameState, ret)
+	}
+	return ret
+}
+
+// gen_throw_end goes on with gen, whose state was frameState, after the throw()
+// of the subiterator returned ret.
+func gen_throw_end(ts *ThreadState, gen *PyGenObject, frameState int8, ret Value) Value {
+	if ret.IsNULL() {
+		return gen_throw_current_exception(ts, gen)
+	}
+	gen.giFrameState = frameState
+	gen.stopped()
+	return ret
+}
+
+// gen_throw_begin is _gen_throw for gen. When gen delegates to a generator or a
+// coroutine, it returns that and the state that gen had; gen is
+// FRAME_EXECUTING then.
+func gen_throw_begin(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val, tb Value) (*PyGenObject, int8, Value) {
 	gen.showSelf()
 	frameState := gen.giFrameState
 	if frameState == FRAME_EXECUTING {
 		gen_raise_already_executing_error(ts, gen)
-		return NULL
+		return nil, 0, NULL
 	}
 	if FRAME_STATE_FINISHED(frameState) {
 		if PyCoro_CheckExact(valueOf(gen)) {
 			// `gen` is an exhausted coroutine: raise an error.
 			PyErr_SetString(ts, PyExc_RuntimeError, "cannot reuse already awaited coroutine")
-			return NULL
+			return nil, 0, NULL
 		}
 		gen_set_exception(ts, typ, val, tb)
-		return NULL
+		return nil, 0, NULL
 	}
 	if frameState == FRAME_CREATED_RECORDED {
 		ts.interp.fin.coroutineStarts(ts, gen)
@@ -647,66 +737,50 @@ func _gen_throw(ts *ThreadState, gen *PyGenObject, closeOnGenexit bool, typ, val
 
 	if !yf.IsNULL() {
 		yf = virtualIterable(yf)
-		var ret Value
 		if PyErr_GivenExceptionMatches(ts, typ, typeValue(PyExc_GeneratorExit)) && closeOnGenexit {
 			// Asynchronous generators *should not* be closed right away.
 			// We have to allow some awaits to work it through, hence the
 			// `close_on_genexit` parameter here.
 			err := gen_close_iter(ts, yf)
 			if err < 0 {
-				return gen_throw_current_exception(ts, gen)
+				return nil, 0, gen_throw_current_exception(ts, gen)
 			}
 			goto throw_here
 		}
 		if PyGen_CheckExact(yf) || PyCoro_CheckExact(yf) {
 			// `yf` is a generator or a coroutine.
-
-			// Link frame into the stack to enable complete backtraces.
-			// XXX We should probably be updating the current frame
-			// somewhere in ceval.c.
-			prev := ts.currentFrame
-			gen.link(ts)
-			// Close the generator that we are currently iterating with
-			// 'yield from' or awaiting on with 'await'.
-			ret = _gen_throw(ts, _PyGen_CAST(yf), closeOnGenexit, typ, val, tb)
-			gen.unlink(ts, prev)
-		} else {
-			// `yf` is an iterator or a coroutine-like object.
-			var meth Value
-			if PyObject_GetOptionalAttr(ts, yf, _Py_ID.throw.value(), &meth) < 0 {
-				gen.giFrameState = frameState
-				return NULL
-			}
-			if meth.IsNULL() {
-				goto throw_here
-			}
-
-			prev := ts.currentFrame
-			gen.link(ts)
-			args := []Value{typ}
-			if !val.IsNULL() {
-				args = append(args, val)
-				if !tb.IsNULL() {
-					args = append(args, tb)
-				}
-			}
-			ret = PyObject_CallFunctionObjArgs(ts, meth, args...)
-			gen.unlink(ts, prev)
+			return _PyGen_CAST(yf), frameState, NULL
 		}
-		if ret.IsNULL() {
-			return gen_throw_current_exception(ts, gen)
+		// `yf` is an iterator or a coroutine-like object.
+		var meth Value
+		if PyObject_GetOptionalAttr(ts, yf, _Py_ID.throw.value(), &meth) < 0 {
+			gen.giFrameState = frameState
+			return nil, 0, NULL
 		}
-		gen.giFrameState = frameState
-		gen.stopped()
-		return ret
+		if meth.IsNULL() {
+			goto throw_here
+		}
+
+		prev := ts.currentFrame
+		gen.link(ts)
+		args := []Value{typ}
+		if !val.IsNULL() {
+			args = append(args, val)
+			if !tb.IsNULL() {
+				args = append(args, tb)
+			}
+		}
+		ret := PyObject_CallFunctionObjArgs(ts, meth, args...)
+		gen.unlink(ts, prev)
+		return nil, 0, gen_throw_end(ts, gen, frameState, ret)
 	}
 
 throw_here:
 	if gen_set_exception(ts, typ, val, tb) < 0 {
 		gen.giFrameState = frameState
-		return NULL
+		return nil, 0, NULL
 	}
-	return gen_throw_current_exception(ts, gen)
+	return nil, 0, gen_throw_current_exception(ts, gen)
 }
 
 // gen_throw is the generator's throw().
