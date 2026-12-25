@@ -1058,23 +1058,20 @@ shutil.rmtree(D)
 // TestDroppedFinalizersNeedEachOther: two threads each run the finalizer of an
 // object with a file, and each reads the file that the object of the other one
 // still writes. Neither waits for the other to end, for which it would have an hour.
+// Either finalizer can be the first, as Go reports the objects in any order.
 func TestDroppedFinalizersNeedEachOther(t *testing.T) {
 	g := newGILTest(t)
 	g.ts.interp.fin.othersMax = time.Hour
 	src := droppedPrelude + `
 import gc, threading
 class Holds:
-    def __init__(self, name): self.f = open(P(name), "w"); self.f.write("data")
-    def look(self, name):
-        both.wait(60); read(name); looked.append(name)
-class A(Holds):
+    def __init__(self, name, other): self.f = open(P(name), "w"); self.f.write("data"); self.other = other
     def __del__(self):
-        # The thread runs the finalizer of the B, the next one, as it reads its file.
-        thread = threading.Thread(target=read, args=("b",)); threads.append(thread); thread.start()
-        self.look("b")
-class B(Holds):
-    def __del__(self): self.look("a")
-def drop(): a = A("a"); b = B("b")
+        if not threads:
+            # The thread runs the finalizer of the other one, as it reads its file.
+            thread = threading.Thread(target=read, args=(self.other,)); threads.append(thread); thread.start()
+        both.wait(); read(self.other); looked.append(self.other)
+def drop(): a = Holds("a", "b"); b = Holds("b", "a")
 both, looked, threads = threading.Barrier(2), [], []
 drop(); gc.collect(); threads[0].join()
 assert sorted(looked) == ["a", "b"], looked
