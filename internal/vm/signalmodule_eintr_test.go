@@ -860,6 +860,42 @@ def handled():
 	os.Exit(0)
 }
 
+// signalCallsPrelude defines calls(f, args, ...), which makes calls that look at no
+// signal in between, as no Python code runs. interrupt_main trips a signal that
+// interrupts no wait.
+const signalCallsPrelude = `
+import _signal, functools, operator, os, select, socket, threading
+from _thread import interrupt_main
+U1, U2 = signal.SIGUSR1, signal.SIGUSR2
+seen = []
+def calls(*fs):
+    return list(map(operator.call, [functools.partial(*f) for f in fs]))
+def noting(n, frame):
+    seen.append(n)
+def raising(n, frame):
+    raise KeyError(n)
+signal.signal(U1, raising)
+signal.signal(U2, noting)
+`
+
+// TestSignalAfterHandlerRaised: the handler of a signal that came with one whose
+// handler raises an exception runs soon after it, whatever ran the first.
+func TestSignalAfterHandlerRaised(t *testing.T) {
+	signalChildCheck()
+	checkSignalProgram(t, "program", signalCallsPrelude+`
+look = _signal.pthread_sigmask, signal.SIG_BLOCK, [] # C code that looks at the signals
+for last in [look], []:
+    try:
+        calls((interrupt_main, U1), (interrupt_main, U2), *last)
+    except KeyError as e:
+        first = e
+    for i in range(10):
+        pass
+    print(seen, first)
+    seen.clear()
+`)
+}
+
 // TestSignalBeforeConnect checks the connects of a blocking socket while
 // signals come all the time: one that comes just before the system call
 // prevents it, and the socket connects after the handler has run. It is not

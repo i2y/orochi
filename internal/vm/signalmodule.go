@@ -1288,6 +1288,12 @@ func _PyErr_CheckSignalsTstate(tstate *ThreadState) int {
 		if result.IsNULL() {
 			/* On error, re-schedule a call to _PyErr_CheckSignalsTstate() */
 			state.is_tripped.Store(1)
+			// orochi: the start of the handler has cleared the bit of the signals
+			// that came with this one (handle_signals). CPython looks at them
+			// with the next str() or repr(), at the latest.
+			if signalHandlersPending(tstate) {
+				_Py_set_eval_breaker_bit(tstate, _PY_SIGNALS_PENDING_BIT)
+			}
 			return -1
 		}
 	}
