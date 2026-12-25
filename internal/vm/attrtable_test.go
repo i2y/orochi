@@ -510,6 +510,36 @@ for i in range(70):
     del Plain.__set__, Plain.__get__
 print([r.count(x) for x in ('own', 'data')])
 `},
+		{"a value becomes a descriptor", `
+def get(self, obj, cls=None): return 'got'
+def sett(self, obj, x): obj.__dict__['set'] = x
+class V: pass
+def change(kind):
+    v = V()
+    class C: pass
+    C.v = v
+    o = C(); q = C(); q.v = 1; d = sites()
+    class N(V): pass
+    class G(V): __get__ = get
+    class S(V): __set__ = sett
+    class GS(V): __get__ = get; __set__ = sett
+    # The value is behind the attribute of q, and is the attribute of o.
+    for i in range(300): d['load'](o); d['store'](q, i)
+    before = show(d['load'](o)), d['load'](q)
+    if kind == 'get': v.__class__ = G
+    if kind == 'set': v.__class__ = S
+    if kind == 'both': v.__class__ = GS
+    if kind == 'plain, then get': v.__class__ = N; N.__get__ = get
+    if kind == 'plain, then set': v.__class__ = N; N.__set__ = sett
+    if kind == 'set of its class': V.__set__ = sett
+    if kind == 'get of its class': V.__get__ = get
+    after = show(d['load'](o))
+    d['store'](q, 'new')
+    print(kind, before, after, sorted(q.__dict__), d['load'](q))
+    for name in '__set__', '__get__':
+        if name in V.__dict__: delattr(V, name)
+for kind in 'get', 'set', 'both', 'plain, then get', 'plain, then set', 'set of its class', 'get of its class': change(kind)
+`},
 		{"class methods", `
 import functools
 class M(type):
