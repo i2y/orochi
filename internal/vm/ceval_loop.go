@@ -1227,16 +1227,18 @@ resume:
 				regs[in.A] = res
 
 			case bytecode.OpNot: // TO_BOOL, UNARY_NOT
-				noteTruth(ts, Py_TYPE(regs[in.B]))
-				err := PyObject_IsTrue(ts, regs[in.B])
+				v := regs[in.B] // before the lookup, whose __eq__ of a key can write the register
+				noteTruth(ts, Py_TYPE(v))
+				err := PyObject_IsTrue(ts, v)
 				if err < 0 {
 					goto fail
 				}
 				regs[in.A] = PyBool_FromLong(err == 0)
 
 			case bytecode.OpToBool: // TO_BOOL
-				noteTruth(ts, Py_TYPE(regs[in.B]))
-				err := PyObject_IsTrue(ts, regs[in.B])
+				v := regs[in.B] // before the lookup, whose __eq__ of a key can write the register
+				noteTruth(ts, Py_TYPE(v))
+				err := PyObject_IsTrue(ts, v)
 				if err < 0 {
 					goto fail
 				}

@@ -26,11 +26,8 @@ func initOfClass(ts *ThreadState, t *TypeObject) *PyFunctionObject {
 	}
 	// Without the __get__ of a descriptor, which the generic call runs, as it
 	// makes the object of an __init__ that is no function.
-	fn := pythonMethod(ts, t, _Py_ID.__init__)
-	if fn == nil {
-		return nil
-	}
-	if t.TpVersionTag != 0 {
+	fn, keep := pythonMethod(ts, t, _Py_ID.__init__)
+	if keep {
 		t.init = fn
 	}
 	return fn

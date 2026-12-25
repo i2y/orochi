@@ -39,38 +39,33 @@ func (t *TypeObject) forgetMethods() {
 	}
 }
 
-// noteMethods returns the special methods of t to add one to, or nil when t has no
-// version tag, and so may not keep any.
-func (t *TypeObject) noteMethods() *specialMethods {
-	if t.TpVersionTag == 0 {
-		return nil
-	}
-	if t.methods == nil {
-		t.methods = new(specialMethods)
-	}
-	return t.methods
-}
-
 // noSite is the cache of an OpEnterSpecial.
 var noSite inlineCache
 
 // pythonMethod returns the special method name of t when it is a Python function,
 // which is then called with the object as the first argument and no binding, or nil.
-func pythonMethod(ts *ThreadState, t *TypeObject, name *StrObject) *PyFunctionObject {
-	if meth := _PyType_Lookup(ts, t, name); !meth.IsNULL() && Py_IS_TYPE(meth, &PyFunction_Type) {
-		return asFunction(meth)
+// keep reports whether t may keep it until it is modified: not without a version tag,
+// and not when the __eq__ of a key in the dict of a base has modified t during the
+// lookup.
+func pythonMethod(ts *ThreadState, t *TypeObject, name *StrObject) (fn *PyFunctionObject, keep bool) {
+	meth, version := _PyType_LookupAndVersion(ts, t, name)
+	if meth.IsNULL() || !Py_IS_TYPE(meth, &PyFunction_Type) {
+		return nil, false
 	}
-	return nil
+	return asFunction(meth), version != 0 && version == t.TpVersionTag
 }
 
-// noteMethod returns pythonMethod when it can be entered with n arguments, and the
-// special methods of t to note it in, or nil.
+// noteMethod returns pythonMethod when t may keep it and it can be entered with n
+// arguments, and the special methods of t to note it in, or nil.
 func noteMethod(ts *ThreadState, t *TypeObject, name *StrObject, n int32) (*specialMethods, *PyFunctionObject) {
-	fn := pythonMethod(ts, t, name)
-	if fn == nil || fn.funcCode.coExactArgs != n {
+	fn, keep := pythonMethod(ts, t, name)
+	if !keep || fn.funcCode.coExactArgs != n {
 		return nil, nil
 	}
-	return t.noteMethods(), fn
+	if t.methods == nil {
+		t.methods = new(specialMethods)
+	}
+	return t.methods, fn
 }
 
 // The rules of the frames of special methods: what the instruction that has entered
