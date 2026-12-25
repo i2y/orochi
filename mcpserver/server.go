@@ -132,18 +132,20 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, opts Options)
 		ret = err
 	}
 	if p := s.panicked.Load(); p != nil {
+		<-s.panicLogged
 		panic(*p)
 	}
 	return ret
 }
 
 // keepPanic is deferred by what Serve runs until the session is closed: a panic there, as of the input, the
-// output or a tool of the host, goes on in Serve, when the session is closed.
+// output or a tool of the host, goes on in Serve, when the session is closed and the log has it.
 func (s *server) keepPanic() {
 	r := recover()
 	if r == nil || !s.panicked.CompareAndSwap(nil, &r) {
 		return
 	}
+	defer close(s.panicLogged)
 	stack := debug.Stack()
 	s.fatalOnce.Do(func() { s.fatal <- errors.New("mcpserver: a goroutine of the server panicked") })
 	defer func() { recover() }() // of logf, whose panic can be r
@@ -179,6 +181,8 @@ type server struct {
 	fatal      chan error
 	fatalOnce  sync.Once
 	panicked   atomic.Pointer[any] // see keepPanic
+
+	panicLogged chan struct{} // closed when the log has the panic
 }
 
 func newServer(ctx context.Context, out io.Writer, opts Options) (*server, error) {
@@ -194,6 +198,8 @@ func newServer(ctx context.Context, out io.Writer, opts Options) (*server, error
 		jobs:       make(map[string]*job),
 		workerDone: make(chan struct{}),
 		fatal:      make(chan error, 1),
+
+		panicLogged: make(chan struct{}),
 	}
 	s.cond = sync.NewCond(&s.mu)
 	return s, nil

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/i2y/orochi"
 )
@@ -108,12 +109,15 @@ func (w *batchPanics) Write(p []byte) (int, error) {
 }
 
 // TestHostPanics: the panic of a tool, the input, the output or the Logf of the host's goes
-// out of Serve, which has ended its goroutines and the session.
+// out of Serve, which has ended its goroutines and the session, also when Logf is slow.
 func TestHostPanics(t *testing.T) {
 	for _, what := range []string{"tool", "input", "output", "Logf", "Logf after a tool"} {
 		t.Run(what, func(t *testing.T) {
 			logs := make(chan string, 10)
-			opts := Options{Logf: func(format string, args ...any) { logs <- fmt.Sprintf(format, args...) }}
+			opts := Options{Logf: func(format string, args ...any) {
+				time.Sleep(20 * time.Millisecond)
+				logs <- fmt.Sprintf(format, args...)
+			}}
 			opts.Exec.Tools = []orochi.Tool{{Name: "boom", Call: func(context.Context, string) (string, error) { PanicOfHost("mine"); return "", nil }}}
 			if strings.HasPrefix(what, "Logf") {
 				opts.Logf = func(string, ...any) { panic("mine") }
