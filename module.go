@@ -136,7 +136,8 @@ type HostFunction struct {
 // while it holds the GIL. Run detects the nested call when the host function
 // runs on the goroutine of an enclosing Run. A host function that blocks
 // should do it inside Thread.Detach, which releases the GIL; Run is allowed
-// there.
+// there. It must not end its goroutine (runtime.Goexit, which testing.T.FailNow
+// calls): a call of SQLite that it is in would stay in the middle, with its locks.
 //
 // An error of fn is raised as RuntimeError with the error's text, and an
 // *Exception as itself. When the ctx of the Run is done, the interrupt of the
