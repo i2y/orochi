@@ -165,6 +165,31 @@ func TestCancelVisitsOfSubclasses(t *testing.T) {
 	}
 }
 
+// TestCancelVisitsOfBases does so for dir() of a class to which there are as many
+// ways, and for the MRO of a class with many bases, whose merge takes about n*n*n/6
+// steps for n of them.
+func TestCancelVisitsOfBases(t *testing.T) {
+	for _, src := range []string{"dir(A)", "dir(A())", "type('X', bases, {})"} {
+		t.Run(src, func(t *testing.T) {
+			it := startTestInterpreter(t, nil)
+			defer closeTestInterpreter(t, it)
+			setup := classDiamonds
+			if strings.Contains(src, "bases") {
+				setup = "bases = tuple([type('B', (), {}) for i in range(20_000)])"
+			}
+			if err := it.Exec(context.Background(), setup); err != nil {
+				t.Fatal(err)
+			}
+			err, _ := runUntilDeadline(it, src+"\nwhile True: pass")
+			checkInterrupted(t, err, context.DeadlineExceeded)
+			var exc *Exception
+			if errors.As(err, &exc) && !strings.Contains(exc.Traceback, "line 1, in <module>") {
+				t.Errorf("the interrupt came after the builtin:\n%s", exc.Traceback)
+			}
+		})
+	}
+}
+
 // TestCancelVisitsInHandlers checks that the handlers of the interrupt can
 // compare and format values within the grace, and that its end stops the
 // visits that they start, at each level of the try statements.

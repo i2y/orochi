@@ -218,6 +218,11 @@ type TypeObject struct {
 	// than the index of the type's dict in Interpreter.staticDicts, else 0
 	// (static_shared.go).
 	staticIndex int32
+
+	// listedEarly is set while a class is among the subclasses of its bases before
+	// PyType_Ready adds it there: code that PyType_Ready runs has assigned its
+	// __bases__ (type_set_bases).
+	listedEarly bool
 }
 
 // Type flags (Include/object.h).
