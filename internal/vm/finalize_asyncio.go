@@ -784,16 +784,29 @@ func isAsyncioWait(code *PyCodeObject) bool {
 	return strings.HasSuffix(name, "/asyncio/"+file)
 }
 
+// deathReported reports whether the death of task is to be reported.
+func deathReported(task *TaskObj) bool {
+	// A class with a `__del__` has a finalizer of its own, which does
+	// not call TaskObj_finalize.
+	return task.TaskLogDestroyPending && isFunc(Py_TYPE(valueOf(task)).TpFinalize, TaskObj_finalize)
+}
+
 // takeReport fills the report of node's task, or drops it when the task's
-// death is not to be reported.
+// death is not to be reported. It does so too for the task that the task waits
+// for, when that has no report: a loop, as a chain of such tasks can be long.
 func (node *asyncioTaskNode) takeReport(state *asyncio_state, task *TaskObj) {
-	t := Py_TYPE(valueOf(task))
-	if !task.TaskLogDestroyPending || !isFunc(t.TpFinalize, TaskObj_finalize) {
-		// A class with a `__del__` has a finalizer of its own, which does
-		// not call TaskObj_finalize.
-		node.report = nil
-		return
+	for node != nil {
+		node, task = node.takeOwnReport(state, task)
 	}
+}
+
+// takeOwnReport is takeReport for one task. It returns the next one.
+func (node *asyncioTaskNode) takeOwnReport(state *asyncio_state, task *TaskObj) (*asyncioTaskNode, *TaskObj) {
+	if !deathReported(task) {
+		node.report = nil
+		return nil, nil
+	}
+	t := Py_TYPE(valueOf(task))
 	if node.report == nil {
 		node.report = &taskReport{}
 	}
@@ -803,31 +816,36 @@ func (node *asyncioTaskNode) takeReport(state *asyncio_state, task *TaskObj) {
 	r.coro.take(task.TaskCoro)
 	waiter := task.TaskFutWaiter
 	if waiter.IsNULL() {
-		return
+		return nil, nil
 	}
 	if !TaskOrFuture_Check(state, waiter) {
 		r.waiterType = state.FutureType
-		return
+		return nil, nil
 	}
 	fut := castFuture(waiter)
 	if fut.FutState != STATE_PENDING {
-		return
+		return nil, nil
 	}
 	r.waiterSourceTb = fut.FutSourceTb
 	if !Task_Check(state, waiter) {
 		r.waiterType = reportType(Py_TYPE(waiter), state.FutureType)
-		return
+		return nil, nil
 	}
 	r.waiterType = reportType(Py_TYPE(waiter), state.TaskType)
 	other := castTask(waiter)
-	if other.TaskNode != nil && other != task {
-		if other.TaskNode.report == nil {
-			// It is filled when that task is demoted; until then this shows
-			// what it is now.
-			other.TaskNode.takeReport(state, other)
-		}
-		r.waiterTask = other.TaskNode.report
+	if other.TaskNode == nil || other == task {
+		return nil, nil
 	}
+	if other.TaskNode.report != nil {
+		r.waiterTask = other.TaskNode.report
+	} else if deathReported(other) {
+		// It is filled when that task is demoted; until then this shows
+		// what it is now.
+		other.TaskNode.report = &taskReport{}
+		r.waiterTask = other.TaskNode.report
+		return other.TaskNode, other
+	}
+	return nil, nil
 }
 
 // standIn returns a pending task that shows what r has. depth bounds the

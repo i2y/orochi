@@ -265,3 +265,27 @@ print(len(q.list_all()))
 		t.Errorf("got:\n%s%.2000s", stdout, stderr)
 	}
 }
+
+// TestWaitingTaskChain has a collection look at a long chain of tasks, each of
+// which waits for the next one. What the event loop would report of a task shows
+// the task that it waits for.
+func TestWaitingTaskChain(t *testing.T) {
+	t.Setenv("GOGC", "off") // the first collection finds all tasks waiting
+	stdout, stderr := runOrochiInChild(t, 4<<20, `
+import asyncio, gc
+async def wait(i): await tasks[i + 1]
+async def main():
+    loop = asyncio.get_running_loop()
+    tasks[:] = [loop.create_task(wait(i)) for i in range(30000)] + [loop.create_future()]
+    await asyncio.sleep(0)
+    gc.collect()
+    print(tasks[0]._fut_waiter is tasks[1])
+    tasks[-1].set_result(1)
+    print(await tasks[0])
+tasks = []
+asyncio.run(main())
+`)
+	if stdout != "True\nNone\n" || stderr != "" {
+		t.Errorf("got:\n%s%.2000s", stdout, stderr)
+	}
+}
