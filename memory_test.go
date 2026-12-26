@@ -340,10 +340,24 @@ def retrieved():
 // these hold, also when Go starts no collection before the limit.
 func TestMemoryLimitDroppedObjects(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
-	it := startTestInterpreter(t, nil)
+	var limit int64
+	host := NewModule("host", Members{
+		"over": Func("over", func(*Thread, Args) (Object, error) {
+			if mappedMemory() > limit {
+				return True, nil
+			}
+			return False, nil
+		}),
+		"collections": Func("collections", func(th *Thread, _ Args) (Object, error) {
+			var stats debug.GCStats
+			debug.ReadGCStats(&stats)
+			return th.NewInt(stats.NumGC), nil
+		}),
+	})
+	it := startTestInterpreter(t, func(o *Options) { o.Modules = []*Module{host} })
 	defer closeTestInterpreter(t, it)
 	if err := it.Exec(context.Background(), `
-import asyncio, warnings
+import asyncio, host, time, warnings
 warnings.simplefilter("ignore")
 loop = asyncio.new_event_loop()
 loop.set_exception_handler(lambda loop, context: None)
@@ -362,11 +376,18 @@ def failed(): loop.create_task(fails(bytes(20 << 20))); run(); run()
 def generator(): g = pauses(bytes(20 << 20)); next(g)
 def deleted(): f = Finalized(bytes(20 << 20))
 def chain(): f = Finalized(Finalized(bytes(20 << 20)))
-def small(): f = Finalized([bytes(20 << 10) for i in range(1 << 10)])
+def small():
+    f = Finalized([bytes(20 << 10) for i in range(1 << 10)])
+    del f
+    # Over the limit Go collects while the program runs: how much a program that
+    # goes on makes meanwhile depends on the machine. (Go collects before it makes
+    # a large object there.)
+    n = host.collections()
+    while host.over() and host.collections() < n + 2: time.sleep(0.0001)
 `); err != nil {
 		t.Fatal(err)
 	}
-	limit := setTestMemoryLimit(t, 100<<20)
+	limit = setTestMemoryLimit(t, 100<<20)
 	for _, name := range []string{"coroutine", "task", "failed", "generator", "deleted", "chain", "small"} {
 		p := startPeakSampler()
 		if err := it.Exec(context.Background(), "for i in range(30): "+name+"()"); err != nil {
