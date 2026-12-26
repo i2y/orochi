@@ -13,7 +13,10 @@
 
 package vm
 
-import "unsafe"
+import (
+	"slices"
+	"unsafe"
+)
 
 /* ----- the scope of the host's bindings on a thread state */
 
@@ -101,6 +104,24 @@ type HostTypeSpec struct {
 	// Mapping, when it is not nil, makes the instances mappings.
 	Mapping *HostMapping
 
+	// Sequence makes the instances sequences. SqLength, SqItem and MpSubscript, and
+	// MpAssSubscript if they can be changed, are among Slots.
+	Sequence bool
+
+	// Slots, if it is not nil, sets slots of the method suites, but for those
+	// that Mapping sets.
+	Slots func(*TypeSlots)
+	// Richcompare, Hash, Iter, Iternext and Call are tp_richcompare, tp_hash,
+	// tp_iter, tp_iternext and tp_call, or nil. With Richcompare and without Hash
+	// the instances have no hash, as for a class of Python. With Iternext and
+	// without Iter an instance is its own iterator, and with Sequence and without
+	// Iter an iterator goes over the items.
+	Richcompare func(ts *ThreadState, self, other Value, op int) Value
+	Hash        func(ts *ThreadState, self Value) Py_hash_t
+	Iter        func(ts *ThreadState, self Value) Value
+	Iternext    func(ts *ThreadState, self Value) Value
+	Call        func(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value
+
 	// Repr is tp_repr, or nil for object's.
 	Repr ReprFunc
 	// New is tp_new. When it is nil, Python code cannot make instances
@@ -143,6 +164,7 @@ type HostMapping struct {
 var (
 	hostMappingMixins        = []string{"get", "keys", "items", "values", "__eq__"}
 	hostMutableMappingMixins = []string{"pop", "popitem", "clear", "update", "setdefault", "_MutableMapping__marker"}
+	hostSequenceMixins       = []string{"index", "count"}
 )
 
 // PyType_FromHostSpec returns a new host type of the interpreter of ts
@@ -167,6 +189,10 @@ var (
 // (pop, popitem, clear, update and setdefault); the type is registered as a
 // virtual subclass of that ABC. Iteration goes over a snapshot of Keys
 // that iter() takes, and fails, as a dict's does, when len() changes.
+//
+// With Sequence, the type has Py_TPFLAGS_SEQUENCE, the mixin methods index and
+// count of _collections_abc.Sequence, unless the dict has them, and is registered
+// as a virtual subclass of that ABC.
 //
 // gc.get_referents of an instance gives the type alone
 // (gcTraverseObject): the rest of the instance is the host's.
@@ -213,6 +239,9 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 	if m != nil {
 		flags |= Py_TPFLAGS_MAPPING
 	}
+	if spec.Sequence {
+		flags |= Py_TPFLAGS_SEQUENCE
+	}
 	typ.TpFlags = flags | Py_TPFLAGS_HEAPTYPE
 	typ.HtModule = valueRef{}
 	typ.TpBase = base
@@ -231,6 +260,7 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 	if m != nil {
 		hostMappingSlots(typ, m)
 	}
+	hostProtocolSlots(typ, spec)
 	typ.layout = spec.Layout
 	typ.TpWeaklistoffset = 0
 	typ.TpDictoffset = 0
@@ -251,10 +281,58 @@ func PyType_FromHostSpec(ts *ThreadState, spec *HostTypeSpec) *TypeObject {
 	if len(spec.Attrs) != 0 {
 		PyType_Modified(ts, typ)
 	}
-	if m != nil && hostMappingMixin(ts, typ, m.Set != nil && m.Delete != nil) < 0 {
-		return nil
+	switch {
+	case m != nil && m.Set != nil && m.Delete != nil:
+		if hostMixin(ts, typ, "MutableMapping", hostMappingMixins, hostMutableMappingMixins) < 0 {
+			return nil
+		}
+	case m != nil:
+		if hostMixin(ts, typ, "Mapping", hostMappingMixins) < 0 {
+			return nil
+		}
+	case spec.Sequence:
+		if hostMixin(ts, typ, "Sequence", hostSequenceMixins) < 0 {
+			return nil
+		}
 	}
 	return typ
+}
+
+// hostProtocolSlots gives typ the slots of spec's protocols other than Mapping.
+func hostProtocolSlots(typ *TypeObject, spec *HostTypeSpec) {
+	if spec.Sequence {
+		typ.TpIter = PySeqIter_New
+		typ.OwnSlots().SqContains = func(ts *ThreadState, self, value Value) int {
+			return _PySequence_IterSearch(ts, self, value, PY_ITERSEARCH_CONTAINS)
+		}
+	}
+	if spec.Slots != nil {
+		spec.Slots(typ.OwnSlots())
+	}
+	if spec.Richcompare != nil {
+		typ.TpRichcompare = spec.Richcompare
+	}
+	if spec.Hash != nil {
+		typ.TpHash = spec.Hash
+	}
+	if spec.Call != nil {
+		typ.TpCall = spec.Call
+	}
+	if spec.Iternext != nil {
+		typ.TpIter = PyObject_SelfIter
+		next, calls := spec.Iternext, 0
+		typ.TpIternext = func(ts *ThreadState, self Value) Value {
+			// A loop of Go code over an iterator without an end has no other
+			// check, as for iter_iternext. The GIL guards the count.
+			if calls++; calls&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
+				return NULL
+			}
+			return next(ts, self)
+		}
+	}
+	if spec.Iter != nil {
+		typ.TpIter = spec.Iter
+	}
 }
 
 // hostMappingSlots gives typ the mapping slots of m.
@@ -313,15 +391,11 @@ func hostMappingSlots(typ *TypeObject, m *HostMapping) {
 	typ.TpHash = PyObject_HashNotImplemented
 }
 
-// hostMappingMixin copies to the dict of typ the mixin methods of
-// _collections_abc.Mapping, and of MutableMapping when mutable is set,
-// that the dict lacks, and registers typ as a virtual subclass of the ABC.
-func hostMappingMixin(ts *ThreadState, typ *TypeObject, mutable bool) int {
-	name, names := "Mapping", hostMappingMixins
-	if mutable {
-		name = "MutableMapping"
-		names = append(append([]string(nil), hostMappingMixins...), hostMutableMappingMixins...)
-	}
+// hostMixin copies to the dict of typ those of the mixin methods that it lacks
+// from the class name of _collections_abc, and registers typ as a virtual subclass
+// of that ABC.
+func hostMixin(ts *ThreadState, typ *TypeObject, name string, mixins ...[]string) int {
+	names := slices.Concat(mixins...)
 	abc := PyImport_ImportModuleAttrString(ts, "_collections_abc", name)
 	if abc.IsNULL() {
 		return -1
@@ -338,7 +412,7 @@ func hostMappingMixin(ts *ThreadState, typ *TypeObject, mutable bool) int {
 			return -1
 		}
 		if r > 0 {
-			// The slots of the mapping, and the declared methods, come
+			// The slots of the protocol, and the declared methods, come
 			// first, as they would in a class that derives from the ABC.
 			continue
 		}

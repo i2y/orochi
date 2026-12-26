@@ -140,6 +140,9 @@ func literal(e ast.ExprTy) (ast.ConstantValue, bool) {
 // Names returns the names of the parameters, in order. It must not be changed.
 func (p *HostParams) Names() []string { return p.names }
 
+// Text returns the parameters in parentheses.
+func (p *HostParams) Text() string { return "(" + p.text + ")" }
+
 // Doc returns the doc of a PyMethodDef or of a type for a function with the
 // parameters p: its __text_signature__, with self, "$self" say, as the first
 // parameter unless it is "", and its __doc__.

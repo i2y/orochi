@@ -119,7 +119,7 @@ func newClassSignatures(name string, signatures, docs map[string]string, has fun
 		c.params[method] = p
 	}
 	for method, doc := range docs {
-		if !has(method) {
+		if !has(method) || method == "__call__" {
 			panic(fmt.Sprintf("orochi: NewClass %s: Docs has %s, which is no method", name, method))
 		}
 		c.docs[method] = doc

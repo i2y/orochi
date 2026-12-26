@@ -121,6 +121,40 @@ type ClassDef[T any] struct {
 	// Repr, if set, is repr() of an instance.
 	Repr func(t *Thread, v T) (string, error)
 
+	// Sequence, if set, makes the instances sequences.
+	Sequence *Sequence[T]
+	// Next makes the instances iterators: it returns the next item, or false when
+	// there is none. Iter makes them iterable: it returns an iterator, such as an
+	// instance of a class with Next. A class with Next needs no Iter.
+	Iter func(t *Thread, v T) (Object, error)
+	Next func(t *Thread, v T) (item Object, ok bool, err error)
+	// Equal is == and != of two instances. Compare orders two instances: its result
+	// is negative, 0 or positive, as that of cmp.Compare, and it is ==
+	// and != too when Equal is not set. An instance is equal to no other object;
+	// Operators can compare with those. Hash is hash(), which must be the same for equal
+	// instances. An instance of a class with a comparison but without Hash cannot be a
+	// key of a dict.
+	Equal   func(t *Thread, v, other T) (bool, error)
+	Compare func(t *Thread, v, other T) (int, error)
+	Hash    func(t *Thread, v T) (uint64, error)
+	// Call makes the instances callable. Its name in Signatures is "__call__".
+	Call Method[T]
+	// Exit makes the instances context managers: the with statement calls Enter, whose
+	// result is the target of its "as", or the instance itself without Enter, and at
+	// its end Exit, with the exception that ended the block, or None. A true result
+	// says that the exception is handled. A context manager that waits lets the other
+	// threads run with Thread.Detach.
+	Enter func(t *Thread, v T) (Object, error)
+	Exit  func(t *Thread, v T, exc Object) (handled bool, err error)
+	// Operators are the operators of the instances, by name:
+	//   - with two operands: + - * @ / // % ** divmod << >> & | ^, and += and so on,
+	//     which change the instance and return Thread.Self; without one, += uses +;
+	//   - comparisons: == != < <= > >=, for operands that Equal and Compare do not take;
+	//     != is the contrary of == when it is not there;
+	//   - in, whose other operand is the object on its left;
+	//   - with one operand: neg pos abs invert (~) bool len int float index.
+	Operators map[string]Operator[T]
+
 	// Signatures declares the parameters of methods and asynchronous methods, by
 	// name, and those of New as "__new__": each is what stands in the parentheses of
 	// the def of Python, without self (or cls), as HostFunction.Signature says. The
@@ -190,8 +224,8 @@ type Mapping[T any] struct {
 // Bind, of the root of a tree of chained instances too.
 type instance[T any] struct {
 	vm.Object
-	value T
-	binding
+	binding // at the same offset for every T (binding.object)
+	value   T
 	// tree is the record of the instance's tree when the instance is its
 	// root (binding.root is then &tree), unused otherwise.
 	tree rootBinding
@@ -334,7 +368,8 @@ var classTypesSlot = vm.NewInterpSlot[classTypes]()
 // attribute or method name that is not one, or that is a special name
 // (__x__), which the class's own slots take; a name that is in more than one
 // of Attrs, Methods and AsyncMethods; an attribute without Get or a nil
-// method; a Mapping without Get, Len or Keys; a signature that is not valid, or
+// method; a Mapping without Get, Len or Keys; a Sequence without Len or Item; an
+// operator that does not exist; protocols that do not go together; a signature that is not valid, or
 // one or a doc of a method that the class does not have. NewClass copies the maps.
 func NewClass[T any](def ClassDef[T]) *Class[T] {
 	if !isIdentifier(def.Name) {
@@ -388,8 +423,9 @@ func NewClass[T any](def ClassDef[T]) *Class[T] {
 		c.def.Mapping = &m
 	}
 	c.signatures = newClassSignatures(def.Name, def.Signatures, def.Docs, func(name string) bool {
-		return def.Methods[name] != nil || def.AsyncMethods[name] != nil
+		return def.Methods[name] != nil || def.AsyncMethods[name] != nil || name == "__call__" && def.Call != nil
 	}, def.New != nil)
+	c.checkProtocols()
 	c.id = int(classCount.Add(1) - 1)
 	c.layout = vm.NewHostLayout[instance[T]](c)
 	return c
@@ -723,6 +759,8 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 		spec.Mapping = c.mappingSpec(i, m, tpName, raiseUnbound)
 	}
 
+	c.addProtocols(i, spec, tpName, raiseUnbound)
+
 	if repr := c.def.Repr; repr != nil {
 		what := tpName + " Repr"
 		spec.Repr = func(ts *vm.ThreadState, self vm.Value) vm.Value {
@@ -757,6 +795,7 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 			}
 			t := i.callbackThread(ts, nil)
 			defer t.leave()
+			t.more().class = c
 			a := tupleDictArgs(t, args, kwds)
 			a, ok := bindArgs(t, sig, vm.TypeValue(subtype), a.values, a.kwnames)
 			if !ok {

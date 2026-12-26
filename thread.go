@@ -54,6 +54,8 @@ type threadRest struct {
 	// of the work.
 	loop     int64
 	onCancel func() (passed func())
+	// class is the *Class[T] whose New the Thread is for, or nil (ClassOf).
+	class any
 }
 
 // more returns the rest of t to be changed.
