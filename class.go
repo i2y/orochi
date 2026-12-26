@@ -376,8 +376,9 @@ var classTypesSlot = vm.NewInterpSlot[classTypes]()
 // (__x__), which the class's own slots take; a name that is in more than one
 // of Attrs, Methods and AsyncMethods; an attribute without Get or a nil
 // method; a Mapping without Get, Len or Keys; a Sequence without Len or Item; an
-// operator that does not exist; protocols that do not go together; a signature that is not valid, or
-// one or a doc of a method that the class does not have. NewClass copies the maps.
+// operator that does not exist; protocols that do not go together, such as a Buffer
+// without Owned; a signature that is not valid, or one or a doc of a method that the
+// class does not have. NewClass copies the maps.
 func NewClass[T any](def ClassDef[T]) *Class[T] {
 	if !isIdentifier(def.Name) {
 		panic(fmt.Sprintf("orochi: NewClass name %q is not a Python identifier", def.Name))
