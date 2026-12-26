@@ -323,8 +323,7 @@ func (p *Parser) init(encodingName xmlString) {
 		p.protocolEncodingName = xdup(encodingName)
 	}
 	p.curBase = nil
-	ie, _ := xmlInitEncoding(p.ns, &p.encoding, "")
-	p.initEncoding = *ie
+	p.initEncoding = initEncoding{index: noEnc, encPtr: &p.encoding, ns: p.ns}
 	if p.ns {
 		p.encoding = initialScanEncodingNS
 	} else {
