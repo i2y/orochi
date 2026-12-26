@@ -43,6 +43,9 @@ func TestArgs(t *testing.T) {
 		{[]string{"-with", "example.com/x", "-with", "example.com/x@v1.0.0", "-o", "x"}, "given twice"},
 		{[]string{"-o", "x", "example.com/x"}, "unexpected argument"},
 		{[]string{"-version", "-o", "x"}, "no other flags"},
+		{[]string{"-version", "-from-packages"}, "no other flags"},
+		{[]string{"-from-packages", "-o", "x"}, "in the environment of -venv"},
+		{[]string{"-from-packages"}, "in the environment of -venv"},
 		{[]string{"-with", "example.com/x", "-o", "x", "-orochi", t.TempDir()}, "go.mod"},
 	} {
 		var stdout, stderr bytes.Buffer
