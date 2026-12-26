@@ -100,10 +100,9 @@ const (
 	noEnc
 )
 
+// getEncodingIndex is getEncodingIndex for a name that is not NULL, for which C
+// returns NO_ENC.
 func getEncodingIndex(name string) int {
-	if name == "" {
-		return noEnc
-	}
 	switch strings.ToUpper(name) {
 	case "ISO-8859-1":
 		return iso88591Enc
@@ -134,16 +133,6 @@ type initEncoding struct {
 	index  int
 	encPtr **encoding
 	ns     bool
-}
-
-func xmlInitEncoding(ns bool, encPtr **encoding, name string) (*initEncoding, bool) {
-	i := getEncodingIndex(name)
-	if i == unknownEnc {
-		return nil, false
-	}
-	p := &initEncoding{index: i, encPtr: encPtr, ns: ns}
-	*encPtr = nil // nil means that initScan is still resolving the encoding.
-	return p, true
 }
 
 // initScan scans through an initEncoding. It is a method rather than a
