@@ -196,7 +196,7 @@ func (s *server) toolDefinitions() []map[string]any {
 func runPythonDescription(exec orochi.ExecOptions) string {
 	return "Run Python 3.15 code with its standard library; no third-party packages are installed. " +
 		"State persists between calls as in a notebook (variables, imports and files) until reset, and the value of the last expression is returned. Top-level await works. " +
-		toolsDescription(exec) + sandboxDescription(exec) + " " + limitsDescription(exec)
+		toolsDescription(exec) + modulesDescription(exec) + sandboxDescription(exec) + " " + limitsDescription(exec)
 }
 
 // toolsDescription tells the model about the host tools that its code can
@@ -230,6 +230,18 @@ func toolsDescription(exec orochi.ExecOptions) string {
 	}
 	fmt.Fprintf(&b, ". A failure of one raises %s.ToolError. ", module)
 	return b.String()
+}
+
+// modulesDescription names the modules written in Go that the code can import.
+func modulesDescription(exec orochi.ExecOptions) string {
+	if len(exec.Modules) == 0 {
+		return ""
+	}
+	names := make([]string, len(exec.Modules))
+	for i, m := range exec.Modules {
+		names[i] = m.Name()
+	}
+	return "The code can also import these extension modules: " + strings.Join(names, ", ") + ". "
 }
 
 func sandboxDescription(exec orochi.ExecOptions) string {

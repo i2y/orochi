@@ -275,6 +275,26 @@ func TestChildModules(t *testing.T) {
 	}
 }
 
+// TestChildHostModules checks ExecOptions.Modules with a child process: the
+// session has the modules of the child's ChildMain that the host names, and a
+// child without one of them, or of a version that does not know the option,
+// is an error of NewExecutor.
+func TestChildHostModules(t *testing.T) {
+	checkExecutorModules(t, newChildExecutor(t, ExecOptions{Modules: geoModules[:2]}))
+	missing := childOpts(ExecOptions{Modules: []*Module{geoModules[0], NewModule("elsewhere", nil)}})
+	old := fakeChild("read y")
+	old.Modules = geoModules[:1]
+	for want, opts := range map[string]ExecOptions{`has no module "elsewhere"`: missing, "an older build of orochi": old} {
+		e, err := NewExecutor(opts)
+		if err == nil {
+			e.Close()
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("error %v, want one with %q", err, want)
+		}
+	}
+}
+
 // TestChildOptions checks the options that each backend refuses.
 func TestChildOptions(t *testing.T) {
 	good := childOpts(ExecOptions{})

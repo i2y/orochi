@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -57,6 +58,8 @@ type childConfig struct {
 	// wrap is the program, and its arguments, that starts the command under
 	// the system's confinement (macOS: sandbox-exec), or nil.
 	wrap []string
+	// modules are the names of ExecOptions.Modules, which the child confirms.
+	modules []bstr
 	// selfConfined says that the child confines itself, and must say so in
 	// its ready message (Linux), whose record unconfined keeps.
 	selfConfined bool
@@ -130,6 +133,10 @@ func newChildConfig(opts ExecOptions, limits Limits, sandbox *Sandbox, moduleNam
 			c.version = childProtocolAsyncVersion
 		}
 	}
+	for _, m := range opts.Modules {
+		init.Modules = append(init.Modules, bstr(m.Name()))
+	}
+	c.modules = init.Modules
 	line, err := json.Marshal(&childMsg{Type: "init", Version: c.version, Init: init})
 	if err != nil {
 		return nil, err
@@ -332,6 +339,8 @@ func (c *childConfig) start(ctx context.Context) (*childSession, error) {
 		case m.Failed:
 			s.shutdown()
 			return nil, errors.New(string(m.Error))
+		case !slices.Equal(m.Names, c.modules):
+			failure = errors.New("the child process does not know ExecOptions.Modules: the program is an older build of orochi")
 		default:
 			if err := c.checkConfined(m); err != nil {
 				s.shutdown()

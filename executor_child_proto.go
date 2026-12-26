@@ -20,8 +20,9 @@ import (
 //
 //	init            host to child, first: the options (Init) and the protocol Version.
 //	ready           child to host, answers init: Version, Confined when init
-//	                had Confine, and Failed with Error when the child could not
-//	                confine itself or its NewExecutor failed.
+//	                had Confine, Names, the Modules of init that the session has,
+//	                and Failed with Error when the child could not confine itself,
+//	                does not have one of the Modules, or its NewExecutor failed.
 //	execute         host to child: ID, Code, Deadline (nanoseconds left of the
 //	                ctx's deadline, when it has one), Cancelled (the ctx was
 //	                cancelled already) and Once (RunCode: run once and exit).
@@ -148,6 +149,9 @@ type childInit struct {
 	Tools      []childTool   `json:"tools,omitempty"`
 	ToolModule bstr          `json:"tool_module"`
 	Limits     Limits        `json:"limits"`
+	// Modules are the names of ExecOptions.Modules. The child answers with
+	// them in ready: one of a version that does not know the field does not.
+	Modules []bstr `json:"modules,omitempty"`
 
 	CancelGrace time.Duration `json:"cancel_grace_ns"`
 	MemoryLimit int64         `json:"memory_limit,omitempty"`

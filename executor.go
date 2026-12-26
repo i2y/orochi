@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -222,6 +223,20 @@ type ExecOptions struct {
 	// ToolModule is the name of the module of the tools; "tools" when it
 	// is empty.
 	ToolModule string
+	// Modules are modules written in Go that the code can import, as those
+	// of Options.Modules. They are for functions that compute: what reaches
+	// outside of the interpreter belongs in Tools. The Sandbox does not hold
+	// the Go code of a module, the budgets of Limits for tools do not count its
+	// calls, and an Execute whose time is over waits for a function that is in
+	// Go code, unless it looks at Thread.Context. No module may have the name
+	// of another one, of ToolModule or of a built-in module.
+	//
+	// With ChildProcess the functions run in the child, which the operating
+	// system confines (Confine), and only the names of Modules go there: the
+	// child's program must have modules of these names, which its main gives to
+	// ChildMain, as a program of command.Main does. NewExecutor fails when one
+	// is missing.
+	Modules []*Module
 	// Limits are the budgets of each Execute.
 	Limits Limits
 	// CancelGrace is the grace of the handlers of interrupted code (see
@@ -408,10 +423,11 @@ type Executor struct {
 	child *childSession
 	cfg   *childConfig
 
-	// path and toolModule are ExecOptions.Path and the module of the
-	// tools, for Modules.
+	// path, toolModule and modules are ExecOptions.Path, the module of the
+	// tools and ExecOptions.Modules, for Modules.
 	path       []string
 	toolModule string
+	modules    []*Module
 
 	// The objects of the interpreter that each Execute uses, taken before
 	// the code can change their modules.
@@ -513,11 +529,20 @@ func newExecutor(ctx context.Context, opts ExecOptions) (*Executor, error) {
 	if err := checkTools(opts.Tools); err != nil {
 		return nil, err
 	}
+	opts.Modules = slices.Clone(opts.Modules)
+	taken := opts.Modules
+	if len(opts.Tools) != 0 {
+		taken = append([]*Module{NewModule(moduleName, nil)}, taken...)
+	}
+	if err := validateModules(taken); err != nil {
+		return nil, err
+	}
 	e := &Executor{
 		limits:     limits,
 		grace:      cancelGrace(opts.CancelGrace),
 		path:       append([]string{}, opts.Path...),
 		toolModule: moduleName,
+		modules:    opts.Modules,
 		gate:       newToolGate(limits.MaxConcurrentToolCalls),
 	}
 	if opts.Backend == ChildProcess {
@@ -553,9 +578,9 @@ func (e *Executor) open(ctx context.Context) error {
 		fn.doc = tool.Description
 		members[tool.Name] = fn
 	}
-	var modules []*Module
+	modules := slices.Clone(opts.Modules)
 	if len(opts.Tools) != 0 {
-		modules = []*Module{NewModule(e.toolModule, members)}
+		modules = append(modules, NewModule(e.toolModule, members))
 	}
 	interp, err := NewWithContext(ctx, Options{
 		Stdin:       bytes.NewReader(opts.Stdin),
@@ -1197,7 +1222,7 @@ var unavailableModules = map[string]bool{
 
 // modulesSource is the function of Executor.Modules.
 const modulesSource = `
-def modules(path, tools, unavailable):
+def modules(path, extra, unavailable):
     import sys, importlib.util, pkgutil
     names = set(sys.builtin_module_names)
     for name in sys.stdlib_module_names:
@@ -1210,8 +1235,7 @@ def modules(path, tools, unavailable):
             pass
     for m in pkgutil.iter_modules(path):
         names.add(m.name)
-    if tools:
-        names.add(tools)
+    names.update(extra)
     return '\n'.join(sorted(n for n in names if not n.startswith('_')))
 `
 
@@ -1219,8 +1243,8 @@ def modules(path, tools, unavailable):
 // the session's code can import, to describe them to the model that writes
 // it: those of the standard library that the import system finds and whose
 // C part orochi has, the built-in ones, the top-level ones of
-// ExecOptions.Path that the sandbox lets the code list, and the module of
-// the tools. It imports none of them. The import system is the session's,
+// ExecOptions.Path that the sandbox lets the code list, ExecOptions.Modules
+// (the package of one with a dotted name) and the module of the tools. It imports none of them. The import system is the session's,
 // which the code can change, so Limits.Timeout bounds it as it bounds an
 // Execute, with the start of the new session that it makes after a lost one.
 func (e *Executor) Modules(ctx context.Context) ([]string, error) {
@@ -1265,9 +1289,17 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		tools := t.wrap(vm.Py_None)
+		var extra []string
 		if e.toolError.valid() {
-			tools = t.NewStr(e.toolModule)
+			extra = append(extra, e.toolModule)
+		}
+		for _, m := range e.modules {
+			top, _, _ := strings.Cut(m.name, ".")
+			extra = append(extra, top)
+		}
+		added, err := t.FromGo(extra)
+		if err != nil {
+			return err
 		}
 		var unavailable []string
 		for name := range unavailableModules {
@@ -1277,7 +1309,7 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		list, err := t.Call(fn, path, tools, skip)
+		list, err := t.Call(fn, path, added, skip)
 		if err != nil {
 			return err
 		}

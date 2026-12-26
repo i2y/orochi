@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -30,6 +31,10 @@ import (
 //		...
 //	}
 //
+// modules are the modules that ExecOptions.Modules of the host can name: a
+// Module has Go functions, which cannot travel to the child, so the child has
+// its own. A session has those alone that its host names.
+//
 // ChildMain unsets the environment variable that marks the child, so that the
 // subprocesses of the code do not take it for one. It then protects the
 // standard descriptors as orochi --mcp does: the protocol moves to
@@ -37,7 +42,7 @@ import (
 // do not inherit, descriptor 1 becomes a copy of descriptor 2, whose output
 // the host keeps the end of, and descriptor 0 the null device. The child
 // exits when the host closes its input, after it closes its Executor.
-func ChildMain(stdlib fs.FS) {
+func ChildMain(stdlib fs.FS, modules ...*Module) {
 	if os.Getenv(childEnvVar) != "1" {
 		return
 	}
@@ -57,14 +62,14 @@ func ChildMain(stdlib fs.FS) {
 		}
 		in := os.NewFile(uintptr(r.In), "protocol-stdin")
 		out := os.NewFile(uintptr(r.Out), "protocol-stdout")
-		os.Exit(serveChild(in, out, stdlib, &r))
+		os.Exit(serveChild(in, out, stdlib, modules, &r))
 	}
 	in, out, err := stdfds.Protect()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orochi: child process: cannot protect the protocol descriptors: %v\n", err)
 		os.Exit(2)
 	}
-	os.Exit(serveChild(in, out, stdlib, nil))
+	os.Exit(serveChild(in, out, stdlib, modules, nil))
 }
 
 // childResume is what the child carries through the re-execution of its
@@ -112,6 +117,7 @@ func (c *childServer) confineCarry(in io.Reader, out io.Writer, initLine []byte)
 // childServer is the child's side of the protocol.
 type childServer struct {
 	stdlib    fs.FS
+	extra     []*Module // the modules of ChildMain
 	lr        *lineReader
 	e         *Executor
 	killGrace time.Duration
@@ -192,9 +198,9 @@ func die(format string, args ...any) {
 	os.Exit(2)
 }
 
-func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume) int {
+func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, modules []*Module, resumed *childResume) int {
 	c := &childServer{
-		stdlib: stdlib, out: out, calls: map[int64]chan *childMsg{},
+		stdlib: stdlib, extra: modules, out: out, calls: map[int64]chan *childMsg{},
 	}
 	var line []byte
 	if resumed != nil {
@@ -219,6 +225,11 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume)
 	}
 	version := init.Version
 	opts := c.options(init.Init)
+	var err error
+	if opts.Modules, err = c.pickModules(init.Init.Modules); err != nil {
+		c.write(&childMsg{Type: "ready", Version: version, Failed: true, Error: bstr(err.Error())})
+		return 1
+	}
 	var confined *childConfined
 	if init.Init.MemoryLimit > 0 {
 		SetMemoryLimit(init.Init.MemoryLimit)
@@ -226,7 +237,6 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume)
 	// The child confines itself before its Executor runs any code, which
 	// includes the modules of opts.Path that its set-up imports.
 	var carry *confineCarry
-	var err error
 	if init.Init.Confine != nil {
 		carry, err = c.confineCarry(in, out, line)
 	}
@@ -249,7 +259,7 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume)
 	}
 	c.lineCap = childLineCap(c.maxOutput)
 	c.lr.limit = c.lineCap
-	if err := c.write(&childMsg{Type: "ready", Version: version, Confined: confined}); err != nil {
+	if err := c.write(&childMsg{Type: "ready", Version: version, Confined: confined, Names: init.Init.Modules}); err != nil {
 		return 2
 	}
 	for {
@@ -296,7 +306,21 @@ func serveChild(in io.Reader, out io.Writer, stdlib fs.FS, resumed *childResume)
 	}
 }
 
-// options makes the ExecOptions of the child's Executor from init.
+// pickModules returns the modules of ChildMain that names has.
+func (c *childServer) pickModules(names []bstr) ([]*Module, error) {
+	var picked []*Module
+	for _, name := range names {
+		k := slices.IndexFunc(c.extra, func(m *Module) bool { return m.Name() == string(name) })
+		if k < 0 {
+			return nil, fmt.Errorf("orochi: the program of the child process has no module %q: its main must give it to orochi.ChildMain (command.Main does so with its own)", string(name))
+		}
+		picked = append(picked, c.extra[k])
+	}
+	return picked, nil
+}
+
+// options makes the ExecOptions of the child's Executor from init, but for its
+// Modules (pickModules).
 func (c *childServer) options(in *childInit) ExecOptions {
 	opts := ExecOptions{
 		Stdlib:      c.stdlib,
