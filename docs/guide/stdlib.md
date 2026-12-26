@@ -20,7 +20,7 @@ Left out: the test suites, `idlelib`, `tkinter` and `turtledemo`. A few modules 
 interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS})
 ```
 
-Your program embeds the library only if it imports that package. Without `Stdlib`, only built-in modules can be imported.
+Your program embeds the library only if it imports that package. An interpreter needs some of its modules to start, such as the `encodings` package: when neither `Stdlib` nor a directory of `Path` has them, `orochi.New` returns an error. [A smaller library](#only-the-modules-a-program-needs) is enough.
 
 To keep compiled bytecode between runs of your program, give the interpreter a cache directory:
 
