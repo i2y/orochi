@@ -85,7 +85,7 @@ func ParseHostParams(params string) (*HostParams, error) {
 		part := name
 		var value ast.ConstantValue
 		if e := exprs[i]; e != nil {
-			if value, ok = literal(e); !ok {
+			if value, ok = literalValue(e); !ok {
 				return nil, fmt.Errorf("the default value of %s is not a literal", name)
 			}
 			loc := e.(interface{ GetLoc() *ast.Loc }).GetLoc()
@@ -104,9 +104,9 @@ func ParseHostParams(params string) (*HostParams, error) {
 	return p, nil
 }
 
-// literal returns the value of e, a constant, a negative number or a tuple of
+// literalValue returns the value of e, a constant, a negative number or a tuple of
 // such, and whether it is one.
-func literal(e ast.ExprTy) (ast.ConstantValue, bool) {
+func literalValue(e ast.ExprTy) (ast.ConstantValue, bool) {
 	switch e := e.(type) {
 	case *ast.Constant:
 		return e.Value, true
@@ -114,7 +114,7 @@ func literal(e ast.ExprTy) (ast.ConstantValue, bool) {
 		if e.Op != ast.USub {
 			return nil, false
 		}
-		v, _ := literal(e.Operand)
+		v, _ := literalValue(e.Operand)
 		switch v := v.(type) {
 		case *big.Int:
 			return new(big.Int).Neg(v), true
@@ -126,7 +126,7 @@ func literal(e ast.ExprTy) (ast.ConstantValue, bool) {
 	case *ast.Tuple:
 		items := make(ast.ConstTuple, len(e.Elts))
 		for i, elt := range e.Elts {
-			v, ok := literal(elt)
+			v, ok := literalValue(elt)
 			if !ok {
 				return nil, false
 			}

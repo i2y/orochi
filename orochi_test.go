@@ -2326,3 +2326,12 @@ sub.close()
 		t.Errorf("the finalizer wrote %q (%v), want %q\nstderr: %s", data, err, want, it.stderr.String())
 	}
 }
+
+// asyncTraceback returns the traceback of err, or "" when it is not an exception.
+func asyncTraceback(err error) string {
+	var exc *Exception
+	if errors.As(err, &exc) {
+		return exc.Traceback
+	}
+	return ""
+}

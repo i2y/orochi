@@ -222,14 +222,6 @@ def raises(kind, text, f, *args):
     raise AssertionError(f'no {kind.__name__}')
 `
 
-func asyncTraceback(err error) string {
-	var exc *Exception
-	if errors.As(err, &exc) {
-		return exc.Traceback
-	}
-	return ""
-}
-
 func TestAsyncFuncResults(t *testing.T) {
 	k := newAsyncTestKit(t, nil)
 	k.exec(t, `
