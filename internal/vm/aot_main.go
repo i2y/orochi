@@ -181,10 +181,10 @@ func isDecimal(s string) bool {
 // sys.argv: it is not parsed for the command's options. program holds the
 // program's files, rooted at the directory of the entry script, and entry
 // is the slash-separated path in program of the script. packages are the
-// directories of program that hold packages, as site-packages does. library
-// and cacheDir are as for Py_BytesMainWithEmbeddedStdlib. See the top of the
+// directories of program that hold packages, as site-packages does. library,
+// cacheDir and extensions are as for Py_BytesMainWithEmbeddedStdlib. See the top of the
 // file for how the run shows the files.
-func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string, packages []string) int {
+func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string, packages []string, extensions ...BuiltinModule) int {
 	argv0, root := aotProgramPath(args)
 	args = frozenHelperArgs(args)
 	helper := multiprocessingHelper(args)
@@ -223,7 +223,7 @@ func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library f
 		root:     root,
 		argv:     slices.Clone(args),
 		helper:   helper,
-	})
+	}, extensions...)
 }
 
 // aotProgramPath returns sys.argv[0] of the run of the command line args,

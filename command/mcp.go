@@ -1,4 +1,4 @@
-package main
+package command
 
 import (
 	"context"
@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/signal"
 	"runtime"
+	"slices"
+	"strings"
 	"syscall"
 
 	"github.com/i2y/orochi"
@@ -28,9 +30,10 @@ func (values *repeatedStrings) Set(value string) error {
 
 // parseMCPFlags parses the flags after orochi --mcp. The numeric limit
 // fields keep their zero values, which Executor turns into its defaults.
-func parseMCPFlags(args []string, stderr io.Writer) (orochi.ExecOptions, error) {
+// modules are those that --allow-module can name.
+func parseMCPFlags(args []string, modules []*orochi.Module, stderr io.Writer) (orochi.ExecOptions, error) {
 	var opts orochi.ExecOptions
-	var read, write, net repeatedStrings
+	var read, write, net, allowed repeatedStrings
 	var allowExec, noSandbox bool
 
 	flags := flag.NewFlagSet("orochi --mcp", flag.ContinueOnError)
@@ -48,6 +51,9 @@ func parseMCPFlags(args []string, stderr io.Writer) (orochi.ExecOptions, error) 
       allow Python code to reach HOST[:PORT] (repeatable)
   --allow-exec
       allow Python code to start subprocesses
+  --allow-module NAME
+      allow Python code to import the extension module NAME of this program,
+      one written in Go (repeatable); the code then runs in a child process
   --no-sandbox
       run Python code without a sandbox
   --timeout DURATION
@@ -62,6 +68,7 @@ func parseMCPFlags(args []string, stderr io.Writer) (orochi.ExecOptions, error) 
 	flags.Var(&write, "allow-write", "allow Python code to write `PATH` (repeatable; writing implies reading)")
 	flags.Var(&net, "allow-net", "allow Python code to reach `HOST[:PORT]` (repeatable)")
 	flags.BoolVar(&allowExec, "allow-exec", false, "allow Python code to start subprocesses")
+	flags.Var(&allowed, "allow-module", "allow Python code to import the extension module `NAME` (repeatable)")
 	flags.BoolVar(&noSandbox, "no-sandbox", false, "run Python code without a sandbox")
 	timeout := flags.Duration("timeout", 0, "time limit of each run_python call (0 uses the executor default; negative disables it)")
 	maxSteps := flags.Int64("max-steps", 0, "step budget of each run_python call (0 is no budget)")
@@ -74,6 +81,16 @@ func parseMCPFlags(args []string, stderr io.Writer) (orochi.ExecOptions, error) 
 	}
 	if noSandbox && (len(read) != 0 || len(write) != 0 || len(net) != 0 || allowExec) {
 		return opts, fmt.Errorf("--no-sandbox cannot be combined with the sandbox allow flags")
+	}
+
+	for _, name := range allowed {
+		k := slices.IndexFunc(modules, func(m *orochi.Module) bool { return m.Name() == name })
+		if k < 0 {
+			return opts, fmt.Errorf("--allow-module %s: this program has no such extension module%s", name, moduleList(modules))
+		}
+		if !slices.Contains(opts.Modules, modules[k]) {
+			opts.Modules = append(opts.Modules, modules[k])
+		}
 	}
 
 	opts.Limits.Timeout = *timeout
@@ -92,11 +109,24 @@ func parseMCPFlags(args []string, stderr io.Writer) (orochi.ExecOptions, error) 
 	return opts, nil
 }
 
-// runMCP is orochi --mcp. Its first operation is the standard-descriptor
+// moduleList is the end of the message for a module that is not in modules.
+func moduleList(modules []*orochi.Module) string {
+	if len(modules) == 0 {
+		return " (orochi-build makes an orochi with extension modules)"
+	}
+	names := make([]string, len(modules))
+	for k, m := range modules {
+		names[k] = m.Name()
+	}
+	slices.Sort(names)
+	return "; it has " + strings.Join(names, ", ")
+}
+
+// runMCP is orochi --mcp for a program with the extension modules modules. Its first operation is the standard-descriptor
 // protection, before flag parsing, logging or the interpreter: after it,
 // fd 1 of the process points at stderr and fd 0 at the null device, while
 // the returned files are the client's original stdout and stdin.
-func runMCP(args []string) int {
+func runMCP(args []string, modules []*orochi.Module) int {
 	protocolIn, protocolOut, err := stdfds.Protect()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "orochi --mcp: cannot protect the protocol descriptors: %v\n", err)
@@ -105,7 +135,7 @@ func runMCP(args []string) int {
 	defer protocolIn.Close()
 	defer protocolOut.Close()
 
-	execOpts, err := parseMCPFlags(args, os.Stderr)
+	execOpts, err := parseMCPFlags(args, modules, os.Stderr)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
 	}
@@ -117,7 +147,18 @@ func runMCP(args []string) int {
 		fmt.Fprintln(os.Stderr, "orochi --mcp: the sandbox is not implemented on Windows; use --no-sandbox to run Python code with the rights of the process")
 		return 2
 	}
-	if runtime.GOOS != "windows" && execOpts.Sandbox != nil {
+	if len(execOpts.Modules) != 0 {
+		// The sandbox does not hold the Go code of a module, and a panic or a
+		// function that does not return would take the server with it: the
+		// code runs in a child process, which the system confines.
+		self, err := os.Executable()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "orochi --mcp: cannot find the program for the child process: %v\n", err)
+			return 2
+		}
+		execOpts.Backend = orochi.ChildProcess
+		execOpts.Command = []string{self}
+	} else if runtime.GOOS != "windows" && execOpts.Sandbox != nil {
 		// stdfds.Protect has made fd 1 a copy of fd 2, so the code may
 		// use it as its standard output without reaching the protocol
 		// stream. Executor cannot grant it itself: in an ordinary host fd 1

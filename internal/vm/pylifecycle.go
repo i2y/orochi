@@ -159,6 +159,9 @@ type _PyRuntimeState struct {
 	// imports.inittab): PyImport_Inittab and the run's own built-in
 	// modules (_PyImport_Init).
 	importsInittab []_inittab
+	// extensions are the extension modules that the command's caller added
+	// (Py_BytesMainWithEmbeddedStdlib, AOTMain); importsInittab has them.
+	extensions []BuiltinModule
 
 	// preconfig is the pre-configuration in use (CPython's preconfig).
 	preconfig PyPreConfig

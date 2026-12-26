@@ -1,4 +1,4 @@
-package main
+package command
 
 import (
 	"bufio"
@@ -26,7 +26,7 @@ func TestParseMCPFlags(t *testing.T) {
 		"--timeout", "2s",
 		"--max-steps", "1000",
 		"--max-output", "4096",
-	}, io.Discard)
+	}, nil, io.Discard)
 	if err != nil {
 		t.Fatalf("parseMCPFlags: %v", err)
 	}
@@ -49,22 +49,32 @@ func TestParseMCPFlags(t *testing.T) {
 		t.Errorf("Limits = %#v", opts.Limits)
 	}
 
-	opts, err = parseMCPFlags([]string{"--no-sandbox"}, io.Discard)
+	opts, err = parseMCPFlags([]string{"--no-sandbox"}, nil, io.Discard)
 	if err != nil || !opts.NoSandbox || opts.Sandbox != nil {
 		t.Errorf("--no-sandbox: opts %#v, err %v", opts, err)
 	}
-	if _, err := parseMCPFlags([]string{"--no-sandbox", "--allow-exec"}, io.Discard); err == nil {
+	if _, err := parseMCPFlags([]string{"--no-sandbox", "--allow-exec"}, nil, io.Discard); err == nil {
 		t.Error("contradictory sandbox flags were accepted")
 	}
-	if _, err := parseMCPFlags([]string{"positional"}, io.Discard); err == nil {
+	if _, err := parseMCPFlags([]string{"positional"}, nil, io.Discard); err == nil {
 		t.Error("a positional argument was accepted")
 	}
 
+	opts, err = parseMCPFlags([]string{"--allow-module", "geo._native", "--allow-module=fastgeo", "--allow-module", "fastgeo"}, testModules, io.Discard)
+	if err != nil || len(opts.Modules) != 2 || opts.Modules[0] != testModules[1] || opts.Modules[1] != testModules[0] {
+		t.Errorf("--allow-module: modules %v, err %v", opts.Modules, err)
+	}
+	if _, err := parseMCPFlags([]string{"--allow-module", "json"}, testModules, io.Discard); err == nil || !strings.HasSuffix(err.Error(), "it has fastgeo, geo._native") {
+		t.Errorf("--allow-module of a module that is not there: %v", err)
+	}
+	if _, err := parseMCPFlags([]string{"--allow-module", "fastgeo"}, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "orochi-build") {
+		t.Errorf("--allow-module without modules: %v", err)
+	}
 	var help bytes.Buffer
-	if _, err := parseMCPFlags([]string{"--help"}, &help); err != flag.ErrHelp {
+	if _, err := parseMCPFlags([]string{"--help"}, nil, &help); err != flag.ErrHelp {
 		t.Errorf("--help error = %v, want flag.ErrHelp", err)
 	}
-	for _, text := range []string{"--allow-read PATH", "--allow-write PATH", "--allow-net HOST[:PORT]", "--timeout DURATION", "--max-steps N", "--max-output BYTES"} {
+	for _, text := range []string{"--allow-read PATH", "--allow-write PATH", "--allow-net HOST[:PORT]", "--allow-module NAME", "--timeout DURATION", "--max-steps N", "--max-output BYTES"} {
 		if !strings.Contains(help.String(), text) {
 			t.Errorf("help does not contain %q:\n%s", text, help.String())
 		}

@@ -1,5 +1,5 @@
 // Package hostapi is what package orochi gives to the other public packages
-// of the module that run interpreters (asgi) and does not export: package
+// of the module that run interpreters (asgi, command) and does not export: package
 // orochi fills it in when the program starts.
 package hostapi
 
@@ -27,3 +27,12 @@ var RunMain func(interp any, ctx context.Context, grace time.Duration, fn func(t
 // threads that are not daemons, the atexit functions, the finalizers) the
 // end of ctx interrupts, with grace for its handlers.
 var Close func(interp any, ctx context.Context, grace time.Duration) error
+
+// Module is an *orochi.Module.
+type Module interface{ Name() string }
+
+// Extensions returns the entries of the table of built-in modules for modules,
+// each an *orochi.Module, in an interpreter that package orochi did not open:
+// that of the orochi command, or of a program that orochi-compile built. It
+// is an error when Options.Modules cannot be modules either.
+var Extensions func(modules []Module) ([]vm.BuiltinModule, error)

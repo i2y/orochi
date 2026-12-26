@@ -1309,7 +1309,8 @@ func PyImport_AppendInittab(name string, initfunc func(ts *ThreadState) Value) i
 
 // init_builtin_modules_table makes the runtime's copy of the table of
 // built-in modules. orochi: the copy of a run has the run's own built-in
-// modules too (PyConfig.BuiltinModules), after PyImport_Inittab's.
+// modules too (PyConfig.BuiltinModules), after PyImport_Inittab's, and then
+// its extension modules (_PyRuntimeState.extensions).
 func init_builtin_modules_table(runtime *_PyRuntimeState, config *PyConfig) int {
 	_PyRuntime_imports.inittabCopied.Store(true)
 	/* Make the copy. */
@@ -1322,6 +1323,9 @@ func init_builtin_modules_table(runtime *_PyRuntimeState, config *PyConfig) int 
 			}
 		}
 		copied = append(copied, _inittab{name: m.Name, initfunc: m.Init})
+	}
+	for _, m := range runtime.extensions {
+		copied = append(copied, _inittab{name: m.Name, initfunc: m.Init, embedded: true})
 	}
 	runtime.importsInittab = copied
 	return 0

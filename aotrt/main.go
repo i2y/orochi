@@ -8,9 +8,23 @@ import (
 	"runtime/pprof"
 	"strconv"
 
+	"github.com/i2y/orochi/internal/hostapi"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 )
+
+// extensions are the modules of Extend.
+var extensions []hostapi.Module
+
+// Extend adds extension modules written in Go to the program that Main runs,
+// which must be called after it: each of modules is an *orochi.Module, and
+// the program imports it as one of command.Main. Main returns 2 when two have
+// one name, or one has the name of a module that is part of orochi.
+func Extend(modules ...interface{ Name() string }) {
+	for _, m := range modules {
+		extensions = append(extensions, m)
+	}
+}
 
 // Main runs the Python program of a binary that orochi-compile built, as
 // the orochi command runs the program's entry script (orochi app.py), and
@@ -40,6 +54,14 @@ import (
 // KeyboardInterrupt ended the program, Main ends the process by SIGINT, as
 // the command does.
 func Main(lib, files fs.FS, entry string, packages ...string) int {
+	var added []vm.BuiltinModule
+	if len(extensions) != 0 {
+		var err error
+		if added, err = hostapi.Extensions(extensions); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 2
+		}
+	}
 	vm.UseCFileDescriptors(runtimefds.Free)
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
@@ -69,7 +91,7 @@ func Main(lib, files fs.FS, entry string, packages ...string) int {
 	if userCacheDir, err := os.UserCacheDir(); err == nil {
 		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
 	}
-	status := vm.AOTMain(os.Args, os.Stdin, os.Stdout, os.Stderr, lib, cacheDir, files, entry, packages)
+	status := vm.AOTMain(os.Args, os.Stdin, os.Stdout, os.Stderr, lib, cacheDir, files, entry, packages, added...)
 	vm.PairStatsDump()
 	if profile != nil {
 		pprof.StopCPUProfile()

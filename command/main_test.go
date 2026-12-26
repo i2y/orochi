@@ -1,0 +1,56 @@
+package command
+
+import (
+	"os"
+	"testing"
+
+	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/runtimefds"
+)
+
+// testCounter is the value of the Counter instances of the module fastgeo.
+type testCounter struct{ n int64 }
+
+var counterClass = orochi.NewClass(orochi.ClassDef[*testCounter]{
+	Name:  "Counter",
+	Owned: true,
+	New: func(t *orochi.Thread, args orochi.Args) (*testCounter, error) {
+		return &testCounter{}, nil
+	},
+	Methods: map[string]orochi.Method[*testCounter]{
+		"add": func(t *orochi.Thread, c *testCounter, args orochi.Args) (orochi.Object, error) {
+			c.n++
+			return t.NewInt(c.n), nil
+		},
+	},
+})
+
+// testModules are the extension modules of the command that the test binary
+// runs as.
+var testModules = []*orochi.Module{
+	orochi.NewModule("fastgeo", orochi.Members{
+		"area":    orochi.FuncOf("area", func(w, h int64) int64 { return w * h }),
+		"Counter": counterClass,
+		"lookup": orochi.Func("lookup", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+			return t.Item(args.Arg(0), args.Arg(1))
+		}),
+		"crash": orochi.Func("crash", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+			panic("fastgeo crashed")
+		}),
+	}),
+	orochi.NewModule("geo._native", orochi.Members{"name": "native"}),
+}
+
+// The test binary runs as the command with testModules when OROCHI_TEST_MAIN
+// is 1, or when an Executor starts it as its child process, and with two
+// modules of one name when OROCHI_TEST_MAIN is "twice".
+func TestMain(m *testing.M) {
+	switch {
+	case os.Getenv("OROCHI_TEST_MAIN") == "1" || os.Getenv("OROCHI_EXECUTOR_CHILD") == "1":
+		Main(testModules...)
+	case os.Getenv("OROCHI_TEST_MAIN") == "twice":
+		Main(testModules[0], testModules[0])
+	}
+	runtimefds.Free()
+	os.Exit(m.Run())
+}

@@ -884,13 +884,14 @@ func pymain_main(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, envir
 // pymainMainEmbedded is pymain_main with the embedded standard library of
 // a single-binary command, and the program of an orochi-compile binary
 // (nil for the command: AOTMain).
-func pymainMainEmbedded(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string, embeddedStdlib fs.FS, cacheDir string, program *aotProgram) int {
+func pymainMainEmbedded(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string, embeddedStdlib fs.FS, cacheDir string, program *aotProgram, extensions ...BuiltinModule) int {
 	runtime := new(_PyRuntimeState)
 	_PyRuntimeState_Init(runtime, stdin, stdout, stderr, environ)
 	runtime.embeddedStdlib = embeddedStdlib
 	runtime.embeddedStdlibCacheDir = cacheDir
 	runtime.isCommand = true
 	runtime.aotProgram = program
+	runtime.extensions = extensions
 	return runUnwindingExit(runtime, func() int {
 		tstate, status := pymain_init(runtime, args)
 		if _PyStatus_IS_EXIT(status) {
@@ -954,12 +955,14 @@ func Py_BytesMain(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 // standard library, and cacheDir is its checked-hash bytecode cache.
 // library must be part of the executable, as stdlib.FS is: the bytecode it
 // carries is read as the frozen modules are, without the marshal verifier.
-func Py_BytesMainWithEmbeddedStdlib(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string) int {
+// extensions are extension modules of the executable, as those of
+// AppendEmbeddedExtension are, for the interpreters of this run only.
+func Py_BytesMainWithEmbeddedStdlib(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, extensions ...BuiltinModule) int {
 	_args := _PyArgv{
 		UseBytesArgv: 1,
 		BytesArgv:    args,
 		WcharArgv:    nil}
-	return pymainMainEmbedded(&_args, stdin, stdout, stderr, nil, library, cacheDir, nil)
+	return pymainMainEmbedded(&_args, stdin, stdout, stderr, nil, library, cacheDir, nil, extensions...)
 }
 
 // py_BytesMain is Py_BytesMain with the environment environ (nil: the
