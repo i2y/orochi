@@ -311,6 +311,7 @@ Some bindings end at other times:
 - **Views:** a value bound inside a function of the class belongs to the object whose function bound it. An example is a `tags` attribute whose `Get` binds a view of the same metric. The view ends when that object's binding ends. The same is true for a value that an async method binds in its `AsyncResult`.
 - **Python threads:** a value bound in a host function that a Python thread calls ends when that thread ends.
 - **Executor:** a value bound during an `Execute` of an `Executor` ends at the end of the `Execute`.
+- **Owned:** with `Owned: true` in the `ClassDef`, only `Release` ends a binding. It is for objects that belong to the Python program, as those of [extension modules](extensions.md) do.
 
 ### Mappings
 

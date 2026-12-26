@@ -10,7 +10,7 @@ Traceback (most recent call last):
 ModuleNotFoundError: No module named 'pandas'
 ```
 
-A few compiled packages work all the same, because orochi [has them built in](#compiled-packages-that-work): Pydantic's core, asyncpg, greenlet and a part of cryptography.
+A few compiled packages work all the same, because orochi [has them built in](#compiled-packages-that-work): Pydantic's core, asyncpg, greenlet and a part of cryptography. You can also [write extension modules in Go](extensions.md).
 
 ## A virtual environment with pip
 

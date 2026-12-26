@@ -65,7 +65,7 @@ The program needs no type annotations. The machine that runs `app` needs neither
 
 Most Python code runs unchanged. The main differences:
 
-- **No C extensions.** Packages that ship compiled C code, such as NumPy, pandas or lxml, cannot be imported. Pure-Python packages work. See [Packages and tools](../guide/packages.md).
+- **No C extensions.** Packages that ship compiled C code, such as NumPy, pandas or lxml, cannot be imported. Pure-Python packages work. See [Packages and tools](../guide/packages.md). For your own code, there are [extension modules in Go](../guide/extensions.md).
 - **The standard library is built in.** The standard library is inside the binary, so there is no `Lib/` directory on disk. Compiled bytecode is cached in your user cache directory.
 - **Memory use.** An empty process takes about 30 MB, against CPython's 13 MB. While a program runs, the command chooses how often Go's garbage collector runs, by the size of the program's data and by how fast it allocates. Set the `GOGC` environment variable to choose yourself: a lower value uses less memory and takes a little more time.
 

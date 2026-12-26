@@ -100,5 +100,5 @@ interp.close()
 The limits that you set from Go hold inside these interpreters too: the [sandbox](safety.md), the step budget, the cancellation of the Run, the memory limit and the audit hook.
 
 !!! note "Not there yet"
-    - Modules that your Go program defines (`Options.Modules`) cannot be imported in these interpreters, as CPython's single-phase extension modules cannot.
+    - Modules that your Go program defines (`Options.Modules`) and [extension modules in Go](extensions.md) cannot be imported in these interpreters, as CPython's single-phase extension modules cannot.
     - An interpreter that the code drops without `close()` ends when Go's garbage collector reaches it, not at once.

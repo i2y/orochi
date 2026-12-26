@@ -64,12 +64,12 @@ jobs:
             args: "-run '^Test[A-L]' ./internal/vm"
           - name: internal/vm, the rest
             args: "-skip '^Test[A-L]' ./internal/vm"
-          # The tests that build programs with orochi-compile take as long as
-          # all other packages together.
+          # The tests that build programs with orochi-compile and orochi-build
+          # take as long as all other packages together.
           - name: compiled programs
-            args: "./internal/aot/... ./cmd/orochi-compile"
+            args: "./internal/aot/... ./cmd/orochi-compile ./cmd/orochi-build"
           - name: other packages
-            args: "$(go list ./... | grep -v -E '/(internal/vm|internal/aot(/.*)?|cmd/orochi-compile)$')"
+            args: "$(go list ./... | grep -v -E '/(internal/vm|internal/aot(/.*)?|cmd/orochi-(compile|build))$')"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 85
     steps:

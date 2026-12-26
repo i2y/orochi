@@ -91,9 +91,10 @@ By default, the code reaches nothing outside the interpreter: no file, no host, 
 | `--allow-write PATH` | Writing (and reading) `PATH` |
 | `--allow-net HOST` | Connecting to `HOST`: a name, `host:port`, `*.example.com`, an address or a CIDR |
 | `--allow-exec` | Starting programs, which then run outside the sandbox |
+| `--allow-module NAME` | Importing `NAME`, an [extension module written in Go](extensions.md) that this `orochi` was built with |
 | `--no-sandbox` | Everything that the server process may do |
 
-The three `--allow-` flags that take a value can be repeated. Each path must exist when the server starts.
+The `--allow-` flags that take a value can be repeated. Each path must exist when the server starts.
 
 Each call has limits:
 
@@ -110,6 +111,7 @@ Each call has limits:
 
 ## Good to know
 
+- **Extension modules run in a child process.** With `--allow-module`, the server runs the code in a child process, which the operating system confines to the sandbox too: the Go code of a module is not Python code, which orochi's own sandbox checks. When a module crashes the child, the model reads so, and the next call starts a new session. On Linux this needs a kernel with Landlock, unless `--no-sandbox` is given.
 - **The protocol is safe from the code.** Bytes that the code writes to file descriptor 1 directly, and the output of programs it starts, go to the server's standard error, which clients keep as the server's log. They never reach the protocol.
 - **One call at a time.** Calls that arrive together run one after the other, in order.
 - **Cancelling works.** When the client cancels a call, the code is interrupted as a ++ctrl+c++ would interrupt it.

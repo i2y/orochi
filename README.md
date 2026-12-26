@@ -44,6 +44,9 @@ calls the tools of the agent, and orochi runs it in the sandbox.
     orochi-compile -o app app.py    # compile it to an executable
     ./app
 
+    go install github.com/i2y/orochi/cmd/orochi-build@latest
+    orochi-build -with ./fastgeo -o orochi-geo    # orochi with an extension module in Go
+
 From Go, this program defines a module of Go functions, runs Python that calls
 it, and reads a result back:
 
@@ -772,6 +775,8 @@ available.
   cryptography. NumPy's are being translated (see the
   [roadmap](https://i2y.github.io/orochi/project/roadmap/)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.
+  Extension modules can be written in Go
+  ([guide](https://i2y.github.io/orochi/guide/extensions/)).
 - **Source of the standard library.** The library is inside the binary, not in
   files. For the modules that CPython freezes (`os`, `io`, `abc`, `codecs`,
   `collections.abc` and others) and for the classes in them,
@@ -958,6 +963,9 @@ The work ahead, in no fixed order:
 - **Compiled programs.** Generators, `async` functions and `with` statements,
   which run in the interpreter today, and values whose types the compiler does
   not find.
+- **Extension modules in Go.** Keyword arguments and signatures without code for
+  them, access to the memory of `bytearray` and `memoryview`, special methods in
+  classes, and binaries that hold the Python files of an extension too.
 - **NumPy.** A Go translation of NumPy 2.5.5's C code that gives the results
   of NumPy built without SIMD and BLAS, bit for bit. Its first pieces are in
   `internal/numpy`; `import numpy` does not work yet.

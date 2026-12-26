@@ -220,6 +220,9 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
   of the Run is raised instead of the `RuntimeError`, so a function that waits can return
   `ctx.Err()`: see "Cancellation and budgets".
 - Host modules import like built-in modules (`PyImport_AppendInittab`).
+- The orochi command can have such modules too: `command.Main(modules...)` (package `command`) is
+  the command with modules added, and `orochi-build` builds a program that calls it. See
+  [Extension modules in Go](guide/extensions.md).
 - `Class` gives Python code Go values without converting them, as Ramune's `Bind` does: see
   "Go values as Python objects: Class".
 
@@ -344,6 +347,9 @@ that uses classes.
   - The binding ends when the `Run` of `t` returns.
   - Made in a Python thread (by a host function that a thread started by Python code calls), it
     ends when that thread ends.
+  - The instances of a class with `Owned` are the exception to all of these: only `Release` ends
+    their binding. It is for the classes of [extension modules](guide/extensions.md), whose
+    instances belong to the Python program.
   - Made in an `Execute` of an `Executor`, it ends at the end of the `Execute`, after the cell's
     result and exception are described.
   - Made in a function of a class (an attribute's `Get` or `Set`, a method, a function of the
@@ -1314,6 +1320,10 @@ The options (`ExecOptions`):
   ends is not made: the interrupt is raised there (in a thread of the code, `ToolError`), and the
   `Result` stops as the end of the Execute says. Both backends have the same limits, applied in the
   host.
+- **The modules** (`Modules`): host modules that the code can import, as those of
+  `Options.Modules`. They are for functions that compute. `Limits` does not count their calls, the
+  sandbox does not check their Go code, and `Tool.Mutating`, `Tool.Keys` and `MaxConcurrent` have no
+  counterpart for them, so what reaches outside belongs in `Tools`.
 - **The limits of each Execute** (`Limits`; a zero field is its default, which has a name:
   `DefaultTimeout`, `DefaultMaxOutput` and so on): `Timeout` (30 seconds;
   negative for none, which leaves the deadline of the `ctx` of `Execute`), `MaxSteps` (the step
@@ -1471,6 +1481,9 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   - **Options that the child does not take.** `Stdlib` is ignored: the child has the standard
     library of its program. `Sandbox.FDs` must be empty, as they are descriptors of the host.
   - **Tools.** They run in the host, and the child calls them over the protocol.
+  - **Modules.** They run in the child. The host sends the names of `ExecOptions.Modules`, and the
+    child takes the modules of these names from the arguments of its `ChildMain`, or of its
+    `command.Main`. `NewExecutor` fails when the child has no module of a name.
 - **The confinement.** With a sandbox, the operating system confines the child to it as well,
   before the child runs any code (`ExecOptions.Confine`, whose zero value is `ConfineSandbox`).
   So a bug in orochi's own checks is contained by the kernel, and the programs that the code starts
