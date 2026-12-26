@@ -38,6 +38,11 @@ var testModules = []*orochi.Module{
 		"lookup": orochi.Func("lookup", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 			return t.Item(args.Arg(0), args.Arg(1))
 		}),
+		// slurp reads a file in Go code, which orochi's sandbox does not check.
+		"slurp": orochi.FuncOf("slurp", func(path string) (string, error) {
+			data, err := os.ReadFile(path)
+			return string(data), err
+		}),
 		// inner runs code in an interpreter of its own and returns its output.
 		"inner": orochi.FuncOf("inner", func(ctx context.Context, code string) (string, error) {
 			var out strings.Builder

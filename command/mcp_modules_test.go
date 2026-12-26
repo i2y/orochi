@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -118,5 +120,31 @@ func TestMCPModules(t *testing.T) {
 	}
 	if s := fmt.Sprint(got); strings.Contains(s, "42") {
 		t.Errorf("fastgeo ran without --allow-module: %s", s)
+	}
+}
+
+// TestMCPModulesConfined checks that the operating system holds the Go code of
+// a module to the sandbox of the session, as the documentation of
+// --allow-module says.
+func TestMCPModulesConfined(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the sandbox is not implemented on Windows")
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.Join(dir, "secret")
+	if err := os.WriteFile(name, []byte("42"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code := fmt.Sprintf("import fastgeo\nfastgeo.slurp(%q)", name)
+	_, got := mcpSession(t, []string{"--allow-module", "fastgeo"}, code)
+	if got[0].Exception == nil || !strings.Contains(got[0].Exception.Message, "not permitted") && !strings.Contains(got[0].Exception.Message, "permission denied") {
+		t.Errorf("without --allow-read: %+v", got[0])
+	}
+	_, got = mcpSession(t, []string{"--allow-module", "fastgeo", "--allow-read", dir}, code)
+	if got[0].Value != "'42'" {
+		t.Errorf("with --allow-read: %+v", got[0])
 	}
 }
