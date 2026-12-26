@@ -38,6 +38,16 @@ import (
 // scope of the thread of the call, and so does a Bind in a host function,
 // even one that Python code calls from inside a function of a class.
 //
+// The instances of a class with ClassDef.Owned own their values, as an object
+// of a type written in C owns its own: neither the end of a Run, a thread or
+// an Execute ends their binding, nor that of an instance in whose function
+// they were made. Release alone does. The class of an extension module, whose
+// objects Python code makes and keeps, is one: a Counter that New makes, say.
+// The collector frees the value with the instance; a value with a resource
+// that must be given back needs a method for that, such as close, which can
+// call Release. What the functions of such a class bind of other classes,
+// without Owned, is chained to the instance as above.
+//
 // The functions of the class run with the GIL held, on the goroutine of the
 // Python thread that uses the instance, which may not be the goroutine of
 // the Run that bound it. The Go code of the host must not change the value
@@ -101,6 +111,12 @@ type ClassDef[T any] struct {
 	// value is bound in the scope of the thread of the call, as a Bind in
 	// New binds: New does not chain (see Class).
 	New func(t *Thread, args Args) (T, error)
+	// Owned makes the instances own their values: their binding ends at
+	// Release alone, not with the Run or the thread that made them, nor with
+	// another instance (see Class). It is for values that belong to Python
+	// code, not to the host: any thread of the interpreter may use one, at any
+	// time, as long as Python code keeps the instance.
+	Owned bool
 	// Repr, if set, is repr() of an instance.
 	Repr func(t *Thread, v T) (string, error)
 }
@@ -381,7 +397,8 @@ func checkClassMember(class, what, name string) {
 // Execute of t), or until Release. With the Thread of a function of a
 // class, but New, it chains: it binds the instance to the instance whose
 // function it is, until the end of that instance's binding, or until
-// Release (see Class). It makes c's type in t's interpreter on the first
+// Release (see Class). An instance of a class with ClassDef.Owned is bound
+// until Release, whatever t is. It makes c's type in t's interpreter on the first
 // use.
 func (c *Class[T]) Bind(t *Thread, v T) (Object, error) {
 	t.check()
@@ -395,12 +412,19 @@ func (c *Class[T]) Bind(t *Thread, v T) (Object, error) {
 	return t.wrap(c.bind(t.ts, typ, v, t.bindParent)), nil
 }
 
+// ownedScope is the scope of the instances of the classes with Owned. It never
+// ends.
+var ownedScope vm.HostScope
+
 // bind returns a new instance of typ, a type of c, that refers to v: bound
 // to parent when parent is not nil, else in the host scope of ts.
 func (c *Class[T]) bind(ts *vm.ThreadState, typ *vm.TypeObject, v T, parent *binding) vm.Value {
 	inst := &instance[T]{value: v}
 	inst.ObType = typ
-	if parent != nil {
+	if c.def.Owned {
+		inst.tree.scope = &ownedScope
+		inst.root = &inst.tree
+	} else if parent != nil {
 		inst.bindChild(parent)
 	} else {
 		inst.bindRoot(&inst.tree, ts)
