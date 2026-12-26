@@ -557,7 +557,7 @@ func TestSharedCodeOfTheLibrary(t *testing.T) {
 			}
 			before := len(libraryCode.wanted)
 			delete(libraryCode.noted, codeDataOf(library.pyc[16:]))
-			if marshal_loads_impl(ts, NULL, library.pyc[16:], false, 1).IsNULL() || len(libraryCode.wanted) != before {
+			if marshal_loads_impl(ts, NULL, library.pyc[16:], 1).IsNULL() || len(libraryCode.wanted) != before {
 				t.Error("marshal.loads notes a code object")
 			}
 		})
@@ -574,8 +574,8 @@ func TestSharedCodeOfTheHost(t *testing.T) {
 		first := startWith(t, func(ts *ThreadState) {
 			co := marshalTestCompile(t, ts, "def quaint_name_of_the_host(): pass\nx = '"+strings.Repeat("s", codeDataMin)+"'\n", "host.py")
 			data = PyBytes_AS_STRING(_PyMarshal_WriteObjectToString(ts, co.value(), Py_MARSHAL_VERSION, 1, nil))
-			for _, own := range []bool{true, false} {
-				if marshal_loads_impl(ts, NULL, strings.Clone(data), own, 1).IsNULL() {
+			for range 2 {
+				if marshal_loads_impl(ts, NULL, strings.Clone(data), 1).IsNULL() {
 					t.Fatal(formatExceptionForPanic(ts))
 				}
 			}

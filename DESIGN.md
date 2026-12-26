@@ -1791,6 +1791,14 @@ it):
 - An inlined comprehension borrows the registers of its variables, which can be the registers of
   cells. Where a callback raises next to it, `monitoringNotRun` gives the registers their cells back
   first (`bytecode.CellMoves`), so that the handlers around the comprehension find them.
+- `marshal.loads` keeps nothing of the data of a module's code (`marshal_shared.go`). The
+  instructions, which are decoded when they first run, the positions, the kinds of the variables and
+  the texts of the constants refer to the data while it is read. Then they move to one block of the
+  exact size (`dataParts`): about four fifths of the data, the rest being lengths, references and names. The
+  interpreters of a process that read the same file have one block, which a table of weak pointers
+  finds by the hash of the data and which is compared part by part. The names are not in it: each
+  interpreter has its own interned strs, and which of them the file is the first to bring depends on
+  what was imported before. The bytes object that importlib passes a view of is read without a copy.
 - `FLAG_REF`: CPython marks an object with `FLAG_REF` when its reference count is above 1.
   orochi has no reference counts and counts the references inside the value written, so its
   bytes differ from CPython's only in the `FLAG_REF` and `TYPE_REF` of objects that something

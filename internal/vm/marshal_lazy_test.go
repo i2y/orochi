@@ -98,7 +98,7 @@ func TestCodeDataOfTheExecutable(t *testing.T) {
 	if len(data) < codeDataMin {
 		t.Fatal("the data is too small to be referred to")
 	}
-	if v := marshal_loads_impl(ts, NULL, data, false, 1); !v.IsNULL() {
+	if v := marshal_loads_impl(ts, NULL, data, 1); !v.IsNULL() {
 		t.Error("code of zeros was read")
 	}
 	PyErr_SetRaisedException(ts, NULL)
