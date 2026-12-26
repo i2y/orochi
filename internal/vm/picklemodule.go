@@ -7940,8 +7940,8 @@ func _pickle_Unpickler___init__(ts *ThreadState, self Value, args *TupleObject, 
 	if !fastargs[2].IsNULL() {
 		if !PyUnicode_Check(fastargs[2]) {
 			PyErr_Format(ts, PyExc_TypeError,
-				"Unpickler() argument 'encoding' must be str, not %.200s",
-				Py_TYPE(fastargs[2]).TpName)
+				"Unpickler() argument 'encoding' must be str, not %.50s",
+				typeNameOrNone(fastargs[2]))
 			goto exit
 		}
 		enc, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(fastargs[2]))
@@ -7958,8 +7958,8 @@ func _pickle_Unpickler___init__(ts *ThreadState, self Value, args *TupleObject, 
 	if !fastargs[3].IsNULL() {
 		if !PyUnicode_Check(fastargs[3]) {
 			PyErr_Format(ts, PyExc_TypeError,
-				"Unpickler() argument 'errors' must be str, not %.200s",
-				Py_TYPE(fastargs[3]).TpName)
+				"Unpickler() argument 'errors' must be str, not %.50s",
+				typeNameOrNone(fastargs[3]))
 			goto exit
 		}
 		errs, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(fastargs[3]))
@@ -8212,8 +8212,8 @@ var _pickle_load_parser = _PyArg_Parser{
 func pickleStrArg(ts *ThreadState, fname, name string, v Value, out *cstring) bool {
 	if !PyUnicode_Check(v) {
 		PyErr_Format(ts, PyExc_TypeError,
-			"%s() argument '%s' must be str, not %.200s",
-			fname, name, Py_TYPE(v).TpName)
+			"%s() argument '%s' must be str, not %.50s",
+			fname, name, typeNameOrNone(v))
 		return false
 	}
 	s, ok := PyUnicode_AsUTF8AndCheck(ts, asStr(v))
