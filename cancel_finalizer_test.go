@@ -139,15 +139,14 @@ func TestCancelFinalizersDropped(t *testing.T) {
 	for _, tc := range []struct{ name, inFinalizer string }{{"finalizer", "True"}, {"wait", "False"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			it := startTestInterpreter(t, func(o *Options) { o.CancelGrace = time.Hour })
+			ready := make(chan struct{}, 2)
+			host := NewModule("host", Members{"ready": Func("ready", func(*Thread, Args) (Object, error) {
+				ready <- struct{}{}
+				return None, nil
+			})})
+			it := startTestInterpreter(t, func(o *Options) { o.CancelGrace, o.Modules = time.Hour, []*Module{host} })
 			percent := debug.SetGCPercent(-1)
 			defer debug.SetGCPercent(percent)
-			r, w, err := os.Pipe()
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer r.Close()
-			defer w.Close()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := make(chan error, 1)
@@ -156,8 +155,8 @@ func TestCancelFinalizersDropped(t *testing.T) {
 				done <- it.Run(ctx, func(th *Thread) error {
 					started <- th.ts
 					return th.Exec(fmt.Sprintf(`
-import _thread, gc, io, os, tempfile, time, weakref
-folder, pipe = %[1]q, %[2]d
+import _thread, gc, host, io, os, tempfile, time, weakref
+folder = %[1]q
 path = lambda name: os.path.join(folder, name)
 log = os.open(path("log"), os.O_WRONLY | os.O_CREAT | os.O_APPEND)
 class D:
@@ -165,7 +164,7 @@ class D:
     def __del__(self): self.write(self.log, b"D")
 class First:
     def __del__(self):
-        os.write(pipe, b"x")
+        host.ready()
         time.sleep(3600)
 class Text(io.TextIOWrapper): pass
 def generator():
@@ -176,7 +175,7 @@ refs = []
 lock = _thread.allocate_lock()
 lock.acquire()
 def make():
-    objects = [First()] if %[3]s else []
+    objects = [First()] if %[2]s else []
     for i in range(100):
         o = D()
         refs.append(weakref.ref(o, callback))
@@ -196,23 +195,29 @@ objects = make()
 gc.collect() # they are no longer new
 try:
     objects = None
-    if %[3]s: gc.collect()
-    os.write(pipe, b"x")
+    if %[2]s: gc.collect()
+    host.ready()
     lock.acquire()
 finally:
     stop()
-`, dir, w.Fd(), tc.inFinalizer))
+`, dir, tc.inFinalizer))
 				})
 			}()
-			r.SetReadDeadline(time.Now().Add(hangTime))
-			if _, err := r.Read(make([]byte, 1)); err != nil {
+			select {
+			case <-ready:
+			case err := <-done:
+				t.Fatalf("the Run ended before its wait: %v", err)
+			case <-time.After(hangTime):
 				cancel()
-				t.Fatal(err, <-done)
+				t.Fatalf("the program does not get to its wait: %v", <-done)
 			}
+			// The call of ready has kept the GIL, so the thread gives it up in the
+			// wait and not before.
 			waitDetached(<-started)
 			runtime.GC()
 			waitGoFinalizers(t)
 			cancel()
+			var err error
 			mustReturn(t, "the Run", func() { err = <-done })
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("the Run returned %v", err)
