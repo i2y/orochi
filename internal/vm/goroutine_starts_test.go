@@ -67,7 +67,7 @@ var startsWithout = map[string]string{
 // otherPrograms are the directories whose code runs in no program that embeds orochi, or
 // is the program: the servers of the orochi command.
 var otherPrograms = map[string]bool{
-	"cmd": true, "examples": true, "scripts": true, "third_party": true, "testdata": true,
+	"cmd": true, "command": true, "examples": true, "scripts": true, "third_party": true, "testdata": true,
 	"internal/aot/gentest": true, "internal/installer": true, "internal/web/webtest": true,
 	"internal/web/serve": true, "mcpserver": true,
 }
