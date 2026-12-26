@@ -140,11 +140,52 @@ func accountingDiffTolerated(p *Parser, tok int, bytesMore int, account xmlAccou
 	*target += uint64(bytesMore)
 	// orochi: the first test of accountingCurrentAmplificationTolerated(root,
 	// 0), here because this runs for every token and that function is too big
-	// to be inlined; below the activation threshold nothing else is computed.
-	if root.accounting.countBytesDirect+root.accounting.countBytesIndirect < root.accounting.activationThresholdBytes {
+	// to be inlined; below the activation threshold nothing else is computed,
+	// except once in interruptBytes.
+	total := root.accounting.countBytesDirect + root.accounting.countBytesIndirect
+	if total < root.accounting.lookAt {
 		return true
 	}
+	if total >= root.accounting.interruptAt {
+		root.accounting.interruptAt = total + interruptBytes
+		root.accounting.setLookAt()
+		if p.interrupted() {
+			return false
+		}
+	}
 	return accountingCurrentAmplificationTolerated(root, 0)
+}
+
+// interruptBytes is how many bytes of tokens, those of the expanded entities
+// too, and interruptWork how many units of other work (addWork) a parse does
+// between two calls of the interrupt handler.
+const (
+	interruptBytes = 1 << 16
+	interruptWork  = 1 << 16
+)
+
+// interrupted calls the interrupt handler, as a handler; true ends the parse.
+func (p *Parser) interrupted() bool {
+	h := p.root().interruptHandler
+	if h == nil {
+		return false
+	}
+	p.beforeHandler()
+	end := h()
+	p.afterHandler()
+	return end
+}
+
+// addWork counts n units of work, each about that of an attribute, that one
+// short token can ask for, such as the default attributes of an element. It
+// returns true when the parse has to end.
+func (p *Parser) addWork(n int) bool {
+	root := p.root()
+	if root.accounting.work += n; root.accounting.work < interruptWork {
+		return false
+	}
+	root.accounting.work = 0
+	return p.interrupted()
 }
 
 func (p *Parser) eventIsMain(enc *encoding) bool { return enc == p.encoding }

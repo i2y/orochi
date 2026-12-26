@@ -241,6 +241,7 @@ func TestAccountingToleratedBelowThreshold(t *testing.T) {
 	root := p.root()
 	root.accounting.maximumAmplificationFactor = 2
 	root.accounting.activationThresholdBytes = 1000
+	root.accounting.setLookAt()
 	root.accounting.countBytesDirect = 10
 	root.accounting.countBytesIndirect = 0
 	// 10 direct + 500 indirect is an amplification of 51, below the threshold.

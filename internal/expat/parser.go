@@ -379,7 +379,9 @@ func (p *Parser) init(encodingName xmlString) {
 	p.accounting = accounting{
 		maximumAmplificationFactor: expatBillionLaughsMaxAmplificationDefault,
 		activationThresholdBytes:   expatBillionLaughsThresholdDefault,
+		interruptAt:                interruptBytes,
 	}
+	p.accounting.setLookAt()
 	p.entityStats = entityStats{}
 }
 
@@ -857,6 +859,7 @@ func (p *Parser) setBillionLaughsAttackProtectionActivationThreshold(v uint64) X
 		return XML_PROP_ERROR_PARSER_NOT_ROOT
 	}
 	p.accounting.activationThresholdBytes = v
+	p.accounting.setLookAt()
 	return XML_PROP_ERROR_NONE
 }
 

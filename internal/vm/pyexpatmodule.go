@@ -31,6 +31,13 @@
 //   - The allocation of expat (PyMem_Malloc through the memory suite)
 //     is Go's, which does not fail: the no-memory branches stay where
 //     the translation can still reach them.
+//   - A long parse without a handler runs no Python code. So the parser calls
+//     expat_interrupted now and then, which raises what the bounds of the
+//     Run ask for (_PyIter_CheckBounds) and ends the parse.
+//   - Parse() and ParseFile() raise their RuntimeError in every function that
+//     runs for the parser, also in the decoder of an unknown encoding and
+//     when in_callback is 0 again after a call of a handler inside another.
+//   - The buffer of buffer_text grows with the text, up to buffer_size.
 //   - expat_CAPI is a *pyexpatCAPI, struct PyExpat_CAPI with the names of
 //     Include/pyexpat.h, whose members are Go functions over
 //     internal/expat; _elementtree uses them through the capsule as C
@@ -121,7 +128,7 @@ type xmlparseobject struct {
 	specifiedAttributes    int
 	inCallback             int
 	nsPrefixes             int
-	buffer                 []byte // nil if not enabled
+	buffer                 []byte // nil if not enabled; as long as the text needed so far, up to bufferSize
 	bufferSize             int    // in XML_Char units
 	bufferUsed             int
 	reparseDeferralEnabled bool
@@ -362,6 +369,13 @@ func pyexpatTS(self *xmlparseobject) *ThreadState { return gilHolder(self.interp
 // _PyThreadState_GET().
 func gilHolder(interp *Interpreter) *ThreadState { return interp.ceval.gil.lastHolder.Load() }
 
+// expat_interrupted is the interrupt handler of the parsers (see the header).
+// expat calls it once in 64 KiB of tokens, which count 4096 steps.
+func expat_interrupted(interp *Interpreter) bool {
+	ts := gilHolder(interp)
+	return PyErr_Occurred(ts) != nil || _PyIter_CheckBounds(ts, 4096) != 0
+}
+
 // pyexpatCallCharacterHandler is call_character_handler.
 func pyexpatCallCharacterHandler(self *xmlparseobject, data []byte) int {
 	ts := pyexpatTS(self)
@@ -425,6 +439,13 @@ func myCharacterDataHandler(userData any, data []byte) {
 	if self.buffer == nil || len(data) > self.bufferSize-self.bufferUsed {
 		pyexpatCallCharacterHandler(self, data)
 	} else {
+		if n := self.bufferUsed + len(data); n > len(self.buffer) {
+			// orochi: C allocates buffer_size bytes at once, which the system
+			// gives it only when they are written to.
+			buffer := make([]byte, min(max(2*len(self.buffer), n, 256), self.bufferSize))
+			copy(buffer, self.buffer[:self.bufferUsed])
+			self.buffer = buffer
+		}
 		copy(self.buffer[self.bufferUsed:], data)
 		self.bufferUsed += len(data)
 	}
@@ -1044,7 +1065,7 @@ func pyexpatParse(ts *ThreadState, selfV Value, cls *TypeObject, args []Value, k
 
 func pyexpatParseImpl(ts *ThreadState, self *xmlparseobject, data Value, isfinal bool) Value {
 	// avoid re-entrant calls to XML_Parse()
-	if self.inCallback != 0 {
+	if self.inCallback != 0 || self.itself.CalledFromHandler() {
 		PyErr_SetString(ts, PyExc_RuntimeError,
 			"cannot call Parse() from within a handler")
 		return NULL
@@ -1061,7 +1082,7 @@ func pyexpatParseImpl(ts *ThreadState, self *xmlparseobject, data Value, isfinal
 		if !ok {
 			return NULL
 		}
-		s = []byte(u8)
+		s = stringBytes(u8)
 		// Explicitly set UTF-8 encoding. Return code ignored.
 		self.itself.SetEncoding(expat.XMLString("utf-8"))
 	} else {
@@ -1075,6 +1096,10 @@ func pyexpatParseImpl(ts *ThreadState, self *xmlparseobject, data Value, isfinal
 	for len(s) > maxChunkSize {
 		rc = self.itself.Parse(s[:maxChunkSize], false)
 		if rc == expat.XML_STATUS_ERROR {
+			break
+		}
+		if self.itself.Interrupted() {
+			rc = expat.XML_STATUS_ERROR
 			break
 		}
 		s = s[maxChunkSize:]
@@ -1150,7 +1175,7 @@ func pyexpatParseFile(ts *ThreadState, selfV Value, cls *TypeObject, args []Valu
 
 func pyexpatParseFileImpl(ts *ThreadState, self *xmlparseobject, file Value) Value {
 	// avoid re-entrant calls to XML_GetBuffer() or XML_ParseBuffer()
-	if self.inCallback != 0 {
+	if self.inCallback != 0 || self.itself.CalledFromHandler() {
 		PyErr_SetString(ts, PyExc_RuntimeError,
 			"cannot call ParseFile() from within a handler")
 		return NULL
@@ -1303,7 +1328,7 @@ func pyexpatExternalEntityParserCreate(ts *ThreadState, selfV Value, cls *TypeOb
 	newParser.parent = selfV
 	newParser.intern = self.intern
 	if self.buffer != nil {
-		newParser.buffer = make([]byte, newParser.bufferSize)
+		newParser.buffer = []byte{}
 	}
 	if newParser.itself == nil {
 		return PyErr_NoMemory(ts)
@@ -1708,7 +1733,7 @@ func xmlparseBufferTextSetter(ts *ThreadState, obj, v Value, closure any) int {
 	}
 	if b != 0 {
 		if self.buffer == nil {
-			self.buffer = make([]byte, self.bufferSize)
+			self.buffer = []byte{}
 			self.bufferUsed = 0
 		}
 	} else if self.buffer != nil {
@@ -1753,7 +1778,7 @@ func xmlparseBufferSizeSetter(ts *ThreadState, obj, v Value, closure any) int {
 			return -1
 		}
 	}
-	self.buffer = make([]byte, newBufferSize)
+	self.buffer = []byte{}
 	self.bufferSize = int(newBufferSize)
 	return 0
 }
@@ -1907,6 +1932,7 @@ func pyexpatNewxmlparseobject(ts *ThreadState, state *pyexpatState, encoding, na
 	copy(salt[:], hs)
 	self.itself.SetHashSalt(salt)
 	self.itself.SetUserData(self)
+	self.itself.SetInterruptHandler(func() bool { return expat_interrupted(self.interp) })
 	self.itself.SetUnknownEncodingHandler(func(userData any, name expat.XMLString, info *expat.XMLEncoding) int {
 		return pyexpatUnknownEncodingHandler(self, name, info)
 	}, nil)

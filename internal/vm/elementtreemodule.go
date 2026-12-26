@@ -3454,6 +3454,7 @@ func _elementtree_XMLParser___init___impl(ts *ThreadState, self *XMLParserObject
 		PyErr_NoMemory(ts)
 		return -1
 	}
+	self.parser.SetInterruptHandler(func() bool { return expat_interrupted(self.interp) })
 	// Prefer 16-byte entropy, only expat >= 2.8.0. See gh-149018
 	if st.expat_capi.SetHashSalt16Bytes != nil {
 		var salt [16]byte
@@ -3577,6 +3578,9 @@ func expat_parse_large(ts *ThreadState, st *elementtreestate, self *XMLParserObj
 	for len(data) > MAX_CHUNK_SIZE {
 		res := expat_parse(ts, st, self, data[:MAX_CHUNK_SIZE], false)
 		if res.IsNULL() {
+			return NULL
+		}
+		if self.parser.Interrupted() {
 			return NULL
 		}
 		data = data[MAX_CHUNK_SIZE:]

@@ -167,6 +167,19 @@ func (p *Parser) SetUnknownEncodingHandler(h unknownEncodingHandler, data any) {
 	p.unknownEncodingHandler = h
 	p.unknownEncodingHandlerData = data
 }
+
+// SetInterruptHandler sets the function that a long parse calls now and then:
+// when it returns true, the parse ends with an error. It runs as a handler
+// does, also in the parsers of external entities that p creates.
+func (p *Parser) SetInterruptHandler(h func() bool) { p.interruptHandler = h }
+
+// Interrupted calls the interrupt handler, for a caller that parses a long text
+// in pieces: when it returns true, the caller stops.
+func (p *Parser) Interrupted() bool { return p.interrupted() }
+
+// CalledFromHandler tells whether a handler of p runs.
+func (p *Parser) CalledFromHandler() bool { return p.isCalledFromInsideHandler() }
+
 func (p *Parser) SetElementDeclHandler(h elementDeclHandler) { p.elementDeclHandler = h }
 func (p *Parser) SetAttlistDeclHandler(h attlistDeclHandler) { p.attlistDeclHandler = h }
 func (p *Parser) SetEntityDeclHandler(h entityDeclHandler)   { p.entityDeclHandler = h }
