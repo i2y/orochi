@@ -236,8 +236,9 @@ func open(ctx context.Context, opts Options) (*Interpreter, error) {
 	for _, mod := range interp.modules {
 		m := mod
 		config.BuiltinModules = append(config.BuiltinModules, vm.BuiltinModule{
-			Name: m.name,
-			Init: func(ts *vm.ThreadState) vm.Value { return interp.initHostModule(ts, m) },
+			Name:     m.name,
+			Init:     func(ts *vm.ThreadState) vm.Value { return interp.initHostModule(ts, m) },
+			Packages: m.files,
 		})
 	}
 	if opts.Stdin != nil {

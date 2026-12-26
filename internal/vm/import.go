@@ -68,6 +68,7 @@ package vm
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1326,6 +1327,12 @@ func init_builtin_modules_table(runtime *_PyRuntimeState, config *PyConfig) int 
 	}
 	for _, m := range runtime.extensions {
 		copied = append(copied, _inittab{name: m.Name, initfunc: m.Init, embedded: true})
+	}
+	runtime.packageSets = nil
+	for _, m := range slices.Concat(config.BuiltinModules, runtime.extensions) {
+		if m.Packages != nil {
+			runtime.packageSets = append(runtime.packageSets, m.Packages)
+		}
 	}
 	runtime.importsInittab = copied
 	return 0

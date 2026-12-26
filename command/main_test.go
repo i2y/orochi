@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/internal/runtimefds"
@@ -60,6 +61,13 @@ var testModules = []*orochi.Module{
 		}),
 	}),
 	orochi.NewModule("geo._native", orochi.Members{"name": "native"}),
+	orochi.NewModule("maps._native", orochi.Members{
+		"tiles": orochi.FuncOf("tiles", func(zoom int64) int64 { return 1 << (2 * zoom) }),
+	}).WithFiles(fstest.MapFS{
+		"maps/__init__.py":              {Data: []byte("from ._native import tiles\n")},
+		"maps/__main__.py":              {Data: []byte("import sys, maps\nprint('tiles', maps.tiles(int(sys.argv[1])))\n")},
+		"maps-0.3.0.dist-info/METADATA": {Data: []byte("Metadata-Version: 2.1\nName: maps\nVersion: 0.3.0\n")},
+	}, "."),
 }
 
 // The test binary runs as the command with testModules when OROCHI_TEST_MAIN

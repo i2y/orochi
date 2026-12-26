@@ -2,8 +2,12 @@ package orochi
 
 import (
 	"fmt"
+	"io/fs"
+	"path"
 	"reflect"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/i2y/orochi/internal/vm"
 )
@@ -21,6 +25,7 @@ type Members map[string]any
 type Module struct {
 	name    string
 	members Members
+	files   *vm.PackageSet // of WithFiles, or nil
 }
 
 // NewModule describes a host module named name with members. The module is
@@ -41,8 +46,90 @@ func (m *Module) Name() string {
 	return m.name
 }
 
+// WithFiles adds Python files to the module and returns it, for an extension that is
+// a Python package with a part in Go, such as fastgeo with the module
+// fastgeo._native:
+//
+//	//go:embed all:python
+//	var files embed.FS
+//
+//	var Module = orochi.NewModule("fastgeo._native", orochi.Members{...}).WithFiles(files, "python")
+//
+// The directory dir of files holds what site-packages would: the folder fastgeo with
+// its __init__.py, other packages and modules (.py), and, for importlib.metadata,
+// fastgeo-1.2.0.dist-info with the file METADATA. Every interpreter that has the
+// module can import them, a sandboxed one too, which reads no file of the system for
+// it. The files of a package that is found on sys.path are used instead of these.
+//
+// The pattern of go:embed needs all:, as it leaves out the names that begin with _
+// otherwise, and so __init__.py.
+//
+// WithFiles is called once, before the module is used. It panics when dir has no
+// package, when a folder with the name of a package has no __init__.py, and when a
+// package has the name of the module, which would hide it. New fails for two modules
+// with one package, and for a package with the name of a module of the standard
+// library.
+func (m *Module) WithFiles(files fs.FS, dir string) *Module {
+	invalid := func(format string, args ...any) {
+		panic(fmt.Sprintf("orochi: WithFiles of the module %s: ", m.name) + fmt.Sprintf(format, args...))
+	}
+	if m.files != nil {
+		invalid("it has files already")
+	}
+	sub, err := fs.Sub(files, path.Clean(dir))
+	if err != nil {
+		invalid("%v", err)
+	}
+	entries, err := fs.ReadDir(sub, ".")
+	if err != nil {
+		invalid("%v", err)
+	}
+	const hint = "a pattern of go:embed leaves out the names that begin with _ unless it begins with all:"
+	var names []string
+	for _, entry := range entries {
+		name, isFile := entry.Name(), !entry.IsDir()
+		if isFile {
+			var ok bool
+			if name, ok = strings.CutSuffix(name, ".py"); !ok {
+				continue
+			}
+		}
+		if !isIdentifier(name) || name == "__pycache__" {
+			continue
+		}
+		if !isFile {
+			if _, err := fs.Stat(sub, name+"/__init__.py"); err != nil {
+				invalid("the folder %s has no __init__.py: %s", name, hint)
+			}
+		}
+		if name == m.name {
+			invalid("the package %s has the name of the module: give the module another one, such as %s._native", name, name)
+		}
+		if slices.Contains(names, name) {
+			invalid("%s is both a package and a module", name)
+		}
+		names = append(names, name)
+	}
+	if len(names) == 0 {
+		invalid("%s has no Python package: %s", dir, hint)
+	}
+	m.files = &vm.PackageSet{Dir: "orochi-" + names[0], Files: sub, Names: names}
+	return m
+}
+
+// Packages returns the names of the top-level packages and modules in the files of
+// WithFiles, which Python code imports, sorted. It returns nil for a module without
+// files.
+func (m *Module) Packages() []string {
+	if m == nil || m.files == nil {
+		return nil
+	}
+	return slices.Clone(m.files.Names)
+}
+
 func validateModules(modules []*Module) error {
 	seen := make(map[string]bool, len(modules))
+	packages := map[string]string{}
 	for _, m := range modules {
 		if m == nil {
 			return fmt.Errorf("orochi: nil host module")
@@ -56,6 +143,20 @@ func validateModules(modules []*Module) error {
 		seen[m.name] = true
 		if vm.PyImport_InittabHas(m.name) {
 			return fmt.Errorf("orochi: host module %q conflicts with a built-in module", m.name)
+		}
+		for _, name := range m.Packages() {
+			if other, ok := packages[name]; ok {
+				return fmt.Errorf("orochi: the package %q comes with two host modules, %q and %q", name, other, m.name)
+			}
+			packages[name] = m.name
+			if vm.PyImport_IsPackageOfProgram(name) || vm.PyImport_InittabHas(name) {
+				return fmt.Errorf("orochi: the package %q of the host module %q has the name of a module that is part of orochi", name, m.name)
+			}
+		}
+	}
+	for name, m := range packages {
+		if seen[name] {
+			return fmt.Errorf("orochi: the package %q of the host module %q has the name of another host module", name, m)
 		}
 	}
 	return nil

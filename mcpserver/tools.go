@@ -237,9 +237,13 @@ func modulesDescription(exec orochi.ExecOptions) string {
 	if len(exec.Modules) == 0 {
 		return ""
 	}
-	names := make([]string, len(exec.Modules))
-	for i, m := range exec.Modules {
-		names[i] = m.Name()
+	var names []string
+	for _, m := range exec.Modules {
+		if packages := m.Packages(); packages != nil {
+			names = append(names, packages...) // which import the module
+		} else {
+			names = append(names, m.Name())
+		}
 	}
 	return "The code can also import these extension modules: " + strings.Join(names, ", ") + ". "
 }

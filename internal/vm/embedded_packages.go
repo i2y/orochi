@@ -16,6 +16,12 @@
 // The extension modules have an importer of their own, before the PathFinder:
 // the packages have folders of stubs (.pyi) with the names of their extension
 // modules, which the PathFinder takes for namespace packages.
+//
+// A module of a run (BuiltinModule) can have a set too, which only the
+// interpreters of the run have. Its finder is before the PathFinder, which it asks
+// itself: a package that is found on sys.path comes first there too, but not a
+// namespace package. The folder that holds the Go source of an extension often has
+// the name of the package, and is one when it is in the directory of the program.
 
 package vm
 
@@ -27,29 +33,40 @@ import (
 	"unsafe"
 )
 
-// An embeddedPackageSet is what one call of AppendEmbeddedPackages adds.
-type embeddedPackageSet struct {
-	dir   string
-	files fs.FS
-	names []string
+// A PackageSet is a set of Python packages, as AppendEmbeddedPackages takes them:
+// Names are the top-level packages and modules in Files, and Dir is the name of the
+// virtual directory.
+type PackageSet struct {
+	Dir   string
+	Files fs.FS
+	Names []string
 }
 
 // embeddedPackageSets are the sets of the program, in the order of the calls.
 // Only init functions add to it.
-var embeddedPackageSets []embeddedPackageSet
+var embeddedPackageSets []PackageSet
 
 // AppendEmbeddedPackages adds the top-level packages names, whose files are in
 // files, to every interpreter that starts later. dir is the name of the
 // virtual directory that the modules' __file__ shows; it must be another one
 // for each call. Call it from an init function.
 func AppendEmbeddedPackages(dir string, files fs.FS, names ...string) {
-	embeddedPackageSets = append(embeddedPackageSets, embeddedPackageSet{dir, files, names})
+	embeddedPackageSets = append(embeddedPackageSets, PackageSet{dir, files, names})
+}
+
+// PyImport_IsPackageOfProgram reports whether name is a module of the standard
+// library or a package of AppendEmbeddedPackages.
+func PyImport_IsPackageOfProgram(name string) bool {
+	return slices.Contains(_Py_stdlib_module_names, name) ||
+		slices.ContainsFunc(embeddedPackageSets, func(set PackageSet) bool { return slices.Contains(set.Names, name) })
 }
 
 // embeddedPackagesFinder is the finder of one set in one interpreter.
 type embeddedPackagesFinder struct {
 	Object
-	set *embeddedPackageSet
+	set *PackageSet
+	// first says that the finder is before the PathFinder.
+	first bool
 	// globals are the globals of the importer's bootstrap, NULL until the
 	// first import.
 	globals Value
@@ -195,13 +212,23 @@ func installEmbeddedPackages(ts *ThreadState) int {
 	if installEmbeddedExtensions(ts) < 0 {
 		return -1
 	}
-	if len(embeddedPackageSets) == 0 {
+	var sets []*PackageSet // of the run
+	if runtime := ts.interp.config.runtime; runtime != nil {
+		sets = runtime.packageSets
+	}
+	if len(embeddedPackageSets) == 0 && len(sets) == 0 {
 		return 0
 	}
 	metaPath := PySys_GetObject(ts, "meta_path")
 	if metaPath.IsNULL() || !PyList_Check(metaPath) {
 		PyErr_SetString(ts, PyExc_SystemError, "sys.meta_path is not a list")
 		return -1
+	}
+	for _, set := range sets {
+		finder := &embeddedPackagesFinder{Object: Object{ObType: &embeddedPackagesFinder_Type}, set: set, first: true}
+		if PyList_Insert(ts, metaPath, 2, valueOf(finder)) < 0 {
+			return -1
+		}
 	}
 	for i := range embeddedPackageSets {
 		finder := &embeddedPackagesFinder{Object: Object{ObType: &embeddedPackagesFinder_Type}, set: &embeddedPackageSets[i]}
@@ -213,8 +240,8 @@ func installEmbeddedPackages(ts *ThreadState) int {
 }
 
 // embeddedPackagesRoot returns the virtual directory of set.
-func embeddedPackagesRoot(ts *ThreadState, set *embeddedPackageSet) string {
-	return filepath.Join(embeddedStdlibRoot(&ts.interp.config.PyConfig), set.dir)
+func embeddedPackagesRoot(ts *ThreadState, set *PackageSet) string {
+	return filepath.Join(embeddedStdlibRoot(&ts.interp.config.PyConfig), set.Dir)
 }
 
 // importer returns the globals of the importer of the files of f, which it
@@ -223,7 +250,7 @@ func (f *embeddedPackagesFinder) importer(ts *ThreadState) Value {
 	if !f.globals.IsNULL() {
 		return f.globals
 	}
-	files := f.set.files
+	files := f.set.Files
 	methods := []PyMethodDef{
 		{MlName: "_embedded_stat", MlMeth: methFastcall(func(ts *ThreadState, _ Value, args []Value) Value {
 			return embeddedStat(ts, files, args)
@@ -262,16 +289,14 @@ func embeddedPackagesFindSpec(ts *ThreadState, self Value, args *TupleObject, kw
 		return NULL
 	}
 	f := cast[embeddedPackagesFinder](self.O)
-	name, _ := PyUnicode_AsGoString(fullname)
-	found := false
-	for _, n := range f.set.names {
-		if n == name {
-			found = true
-			break
-		}
-	}
-	if !found {
+	if name, _ := PyUnicode_AsGoString(fullname); !slices.Contains(f.set.Names, name) {
 		return Py_None
+	}
+	if f.first {
+		spec := embeddedPackagesOnPath(ts, fullname)
+		if spec.IsNULL() || !Is(spec, Py_None) {
+			return spec
+		}
 	}
 	globals := f.importer(ts)
 	if globals.IsNULL() {
@@ -287,6 +312,24 @@ func embeddedPackagesFindSpec(ts *ThreadState, self Value, args *TupleObject, kw
 		return NULL
 	}
 	return PyObject_CallMethodObjArgs(ts, importer, PyUnicode_FromString("find_spec"), fullname)
+}
+
+// embeddedPackagesOnPath returns the spec that the PathFinder has for the top-level
+// module fullname, or None when it has none or that of a namespace package.
+func embeddedPackagesOnPath(ts *ThreadState, fullname Value) Value {
+	finder := _PyImport_GetImportlibExternalLoader(ts, "PathFinder")
+	if finder.IsNULL() {
+		return NULL
+	}
+	spec := PyObject_CallMethodObjArgs(ts, finder, PyUnicode_FromString("find_spec"), fullname)
+	if spec.IsNULL() || Is(spec, Py_None) {
+		return spec
+	}
+	loader := PyObject_GetAttrString(ts, spec, "loader")
+	if loader.IsNULL() || Is(loader, Py_None) {
+		return loader
+	}
+	return spec
 }
 
 // embeddedPackagesSource defines, in the globals of the importer, the

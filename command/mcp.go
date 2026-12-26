@@ -68,7 +68,7 @@ func parseMCPFlags(args []string, modules []*orochi.Module, stderr io.Writer) (o
 	flags.Var(&write, "allow-write", "allow Python code to write `PATH` (repeatable; writing implies reading)")
 	flags.Var(&net, "allow-net", "allow Python code to reach `HOST[:PORT]` (repeatable)")
 	flags.BoolVar(&allowExec, "allow-exec", false, "allow Python code to start subprocesses")
-	flags.Var(&allowed, "allow-module", "allow Python code to import the extension module `NAME` (repeatable)")
+	flags.Var(&allowed, "allow-module", "allow Python code to import the extension module `NAME`, or the package NAME that comes with one (repeatable)")
 	flags.BoolVar(&noSandbox, "no-sandbox", false, "run Python code without a sandbox")
 	timeout := flags.Duration("timeout", 0, "time limit of each run_python call (0 uses the executor default; negative disables it)")
 	maxSteps := flags.Int64("max-steps", 0, "step budget of each run_python call (0 is no budget)")
@@ -84,7 +84,7 @@ func parseMCPFlags(args []string, modules []*orochi.Module, stderr io.Writer) (o
 	}
 
 	for _, name := range allowed {
-		k := slices.IndexFunc(modules, func(m *orochi.Module) bool { return m.Name() == name })
+		k := slices.IndexFunc(modules, func(m *orochi.Module) bool { return m.Name() == name || slices.Contains(m.Packages(), name) })
 		if k < 0 {
 			return opts, fmt.Errorf("--allow-module %s: this program has no such extension module%s", name, moduleList(modules))
 		}

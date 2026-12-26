@@ -1244,9 +1244,10 @@ def modules(path, extra, unavailable):
 // it: those of the standard library that the import system finds and whose
 // C part orochi has, the built-in ones, the top-level ones of
 // ExecOptions.Path that the sandbox lets the code list, ExecOptions.Modules
-// (the package of one with a dotted name) and the module of the tools. It imports none of them. The import system is the session's,
-// which the code can change, so Limits.Timeout bounds it as it bounds an
-// Execute, with the start of the new session that it makes after a lost one.
+// (the package of one with a dotted name, and those of its files) and the module of
+// the tools. It imports none of them. The import system is the session's, which the
+// code can change, so Limits.Timeout bounds it as it bounds an Execute, with the
+// start of the new session that it makes after a lost one.
 func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -1295,7 +1296,7 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 		}
 		for _, m := range e.modules {
 			top, _, _ := strings.Cut(m.name, ".")
-			extra = append(extra, top)
+			extra = append(append(extra, top), m.Packages()...)
 		}
 		added, err := t.FromGo(extra)
 		if err != nil {

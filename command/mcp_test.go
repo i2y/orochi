@@ -64,7 +64,7 @@ func TestParseMCPFlags(t *testing.T) {
 	if err != nil || len(opts.Modules) != 2 || opts.Modules[0] != testModules[1] || opts.Modules[1] != testModules[0] {
 		t.Errorf("--allow-module: modules %v, err %v", opts.Modules, err)
 	}
-	if _, err := parseMCPFlags([]string{"--allow-module", "json"}, testModules, io.Discard); err == nil || !strings.HasSuffix(err.Error(), "it has fastgeo, geo._native") {
+	if _, err := parseMCPFlags([]string{"--allow-module", "json"}, testModules, io.Discard); err == nil || !strings.HasSuffix(err.Error(), "it has fastgeo, geo._native, maps._native") {
 		t.Errorf("--allow-module of a module that is not there: %v", err)
 	}
 	if _, err := parseMCPFlags([]string{"--allow-module", "fastgeo"}, nil, io.Discard); err == nil || !strings.Contains(err.Error(), "orochi-build") {

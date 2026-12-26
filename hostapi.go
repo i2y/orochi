@@ -40,7 +40,7 @@ func extensions(named []hostapi.Module) ([]vm.BuiltinModule, error) {
 	}
 	table := make([]vm.BuiltinModule, len(modules))
 	for k, m := range modules {
-		table[k] = vm.BuiltinModule{Name: m.name, Init: func(ts *vm.ThreadState) vm.Value {
+		table[k] = vm.BuiltinModule{Name: m.name, Packages: m.files, Init: func(ts *vm.ThreadState) vm.Value {
 			i, err := attached(ts, modules)
 			if err != nil {
 				vm.PyErr_SetString(ts, vm.PyExc_ImportError, fmt.Sprintf("extension module %s: %v", m.name, err))

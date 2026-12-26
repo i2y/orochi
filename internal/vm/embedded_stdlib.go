@@ -635,7 +635,7 @@ func installEmbeddedProgram(ts *ThreadState) int {
 	}
 	return PyList_Append(ts, metaPath, valueOf(&embeddedPackagesFinder{
 		Object:  Object{ObType: &embeddedPackagesFinder_Type},
-		set:     &embeddedPackageSet{},
+		set:     &PackageSet{},
 		globals: dict,
 		dirs:    PyTuple_Pack(dirs...),
 	}))

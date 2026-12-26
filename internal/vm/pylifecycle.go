@@ -162,6 +162,9 @@ type _PyRuntimeState struct {
 	// extensions are the extension modules that the command's caller added
 	// (Py_BytesMainWithEmbeddedStdlib, AOTMain); importsInittab has them.
 	extensions []BuiltinModule
+	// packageSets are the Python files that come with the run's own modules, the
+	// built-in ones and the extensions.
+	packageSets []*PackageSet
 
 	// preconfig is the pre-configuration in use (CPython's preconfig).
 	preconfig PyPreConfig

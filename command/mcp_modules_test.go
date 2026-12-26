@@ -111,6 +111,17 @@ func TestMCPModules(t *testing.T) {
 		t.Errorf("the session after the crash: %+v, %+v", got[3], got[4])
 	}
 
+	// A module with Python files goes by the name of their package too.
+	for _, name := range []string{"maps", "maps._native"} {
+		description, got = mcpSession(t, []string{"--allow-module", name}, "import maps\nmaps.tiles(4)")
+		if got[0].Value != "256" {
+			t.Errorf("--allow-module %s: %+v", name, got[0])
+		}
+		if want := "The code can also import these extension modules: maps. "; !strings.Contains(description, want) {
+			t.Errorf("--allow-module %s: the description of run_python does not say %q:\n%s", name, want, description)
+		}
+	}
+
 	description, got = mcpSession(t, nil, codes[0])
 	if strings.Contains(description, "extension modules") {
 		t.Errorf("the description without --allow-module:\n%s", description)

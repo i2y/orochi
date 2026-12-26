@@ -65,6 +65,32 @@ print(subprocess.check_output([sys.executable, '-c', 'import fastgeo; print(fast
 	}
 }
 
+// TestExtensionFiles uses a package whose Python files come with its module: by an
+// import, from a folder that has one with the name of the package and Go code in it,
+// by -m, and in the interpreter of a subprocess.
+func TestExtensionFiles(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "maps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "maps", "maps.go"), []byte("package maps\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	const code = `
+import importlib.metadata, subprocess, sys
+import maps
+assert maps.tiles(3) == 64 and importlib.metadata.version('maps') == '0.3.0'
+print(maps.__file__.replace('\\', '/').rpartition('/orochi-maps/')[2], flush=True)
+subprocess.run([sys.executable, '-I', '-m', 'maps', '2'], check=True)
+`
+	for range 2 { // with the bytecode in the cache too
+		stdout, stderr, status := command(t, []string{"PYTHONPATH=" + dir, "HOME=" + dir, "XDG_CACHE_HOME=" + filepath.Join(dir, "cache")}, "-c", code)
+		if want := "maps/__init__.py\ntiles 16\n"; status != 0 || stdout != want {
+			t.Errorf("exit status %d, stdout %q, want %q, stderr:\n%s", status, stdout, want, stderr)
+		}
+	}
+}
+
 // TestExtensionInterpreters checks that an interpreter that the program makes
 // cannot import the modules, as it cannot import a single-phase one.
 func TestExtensionInterpreters(t *testing.T) {

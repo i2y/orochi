@@ -800,6 +800,8 @@ type PyConfig struct {
 type BuiltinModule struct {
 	Name string
 	Init func(ts *ThreadState) Value
+	// Packages are the Python files that come with the module, or nil.
+	Packages *PackageSet
 }
 
 // MAX_HASH_SEED is the largest value of PYTHONHASHSEED.
