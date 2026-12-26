@@ -54,3 +54,17 @@ class B:
 b = B(); view = memoryview(b)
 `)
 }
+
+// A view that release() has ended says no more than that, whatever has become
+// of the bytearray since.
+func TestReleasedViewText(t *testing.T) {
+	checkSameAsCPython(t, lendPrologue+`
+def f():
+    b = bytearray(range(20)); m = memoryview(b); x = memoryview(b)
+    with x: x[2:6] = x[4:8]
+    m.release()
+    b.clear()
+    print(t(len, x)); print(t(lambda: x[0])); print(t(x.tobytes))
+f()
+`)
+}
