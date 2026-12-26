@@ -62,6 +62,7 @@ func TestMaxStepsStops(t *testing.T) {
 		// The pattern is compiled first, so that the matcher takes the
 		// steps.
 		{"regex", "import re\np = re.compile(r'(a+)+$')", "p.match('a' * 64 + 'b')\n"},
+		{"unpickler", "import pickle; a = b'N0' * 100_000 + b'N.'", "pickle.loads(a)\n"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			budget := int64(10_000)

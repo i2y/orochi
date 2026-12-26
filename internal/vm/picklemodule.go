@@ -463,6 +463,41 @@ func Pdata_grow(self *Pdata) {
 	self.allocated = newAllocated
 }
 
+// unpicklerLookEach is the most bytes of opcodes between two looks at the bounds.
+const unpicklerLookEach = 1024
+
+// unpickler_look lets load read the next unpicklerLookEach bytes of the input,
+// each of which is one opcode at most. It checks the bounds of ts for those read
+// before, and makes room in the stack for the next ones, each of which pushes one
+// object at most: a large stack asks for its memory here and not in Pdata_push. It
+// returns -1 with an exception set.
+func unpickler_look(ts *ThreadState, self *UnpicklerObject) int {
+	if self.looked >= unpicklerLookEach {
+		self.looked = 0
+		if _PyIter_CheckBounds(ts, unpicklerLookEach) != 0 {
+			return -1
+		}
+	}
+	self.lookEnd = min(self.inputLen, self.nextReadIdx+unpicklerLookEach)
+	self.looked += self.lookEnd - self.nextReadIdx
+	stack := self.stack
+	need := len(stack.data) + unpicklerLookEach
+	if need <= stack.allocated || need*sizeofValue < memLargeAlloc {
+		return 0
+	}
+	size := max(need, stack.allocated+stack.allocated/2)
+	if size > cap(stack.data) {
+		if largeRefused(ts, size*sizeofValue) {
+			return -1
+		}
+		data := make([]Value, len(stack.data), size)
+		copy(data, stack.data)
+		stack.data = data
+	}
+	stack.allocated = size
+	return 0
+}
+
 // Pdata_stack_underflow raises the UnpicklingError of a stack underflow.
 func Pdata_stack_underflow(ts *ThreadState, st *PickleState, self *Pdata) int {
 	if self.markSet {
@@ -494,12 +529,20 @@ func Pdata_push(self *Pdata, obj Value) {
 	self.data = append(self.data[:len(self.data):self.allocated], obj)
 }
 
+// Pdata_poptuple_error raises the error of Pdata_poptuple, unless it is the
+// MemoryError that is set.
+func Pdata_poptuple_error(ts *ThreadState, st *PickleState, self *Pdata, start int) {
+	if start < self.fence {
+		Pdata_stack_underflow(ts, st, self)
+	}
+}
+
 // Pdata_poptuple returns a tuple of the items of self from start on,
 // which it pops. On stack underflow, UnpicklingError is raised and the
 // result is nil.
 func Pdata_poptuple(ts *ThreadState, st *PickleState, self *Pdata, start int) *TupleObject {
-	if start < self.fence {
-		Pdata_stack_underflow(ts, st, self)
+	if start < self.fence || largeRefused(ts, (len(self.data)-start)*sizeofValue) {
+		Pdata_poptuple_error(ts, st, self, start)
 		return nil
 	}
 	n := len(self.data) - start
@@ -593,9 +636,12 @@ func pickleFreeMemoEntries(table []PyMemoEntry) {
 // PyMemoTable_Copy returns a copy of the memo table self. orochi: that of a
 // Pickler whose __init__ never ran is NULL, which C dereferences; here its
 // copy is empty.
-func PyMemoTable_Copy(self *PyMemoTable) *PyMemoTable {
+func PyMemoTable_Copy(ts *ThreadState, self *PyMemoTable) *PyMemoTable {
 	if self == nil {
 		return PyMemoTable_New()
+	}
+	if largeRefused(ts, self.mtAllocated*int(unsafe.Sizeof(PyMemoEntry{}))) {
+		return nil
 	}
 	new_ := &PyMemoTable{
 		mtUsed:      self.mtUsed,
@@ -660,7 +706,7 @@ func _PyMemoTable_Lookup(self *PyMemoTable, key Value) *PyMemoEntry {
 /* Returns -1 on failure, 0 on success. */
 
 // _PyMemoTable_ResizeTable resizes the memo table to at least min_size.
-func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
+func _PyMemoTable_ResizeTable(ts *ThreadState, self *PyMemoTable, minSize int) int {
 	newSize := MT_MINSIZE
 
 	/* Find the smallest valid table size >= min_size. */
@@ -669,6 +715,9 @@ func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
 	}
 
 	/* Allocate new table. */
+	if largeRefused(ts, newSize*int(unsafe.Sizeof(PyMemoEntry{}))) {
+		return -1
+	}
 	oldtable := self.mtTable
 	self.mtTable = pickleNewMemoEntries(newSize)
 	self.mtAllocated = newSize
@@ -688,6 +737,7 @@ func _PyMemoTable_ResizeTable(self *PyMemoTable, minSize int) {
 
 	/* Deallocate the old table. */
 	pickleFreeMemoEntries(oldtable)
+	return 0
 }
 
 /* Returns NULL on failure, a pointer to the value otherwise. */
@@ -705,11 +755,11 @@ func PyMemoTable_Get(self *PyMemoTable, key Value) (int, bool) {
 /* Returns -1 on failure, 0 on success. */
 
 // PyMemoTable_Set sets the value of key in the memo table.
-func PyMemoTable_Set(self *PyMemoTable, key Value, value int) {
+func PyMemoTable_Set(ts *ThreadState, self *PyMemoTable, key Value, value int) int {
 	entry := _PyMemoTable_Lookup(self, key)
 	if !entry.meKey.IsNULL() {
 		entry.meValue = value
-		return
+		return 0
 	}
 	entry.meKey = key
 	entry.meValue = value
@@ -726,13 +776,20 @@ func PyMemoTable_Set(self *PyMemoTable, key Value, value int) {
 	 * This may help applications with severe memory constraints.
 	 */
 	if self.mtUsed*3 < self.mtAllocated*2 {
-		return
+		return 0
 	}
 	desiredSize := 4 * self.mtUsed
 	if self.mtUsed > 50000 {
 		desiredSize = 2 * self.mtUsed
 	}
-	_PyMemoTable_ResizeTable(self, desiredSize)
+	if _PyMemoTable_ResizeTable(ts, self, desiredSize) < 0 {
+		// orochi: the key goes out again, as a table without an empty entry
+		// would have no end for a search.
+		*entry = PyMemoEntry{}
+		self.mtUsed--
+		return -1
+	}
+	return 0
 }
 
 // PicklerObject is a _pickle.Pickler.
@@ -796,9 +853,14 @@ type UnpicklerObject struct {
 	persistentLoad     Value /* persistent_load() method, can be NULL. */
 	persistentLoadAttr Value /* instance attribute, can be NULL. */
 
-	buffer        Py_buffer
-	inputBuffer   []byte
-	inputLen      int
+	buffer      Py_buffer
+	inputBuffer []byte
+	inputLen    int
+	// orochi: load reads its opcodes from the input before lookEnd, at most
+	// inputLen, and then calls unpickler_look; looked counts the bytes before
+	// lookEnd since the last check of the bounds.
+	lookEnd       int
+	looked        int
 	nextReadIdx   int
 	prefetchedIdx int /* index of first prefetched byte */
 
@@ -1146,6 +1208,7 @@ func _Unpickler_SetStringInput(ts *ThreadState, self *UnpicklerObject, input Val
 	}
 	self.inputBuffer = self.buffer.Buf[:self.buffer.Len]
 	self.inputLen = self.buffer.Len
+	self.lookEnd = 0
 	self.nextReadIdx = 0
 	self.prefetchedIdx = self.inputLen
 	return self.inputLen
@@ -1172,6 +1235,7 @@ func _Unpickler_ReleaseInput(ts *ThreadState, self *UnpicklerObject) {
 func _Unpickler_DropInput(self *UnpicklerObject) {
 	self.inputBuffer = nil
 	self.inputLen = 0
+	self.lookEnd = 0
 	self.nextReadIdx = 0
 	self.prefetchedIdx = 0
 }
@@ -1546,6 +1610,7 @@ func _Unpickler_Recycle(ts *ThreadState, self *UnpicklerObject) {
 	if !self.buffer.Obj.IsNULL() {
 		self.inputBuffer = nil
 		self.inputLen = 0
+		self.lookEnd = 0
 		PyBuffer_Release(ts, &self.buffer)
 	}
 }
@@ -1579,6 +1644,7 @@ func _Unpickler_New(ts *ThreadState) *UnpicklerObject {
 	self.memoSize = MEMO_SIZE
 	self.memoLen = 0
 	self.inputLen = 0
+	self.lookEnd = 0
 	self.nextReadIdx = 0
 	self.prefetchedIdx = 0
 	self.numMarks = 0
@@ -1714,10 +1780,10 @@ func memo_put(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value) 
 	if self.fast != 0 {
 		return 0
 	}
-
 	idx := PyMemoTable_Size(self.memo)
-	PyMemoTable_Set(self.memo, obj, idx)
-
+	if PyMemoTable_Set(ts, self.memo, obj, idx) < 0 {
+		return -1
+	}
 	if self.proto >= 4 {
 		if _Pickler_Write(ts, self, memoizeOp) < 0 {
 			return -1
@@ -2091,6 +2157,9 @@ func save_long(ts *ThreadState, self *PicklerObject, obj Value) int {
 				"int too large to pickle")
 			return -1
 		}
+		if largeRefused(ts, nbytes) {
+			return -1
+		}
 		pdata := make([]byte, nbytes)
 		if _PyLong_AsByteArray(ts, obj, pdata, true, true, true) < 0 {
 			return -1
@@ -2140,7 +2209,7 @@ func save_long(ts *ThreadState, self *PicklerObject, obj Value) int {
 		}
 
 		if _Pickler_Write(ts, self, []byte{opLONG}) < 0 ||
-			_Pickler_Write(ts, self, []byte(str)) < 0 ||
+			_Pickler_Write(ts, self, stringBytes(str)) < 0 ||
 			_Pickler_Write(ts, self, []byte("L\n")) < 0 {
 			return -1
 		}
@@ -2173,7 +2242,7 @@ func save_float(ts *ThreadState, self *PicklerObject, obj Value) int {
 			return -1
 		}
 
-		if _Pickler_Write(ts, self, []byte(buf)) < 0 {
+		if _Pickler_Write(ts, self, stringBytes(buf)) < 0 {
 			return -1
 		}
 
@@ -2321,7 +2390,7 @@ func save_bytes(ts *ThreadState, st *PickleState, self *PicklerObject, obj Value
 		status = save_reduce(ts, st, self, reduceValue, obj)
 		return status
 	} else {
-		return _save_bytes_data(ts, st, self, obj, []byte(PyBytes_AS_STRING(obj)))
+		return _save_bytes_data(ts, st, self, obj, stringBytes(PyBytes_AS_STRING(obj)))
 	}
 }
 
@@ -2452,9 +2521,21 @@ func raw_unicode_escape(ts *ThreadState, obj Value) Value {
 	kind := PyUnicode_KIND(asStr(obj))
 
 	const hexdigits = "0123456789abcdef"
+	// orochi: C's _PyBytesWriter grows as append does here; the room for more
+	// is asked for first.
+	if largeRefused(ts, size) {
+		return NULL
+	}
 	out := make([]byte, 0, size)
 
 	for i := 0; i < size; i++ {
+		if cap(out)-len(out) < 10 {
+			more := 2*len(out) + 10
+			if largeRefused(ts, more) {
+				return NULL
+			}
+			out = append(make([]byte, 0, more), out...)
+		}
 		ch := PyUnicode_READ(kind, data, i)
 		/* Map 32-bit characters to '\Uxxxxxxxx' */
 		if ch >= 0x10000 {
@@ -2531,7 +2612,7 @@ func write_unicode_binary(ts *ThreadState, self *PicklerObject, obj Value) int {
 		return -1
 	}
 
-	if _Pickler_write_bytes(ts, self, header[:length], []byte(data), encoded) < 0 {
+	if _Pickler_write_bytes(ts, self, header[:length], stringBytes(data), encoded) < 0 {
 		return -1
 	}
 	return 0
@@ -2556,7 +2637,7 @@ func save_unicode(ts *ThreadState, st *PickleState, self *PicklerObject, obj Val
 		}
 
 		size := PyBytes_GET_SIZE(encoded)
-		if _Pickler_Write(ts, self, []byte(PyBytes_AS_STRING(encoded)[:size])) < 0 {
+		if _Pickler_Write(ts, self, stringBytes(PyBytes_AS_STRING(encoded)[:size])) < 0 {
 			return -1
 		}
 
@@ -3584,7 +3665,7 @@ func save_global(ts *ThreadState, st *PickleState, self *PicklerObject, obj, nam
 				}
 				return -1
 			}
-			if _Pickler_Write(ts, self, []byte(PyBytes_AS_STRING(encoded))) < 0 {
+			if _Pickler_Write(ts, self, stringBytes(PyBytes_AS_STRING(encoded))) < 0 {
 				return -1
 			}
 			if _Pickler_Write(ts, self, []byte("\n")) < 0 {
@@ -3608,7 +3689,7 @@ func save_global(ts *ThreadState, st *PickleState, self *PicklerObject, obj, nam
 				}
 				return -1
 			}
-			if _Pickler_Write(ts, self, []byte(PyBytes_AS_STRING(encoded))) < 0 {
+			if _Pickler_Write(ts, self, stringBytes(PyBytes_AS_STRING(encoded))) < 0 {
 				return -1
 			}
 			if _Pickler_Write(ts, self, []byte("\n")) < 0 {
@@ -4740,7 +4821,11 @@ func load_string(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 	/* Use the PyBytes API to decode the string, since that is what is used
 	   to encode, and then coerce the result to Unicode. */
-	bytes_ := PyBytes_DecodeEscape(ts, string(p[:length]), cstring{}, 0, cstring{})
+	text, ok := copiedString(ts, p[:length])
+	if !ok {
+		return -1
+	}
+	bytes_ := PyBytes_DecodeEscape(ts, text, cstring{}, 0, cstring{})
 	if bytes_.IsNULL() {
 		return -1
 	}
@@ -4785,9 +4870,16 @@ func load_counted_binstring(ts *ThreadState, st *PickleState, self *UnpicklerObj
 	/* Convert Python 2.x strings to bytes if the *encoding* given to the
 	   Unpickler was 'bytes'. Otherwise, convert them to unicode. */
 	if self.encoding == "bytes" {
+		if largeRefused(ts, len(data)) {
+			return -1
+		}
 		obj = bytesCopy(data)
 	} else {
-		obj = PyUnicode_Decode(ts, string(data), cstr(self.encoding), cstr(self.errors))
+		text, ok := copiedString(ts, data)
+		if !ok {
+			return -1
+		}
+		obj = PyUnicode_Decode(ts, text, cstr(self.encoding), cstr(self.errors))
 	}
 	if obj.IsNULL() {
 		return -1
@@ -4939,7 +5031,11 @@ func load_unicode(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 		return bad_readline(ts, st)
 	}
 
-	str := PyUnicode_DecodeRawUnicodeEscape(ts, string(s[:length-1]), cstring{})
+	text, ok := copiedString(ts, s[:length-1])
+	if !ok {
+		return -1
+	}
+	str := PyUnicode_DecodeRawUnicodeEscape(ts, text, cstring{})
 	if str.IsNULL() {
 		return -1
 	}
@@ -5033,7 +5129,7 @@ func load_empty_set(ts *ThreadState, st *PickleState, self *UnpicklerObject) int
 // load_list pushes the list of a LIST opcode.
 func load_list(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 	i := marker(ts, st, self)
-	if i < 0 {
+	if i < 0 || largeRefused(ts, (len(self.stack.data)-i)*sizeofValue) {
 		return -1
 	}
 
@@ -5690,6 +5786,9 @@ func do_append(ts *ThreadState, st *PickleState, self *UnpicklerObject, x int) i
 			return -1
 		}
 		if !extendFunc.IsNULL() {
+			if largeRefused(ts, (length-x)*sizeofValue) {
+				return -1
+			}
 			slice := Pdata_poplist(self.stack, x)
 			if slice == nil {
 				return -1
@@ -6015,6 +6114,9 @@ func load_mark(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 			// has room, as when realloc grows a block in place.
 			self.marks = self.marks[:alloc]
 		} else {
+			if largeRefused(ts, alloc*int(unsafe.Sizeof(int(0)))) {
+				return -1
+			}
 			marksNew := make([]int, alloc)
 			copy(marksNew, self.marks)
 			self.marks = marksNew
@@ -6031,8 +6133,11 @@ func load_mark(ts *ThreadState, st *PickleState, self *UnpicklerObject) int {
 
 // load reads and executes the opcodes of the pickle of self until the
 // STOP opcode, returning the unpickled object.
+//
+// orochi: C's loop has no check of the bounds: unpickler_look is for a long
+// pickle in memory.
 func load(ts *ThreadState, st *PickleState, self *UnpicklerObject) Value {
-	self.numMarks = 0
+	self.numMarks, self.lookEnd, self.looked = 0, 0, 0
 	self.stack.markSet = false
 	self.stack.fence = 0
 	self.proto = 0
@@ -6049,6 +6154,11 @@ func load(ts *ThreadState, st *PickleState, self *UnpicklerObject) Value {
 
 mainloop:
 	for {
+		if i := self.nextReadIdx; i >= self.lookEnd && i < self.inputLen {
+			if unpickler_look(ts, self) < 0 {
+				break mainloop
+			}
+		}
 		s, n := _Unpickler_Read(ts, self, st, 1)
 		if n < 0 {
 			if PyErr_ExceptionMatches(ts, st.UnpicklingError) {
@@ -6670,7 +6780,10 @@ func Pickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 	if Py_IS_TYPE(obj, &PyPicklerMemoProxy_Type) {
 		pickler := PicklerObject_CAST(PicklerMemoProxyObject_CAST(obj).pickler)
 
-		newMemo = PyMemoTable_Copy(pickler.memo)
+		newMemo = PyMemoTable_Copy(ts, pickler.memo)
+		if newMemo == nil {
+			return -1
+		}
 	} else if PyDict_Check(obj) {
 		var i int
 		var key, value Value
@@ -6688,7 +6801,9 @@ func Pickler_set_memo(ts *ThreadState, op Value, obj Value, closure any) int {
 				return -1
 			}
 			memoObj := PyTuple_GET_ITEM(asTuple(value), 1)
-			PyMemoTable_Set(newMemo, memoObj, memoID)
+			if PyMemoTable_Set(ts, newMemo, memoObj, memoID) < 0 {
+				return -1
+			}
 		}
 	} else {
 		PyErr_Format(ts, PyExc_TypeError,
@@ -7499,6 +7614,7 @@ func Unpickler_clear(ts *ThreadState, self *UnpicklerObject) {
 	self.persistentLoadAttr = NULL
 	self.inputBuffer = nil
 	self.inputLen = 0
+	self.lookEnd = 0
 	self.nextReadIdx = 0
 	self.prefetchedIdx = 0
 	self.memo = nil

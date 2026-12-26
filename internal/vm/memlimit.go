@@ -233,6 +233,25 @@ func allocTooLarge(nbytes int) bool {
 	return nbytes >= memLargeAlloc && memLimit.Load() != noMemoryLimit && !mem_reserve(int64(nbytes))
 }
 
+// largeRefused is allocTooLarge for code that makes many small blocks and
+// rarely a large one: it raises MemoryError when it reports true.
+func largeRefused(ts *ThreadState, nbytes int) bool {
+	if nbytes < memLargeAlloc || !allocTooLarge(nbytes) {
+		return false
+	}
+	PyErr_NoMemory(ts)
+	return true
+}
+
+// copiedString returns a string of the bytes b, which may change, or false with
+// MemoryError set.
+func copiedString(ts *ThreadState, b []byte) (string, bool) {
+	if largeRefused(ts, len(b)) {
+		return "", false
+	}
+	return string(b), true
+}
+
 // mem_reserve reports whether a large block of n bytes fits within the
 // limit, and counts it if it does. When it does not fit beside the memory
 // in use after the last collection and the blocks allocated since, a
