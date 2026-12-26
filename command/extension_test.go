@@ -83,6 +83,26 @@ print(fastgeo.area(1, 2))
 	}
 }
 
+// TestExtensionInnerInterpreter checks that an interpreter that the Go code of
+// a module opens has the modules of its Options alone.
+func TestExtensionInnerInterpreter(t *testing.T) {
+	stdout, stderr, status := command(t, nil, "-c", `
+import fastgeo
+print(fastgeo.inner("""
+import sys
+print(sys.version_info[:2])
+try:
+    import fastgeo
+except ImportError as e:
+    print(e)
+"""), end='')
+print(fastgeo.area(1, 2), fastgeo.inner('print(1)'), end='')
+`)
+	if want := "(3, 15)\nNo module named 'fastgeo'\n2 1\n"; status != 0 || stdout != want {
+		t.Errorf("exit status %d, stdout %q, want %q, stderr:\n%s", status, stdout, want, stderr)
+	}
+}
+
 // TestExtensionErrors checks a panic in a function of a module, which ends the
 // process, and modules that Main does not take.
 func TestExtensionErrors(t *testing.T) {

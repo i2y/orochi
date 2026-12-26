@@ -1,11 +1,15 @@
 package command
 
 import (
+	"context"
+	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/internal/runtimefds"
+	"github.com/i2y/orochi/stdlib"
 )
 
 // testCounter is the value of the Counter instances of the module fastgeo.
@@ -33,6 +37,18 @@ var testModules = []*orochi.Module{
 		"Counter": counterClass,
 		"lookup": orochi.Func("lookup", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 			return t.Item(args.Arg(0), args.Arg(1))
+		}),
+		// inner runs code in an interpreter of its own and returns its output.
+		"inner": orochi.FuncOf("inner", func(ctx context.Context, code string) (string, error) {
+			var out strings.Builder
+			interp, err := orochi.New(orochi.Options{Stdlib: stdlib.FS, Stdout: &out, Stderr: &out})
+			if err != nil {
+				return "", err
+			}
+			err = interp.Run(ctx, func(t *orochi.Thread) error { return t.Exec(code) })
+			// Close writes what the code has left in the buffer of its stdout.
+			err = errors.Join(err, interp.Close())
+			return out.String(), err
 		}),
 		"crash": orochi.Func("crash", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 			panic("fastgeo crashed")
