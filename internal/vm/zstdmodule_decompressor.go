@@ -42,7 +42,8 @@ type zstdDecompressor struct {
 	eof bool
 
 	/* Lock to protect the decompression context */
-	lock PyMutex
+	lock    PyMutex
+	callCut // guarded by lock
 }
 
 func zstdDecompressor_CAST(op Value) *zstdDecompressor { return cast[zstdDecompressor](op.O) }
@@ -143,9 +144,8 @@ func _zstd_load_d_dict(ts *ThreadState, self *zstdDecompressor, dict Value) int 
 		return -1
 	}
 	PyMutex_Lock(ts, &zd.lock)
-	ret := zstd_load_d_impl(ts, self, zd, mod_state, type_)
-	PyMutex_Unlock(&zd.lock)
-	return ret
+	defer PyMutex_Unlock(&zd.lock) // the thread may end in the call (zlibLeaveCall)
+	return zstd_load_d_impl(ts, self, zd, mod_state, type_)
 }
 
 /*
@@ -500,8 +500,14 @@ const zstd_ZstdDecompressor_decompress__doc__ = "decompress($self, /, data, max_
 func zstd_ZstdDecompressor_decompress_impl(ts *ThreadState, self *zstdDecompressor, data *Py_buffer, max_length int) Value {
 	/* Thread-safe code */
 	PyMutex_Lock(ts, &self.lock)
+	defer PyMutex_Unlock(&self.lock) // the thread may end in the call (zlibLeaveCall)
+	if !self.check(ts) {
+		return NULL
+	}
+	whole := false
+	defer self.end(&whole)
 	ret := zstd_stream_decompress_lock_held(ts, self, data.Buf[:data.Len], max_length)
-	PyMutex_Unlock(&self.lock)
+	whole = true
 	return ret
 }
 

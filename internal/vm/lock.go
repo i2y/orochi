@@ -405,6 +405,12 @@ type mutex_entry struct {
 
 	// Set to 1 if the lock was handed off. Written by the unlocking thread.
 	handed_off int
+
+	// orochi: the lock is not one of the program's (_PY_LOCK_PYTHONLOCK). A thread that
+	// ends as it wakes, because the interpreter is finalized, passes it on: the thread
+	// that finalizes the interpreter can need it. One of the program's stays locked, as
+	// in CPython, where a thread that wants it then gets a PythonFinalizationError.
+	native bool
 }
 
 // Lock a mutex with an optional timeout and additional options. See
@@ -439,6 +445,7 @@ func _PyMutex_LockTimed(ts *ThreadState, m *PyMutex, timeout PyTime_t, flags _Py
 	entry := &mutex_entry{
 		time_to_be_fair: now + TIME_TO_BE_FAIR_NS,
 		handed_off:      0,
+		native:          flags&_PY_LOCK_PYTHONLOCK == 0,
 	}
 
 	spin_count := 0
@@ -955,10 +962,14 @@ func (wait *wait_entry) leave(bucket *Bucket) {
 			bucket.num_waiters--
 		}
 	})
-	entry, ok := wait.park_arg.(*mutex_entry)
-	if !unparked || !ok {
-		return
+	if entry, ok := wait.park_arg.(*mutex_entry); unparked && ok {
+		wait.passOn(entry)
 	}
+}
+
+// passOn gives the mutex that has woken a thread, which ends without it, to the next
+// waiter.
+func (wait *wait_entry) passOn(entry *mutex_entry) {
 	// If another thread has the mutex, that one wakes the next.
 	m := (*PyMutex)(wait.addr) // _bits is its only field
 	if entry.handed_off != 0 || _PyMutex_LockTimed(nil, m, 0, _Py_LOCK_DONT_DETACH) == PY_LOCK_ACQUIRED {
@@ -1021,7 +1032,7 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 
 	bucket := &buckets[uintptr(addr)%NUM_BUCKETS]
 
-	parked := false
+	parked, woken := false, false
 	with_lock(&bucket.mutex, func() {
 		if !atomic_memcmp(addr, expected, size) {
 			return
@@ -1036,6 +1047,8 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 	defer func() {
 		if parked {
 			wait.leave(bucket)
+		} else if entry, ok := park_arg.(*mutex_entry); woken && ok && entry.native {
+			wait.passOn(entry)
 		}
 	}()
 
@@ -1084,6 +1097,7 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 
 done:
 	_PySemaphore_Destroy(&wait.sema)
+	woken = res == Py_PARK_OK // until the thread goes on: it may end instead
 	if tstate != nil {
 		if res == Py_PARK_OK {
 			wait.gil.coming.Add(-1) // it runs, and take_gil counts it if it waits
@@ -1092,6 +1106,7 @@ done:
 	} else if e.end != nil && _PyThreadState_MustExit(waiter) {
 		_PyThreadState_HangThread(waiter)
 	}
+	woken = false
 	return res
 }
 

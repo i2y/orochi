@@ -31,7 +31,8 @@ type zstdCompressor struct {
 	compression_level int
 
 	/* Lock to protect the compression context */
-	lock PyMutex
+	lock    PyMutex
+	callCut // guarded by lock
 }
 
 func zstdCompressor_CAST(op Value) *zstdCompressor { return cast[zstdCompressor](op.O) }
@@ -211,9 +212,8 @@ func _zstd_load_c_dict(ts *ThreadState, self *zstdCompressor, dict Value) int {
 		return -1
 	}
 	PyMutex_Lock(ts, &zd.lock)
-	ret := zstd_load_c_impl(ts, self, zd, mod_state, type_)
-	PyMutex_Unlock(&zd.lock)
-	return ret
+	defer PyMutex_Unlock(&zd.lock) // the thread may end in the call (zlibLeaveCall)
+	return zstd_load_c_impl(ts, self, zd, mod_state, type_)
 }
 
 const zstd_ZstdCompressor_new__doc__ = "ZstdCompressor(level=None, options=None, zstd_dict=None)\n" +
@@ -452,6 +452,12 @@ func zstd_ZstdCompressor_compress_impl(ts *ThreadState, self *zstdCompressor, da
 
 	/* Thread-safe code */
 	PyMutex_Lock(ts, &self.lock)
+	defer PyMutex_Unlock(&self.lock) // the thread may end in the call (zlibLeaveCall)
+	if !self.check(ts) {
+		return NULL
+	}
+	whole := false
+	defer self.end(&whole)
 
 	/* Compress */
 	var ret Value
@@ -462,7 +468,7 @@ func zstd_ZstdCompressor_compress_impl(ts *ThreadState, self *zstdCompressor, da
 	}
 
 	zstd_compress_done(self, ret, mode)
-	PyMutex_Unlock(&self.lock)
+	whole = true
 
 	return ret
 }
@@ -528,11 +534,17 @@ func zstd_ZstdCompressor_flush_impl(ts *ThreadState, self *zstdCompressor, mode 
 
 	/* Thread-safe code */
 	PyMutex_Lock(ts, &self.lock)
+	defer PyMutex_Unlock(&self.lock) // the thread may end in the call (zlibLeaveCall)
+	if !self.check(ts) {
+		return NULL
+	}
+	whole := false
+	defer self.end(&whole)
 
 	ret := zstd_compress_lock_held(ts, self, nil, zstd.EndDirective(mode))
 
 	zstd_compress_done(self, ret, mode)
-	PyMutex_Unlock(&self.lock)
+	whole = true
 
 	return ret
 }
@@ -581,6 +593,10 @@ const zstd_ZstdCompressor_set_pledged_input_size__doc__ = "set_pledged_input_siz
 func zstd_ZstdCompressor_set_pledged_input_size_impl(ts *ThreadState, self *zstdCompressor, size uint64) Value {
 	/* Thread-safe code */
 	PyMutex_Lock(ts, &self.lock)
+	if !self.check(ts) {
+		PyMutex_Unlock(&self.lock)
+		return NULL
+	}
 
 	/* Check the current mode */
 	if self.last_mode != int(zstd.E_end) {
