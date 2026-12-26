@@ -1231,7 +1231,13 @@ func _PySequence_IterSearch(ts *ThreadState, seq, obj Value, operation int) int 
 			}
 			break
 		}
-		cmp := PyObject_RichCompareBool(ts, item, obj, Py_EQ)
+		var cmp int
+		if item.isInlineFloat() && Py_TYPE(it) == &_PyMemoryIter_Type {
+			// orochi: every item of a memoryview is a new object.
+			cmp = richCompareNewItem(ts, item, obj)
+		} else {
+			cmp = PyObject_RichCompareBool(ts, item, obj, Py_EQ)
+		}
 		if cmp < 0 {
 			return -1
 		}
