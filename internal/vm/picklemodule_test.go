@@ -1156,3 +1156,16 @@ for convert in bytes, bytearray, memoryview:
         except Exception as e: print(type(e).__name__, e)
 `)
 }
+
+// TestPickleArgumentsOfTheWrongType compares the messages for an encoding and
+// errors that are no str with CPython's.
+func TestPickleArgumentsOfTheWrongType(t *testing.T) {
+	checkSameAsCPython(t, `
+import io, pickle
+for f in (lambda **k: pickle.loads(b'N.', **k), lambda **k: pickle.load(io.BytesIO(b'N.'), **k), lambda **k: pickle.Unpickler(io.BytesIO(b'N.'), **k)):
+    for name in 'encoding', 'errors':
+        for v in None, 5, b'x':
+            try: f(**{name: v})
+            except TypeError as e: print(e)
+`)
+}
