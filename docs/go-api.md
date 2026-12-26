@@ -179,6 +179,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     budgets"); inside a `Run`, `Thread.Traceback(e)` formats and caches one on demand.
   - `Raise(excType, msg)` builds one for a host function to return. An `ErrorType` makes one without
     a `Thread` (see "Host functions and modules").
+- Memory: `Buffer(obj, writable)` gives the memory of an object with the buffer protocol without a
+  copy (see "Buffers").
 - Blocking: `Detach(fn func())` runs `fn` without the GIL, so that other Python threads run while
   Go code blocks (see "Blocking in Go code: Detach").
 - Budget: `SetMaxSteps(n)` and `Steps()`, the step budget of the Run and the steps it has taken
@@ -456,6 +458,8 @@ own at the first use: `Bind`, `Type`, or the import of a host module that has th
   `"__call__"`.
 - **`with`:** `Enter` returns the target of `as`, which is the instance itself without `Enter`. `Exit` gets
   the exception that ended the block, or `None`, and returns whether it is handled.
+- **Buffers:** `Buffer` returns `NewBuffer(slice, writable, shape...)`, the memory that `memoryview(v)`
+  shows: see "Buffers". The class must have `Owned`.
 - **`ClassOf[T](t)` and `Thread.Self()`** return the class and the instance whose function `t` is for. A
   function of a class cannot name the package variable that holds the class: Go refuses that as an
   initialization cycle.
@@ -464,6 +468,27 @@ own at the first use: `Bind`, `Type`, or the import of a host module that has th
 thread that uses the instance. That may not be the goroutine of the `Run` that bound it. The Go
 code of the host must not change a bound value without the GIL: it changes it with a `Thread` of
 the interpreter (in a `Run` or a host function), or after the binding's end.
+
+### Buffers
+
+`Thread.Buffer(obj, writable)` returns a `*Buffer`, the memory of a `bytes`, a `bytearray`, a
+`memoryview`, an `array.array`, an `mmap` or an instance of a class with `ClassDef.Buffer`.
+
+- **What it has:** `Bytes()`, `Format()` (as the `struct` module writes it), `ItemSize()` and `Shape()`.
+  `BufferOf[float64](b)` returns the items as a slice. It is a `TypeError` when the format is another
+  one, or in the byte order of another machine, and a `BufferError` when the memory is not aligned.
+- **What is refused:** an object without the buffer protocol, with `TypeError`; one that cannot be changed,
+  when `writable` is true, and memory with gaps, such as `memoryview(b)[::2]`, with `BufferError`.
+- **How long it lasts:** until `Release`, or until the host function or the `Run` of the `Thread`
+  returns. Meanwhile a `bytearray` or an `array` cannot change its size (`BufferError`). The slices must
+  not be used later: that is a mistake which Go does not notice, and with an `mmap` that is closed
+  it ends the process. The work of an `AsyncFunc` runs after its start has returned, so it needs a copy.
+- **Other threads:** the function of `Detach` may use the slices. Other Python threads can change the
+  memory at the same time, as with a function of a C extension.
+
+`NewBuffer(data, writable, shape...)` is the other direction, for `ClassDef.Buffer`. A `memoryview` keeps
+the Go slice alive, after the end of the binding too. When Go code appends to the slice and Go moves
+it, the views that exist have the old items.
 
 ### Blocking in Go code: Detach
 

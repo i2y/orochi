@@ -188,6 +188,38 @@ divide := orochi.Func("divide", func(t *orochi.Thread, args orochi.Args) (orochi
 
 Without a `Signature`, `args.Keyword` reads the keyword arguments. With one, `args` has a value for each declared parameter, and no keywords.
 
+### Large data without a copy
+
+A list of a million floats becomes a Go slice one item at a time. For large data, take the memory of the object itself with `Buffer`: that of `bytes`, a `bytearray`, an `array.array`, a `memoryview` or an `mmap`.
+
+```go
+normalize := orochi.Func("normalize", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+	buf, err := t.Buffer(args.Arg(0), true) // true: the function changes it
+	if err != nil {
+		return orochi.None, err
+	}
+	defer buf.Release()
+	values, err := orochi.BufferOf[float64](buf) // a TypeError unless the items are float64s
+	if err != nil {
+		return orochi.None, err
+	}
+	t.Detach(func() {
+		top := slices.Max(values)
+		for i := range values {
+			values[i] /= top
+		}
+	})
+	return orochi.None, nil
+}).Signature("values, /")
+```
+
+```python
+data = array.array("d", [1.0, 2.0, 4.0])
+host.normalize(data)      # data is now array('d', [0.25, 0.5, 1.0])
+```
+
+`buf.Bytes()` is the memory as bytes, and `buf.Format()` and `buf.Shape()` describe the items. Do not use the slices after `Release`. A buffer that you do not release ends when the function returns.
+
 ### Go code that blocks
 
 While a host function runs, it holds the interpreter's lock, and the other Python threads of that interpreter wait. When your function waits for something slow, such as the network, a disk or a channel, release the lock around the wait with `Detach`:
@@ -428,6 +460,25 @@ var vecClass = orochi.NewClass(orochi.ClassDef[vec]{
 - **`Equal`, `Compare` and `Hash`** are for two objects of the class. `Compare` returns a number as `cmp.Compare` does, and gives `<`, `<=`, `>`, `>=`, and `==` when there is no `Equal`. An object with a comparison can be a key of a `dict` only with `Hash`. To compare with objects of other types, put `==`, `<` and so on into `Operators`.
 - **`Call`** makes `obj(...)` work. It is written as a method is.
 - **`Exit`**, with `Enter` if you like, makes `with obj as x:` work. Without `Enter`, `x` is the object itself.
+
+### Memory for `memoryview`
+
+A class with `Buffer` lends a Go slice to Python code, which reads and changes the items without a copy, through `memoryview` and everything else that takes a bytes-like object:
+
+```go
+Buffer: func(t *orochi.Thread, g *grid) (*orochi.Buffer, error) {
+	return orochi.NewBuffer(g.cells, true, g.rows, g.columns), nil // true: writable
+},
+```
+
+```python
+m = memoryview(grid)     # m.shape == (rows, columns), m.format == 'd'
+m[0, 1] = 2.5
+```
+
+The class must be `Owned`, because a `memoryview` can live longer than the object it came from.
+
+### The class and the object inside a function
 
 Inside a function of a class, `orochi.ClassOf[T](t)` is the class, and `t.Self()` is the object whose function was called. Go does not let the functions name `vecClass`, because the variable is not set yet.
 

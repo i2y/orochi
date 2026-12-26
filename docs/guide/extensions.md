@@ -134,7 +134,7 @@ Without `Owned`, an object is bound to your Go value only until the thread that 
 
 A function holds the GIL while it runs, as a C function does, so no other Python thread runs. Release it around work that takes longer than about a millisecond, and around every wait, with [`Detach`](go-python.md): then Python threads call your function in parallel, on as many processors as there are. A function that asyncio code should `await` is an [`AsyncFunc`](go-python.md).
 
-A call of a Go function takes between two and nine times as long as a call of a Python function: least for a method of a `Class`, a little more for `Func`, most for `FuncOf`, which converts the arguments by their Go types. So give each call a whole piece of work, a list and not one of its elements.
+A call of a Go function takes between two and nine times as long as a call of a Python function: least for a method of a `Class`, a little more for `Func`, most for `FuncOf`, which converts the arguments by their Go types. So give each call a whole piece of work, a list and not one of its elements. Large numeric data goes back and forth fastest as an `array.array` or a `memoryview`, whose [memory your function uses without a copy](go-python.md#large-data-without-a-copy).
 
 ## A module with Python files
 
