@@ -1544,6 +1544,10 @@ func finalizeLiveObjects(ts *ThreadState, after uint64) {
 // finalizerQueueLen is the number of objects waiting for their finalizers.
 func (fs *finalizerState) finalizerQueueLen() int { return int(fs.nqueued.Load()) }
 
+// FinalizersQueued returns how many objects of the interpreter of ts wait for their
+// finalizers, for the tests of the embedding API. The caller needs no GIL.
+func FinalizersQueued(ts *ThreadState) int { return ts.interp.fin.finalizerQueueLen() }
+
 // finalizeCollected runs the finalizers that a collection queued, as
 // gc.collect() does: while finalizers run, the objects they release are
 // collected again, which queues the finalizers of the objects that those

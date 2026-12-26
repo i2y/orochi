@@ -213,9 +213,21 @@ finally:
 			}
 			// The call of ready has kept the GIL, so the thread gives it up in the
 			// wait and not before.
-			waitDetached(<-started)
-			runtime.GC()
-			waitGoFinalizers(t)
+			ts := <-started
+			waitDetached(ts)
+			// One collection can leave some of the objects D for the next one: those
+			// that the look of the idle interpreter at its objects meets while Go marks.
+			for start := time.Now(); ; {
+				runtime.GC()
+				waitGoFinalizers(t)
+				if tc.name == "finalizer" || vm.FinalizersQueued(ts) >= 100 {
+					break
+				}
+				if time.Since(start) > hangTime {
+					cancel()
+					t.Fatalf("%d finalizers are queued, want 100: %v", vm.FinalizersQueued(ts), <-done)
+				}
+			}
 			cancel()
 			var err error
 			mustReturn(t, "the Run", func() { err = <-done })
