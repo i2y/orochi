@@ -27,6 +27,7 @@ import (
 
 	"github.com/i2y/orochi"
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/gobuild"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -161,20 +162,6 @@ func TestReportEncodings(t *testing.T) {
 	}
 }
 
-// TestDefaultGoVersion checks that the go version of the module of a build
-// without a checkout is that of orochi's go.mod, which the version of orochi
-// that the module requires has: a lower one is refused by the go command
-// ("requires go >= ...").
-func TestDefaultGoVersion(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := goDirective(data); got != defaultGoVersion {
-		t.Errorf("defaultGoVersion is %q, and the go version of go.mod is %q", defaultGoVersion, got)
-	}
-}
-
 // TestArgs checks the command lines that the command refuses.
 func TestArgs(t *testing.T) {
 	for _, args := range [][]string{
@@ -198,6 +185,9 @@ func TestArgs(t *testing.T) {
 		{"-path", "", "-o", "app", "a.py"},
 		{"-version", "-data", "x"},
 		{"-data", "x", "-report", "a.py"},
+		{"-version", "-with", "example.com/x"},
+		{"-with", "example.com/x", "-report", "a.py"},
+		{"-with", "x", "-o", "app", "a.py"},
 		{"-data", "", "-o", "app", "a.py"},
 	} {
 		var stdout, stderr bytes.Buffer
@@ -215,7 +205,7 @@ func TestVersion(t *testing.T) {
 	if status := run([]string{"-version"}, &stdout, &stderr, nil); status != 0 || stderr.Len() != 0 {
 		t.Fatalf("exit status %d, stderr %q", status, stderr.String())
 	}
-	v, _ := orochiVersion()
+	v, _ := gobuild.Version()
 	if got, want := stdout.String(), "orochi-compile "+v+"\n"; got != want || v == "" || v == "(unknown)" {
 		t.Errorf("stdout %q, want %q", got, want)
 	}
@@ -245,7 +235,7 @@ func TestPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	goMod := fmt.Sprintf("module pkgtest\n\ngo %s\n\nrequire %s v0.0.0-00010101000000-000000000000\n\nreplace %s => %s\n",
-		goDirective(repoMod), orochiModule, orochiModule, strconv.Quote(repo))
+		gobuild.GoDirective(repoMod), orochiModule, orochiModule, strconv.Quote(repo))
 	goSum, err := os.ReadFile(filepath.Join(repo, "go.sum"))
 	if err != nil {
 		t.Fatal(err)
@@ -546,6 +536,49 @@ func TestBinary(t *testing.T) {
 				checkCounts(t, counts, pkgCompiled, func() { binary() })
 			}
 		})
+	}
+}
+
+// TestBinaryExtension builds a binary with extension modules written in Go
+// (-with), which its functions, compiled and not, call.
+func TestBinaryExtension(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a binary")
+	}
+	root := tempDir(t)
+	src := filepath.Join(root, "src")
+	if err := os.Mkdir(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, src, "app.py", `import sys
+
+import fastgeo
+import shapes
+
+
+def scaled(n: int) -> int:
+    return n * shapes.corners
+
+
+def main():
+    p = fastgeo.Point(6, 7)
+    print(scaled(fastgeo.area(p.x, p.y)), fastgeo.__spec__.origin, 'fastgeo' in sys.builtin_module_names)
+
+
+main()
+`)
+	app := filepath.Join(root, "app")
+	const extension = "../orochi-build/testdata/fastgeo"
+	var stderr bytes.Buffer
+	status := run([]string{"-o", app, "-orochi", repoRoot(t), "-with", extension, "-with", extension + "/shapes", filepath.Join(src, "app.py")}, io.Discard, &stderr, buildEnv())
+	if status != 0 {
+		t.Fatalf("orochi-compile -o -with: exit status %d\n%s", status, stderr.String())
+	}
+	cmd := cpytest.Child(t, app)
+	cmd.Env = childEnv()
+	out, err := cmd.CombinedOutput()
+	if want := "168 embedded False\n"; err != nil || string(out) != want {
+		t.Errorf("the binary printed %q, %v, want %q", out, err, want)
 	}
 }
 

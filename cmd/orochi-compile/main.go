@@ -90,6 +90,10 @@
 // no package asks for an exact version of it. A virtual environment under the
 // root is not part of the program; its packages come with -path only.
 //
+// -with puts an extension module written in Go into the binary of -o, as
+// orochi-build puts it into the orochi command (cmd/orochi-build): the package
+// is one with a variable Module, the *orochi.Module.
+//
 // orochi-compile builds the binary with the go command, which must be on
 // PATH, and the environment it runs in: go build -mod=mod -trimpath, in a
 // temporary module that it removes afterwards, with the generated package,
@@ -136,6 +140,10 @@
 //		put a file, a folder or the files of a pattern ("static/*.css")
 //		under the program's root into the binary of -o; the flag may be
 //		given more than once
+//	-with package
+//		put the extension module written in Go that the package has into
+//		the binary of -o: its import path, with @version or without, or
+//		its directory (./fastgeo); the flag may be given more than once
 //	-orochi dir
 //		build the binary with the checkout of github.com/i2y/orochi in
 //		dir, by a replace directive: the checkout that orochi-compile was
@@ -167,10 +175,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime/debug"
-	"strings"
 
-	"github.com/i2y/orochi/internal/version"
+	"github.com/i2y/orochi/internal/gobuild"
 )
 
 // config is what the command line asks for.
@@ -182,12 +188,13 @@ type config struct {
 	orochi   string // -orochi
 	work     bool
 	counters bool
-	entry    string   // app.py
-	record   string   // -record
-	types    string   // -types
-	args     []string // the arguments of app.py (-record)
-	paths    []string // -path, in the order of the command line
-	data     []string // -data
+	entry    string               // app.py
+	record   string               // -record
+	types    string               // -types
+	args     []string             // the arguments of app.py (-record)
+	paths    []string             // -path, in the order of the command line
+	data     []string             // -data
+	with     []*gobuild.Extension // -with
 
 	// printVersion is -version: print the version and do nothing else.
 	printVersion bool
@@ -197,7 +204,7 @@ type config struct {
 	command string
 
 	// version is the version of the module github.com/i2y/orochi that the
-	// command was built from (orochiVersion), and fetchable says whether
+	// command was built from (gobuild.Version), and fetchable says whether
 	// the go command can fetch the module at that version.
 	version   string
 	fetchable bool
@@ -211,13 +218,14 @@ type config struct {
 // parseArgs reads the command line args. The flags may come before and
 // after the entry script.
 func parseArgs(args []string, stderr io.Writer) (*config, error) {
-	cfg := &config{command: commandLine(args), stderr: stderr}
+	cfg := &config{command: gobuild.CommandLine("orochi-compile", args), stderr: stderr}
+	var withs []string // -with
 	flags := flag.NewFlagSet("orochi-compile", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: orochi-compile -report app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -out dir [-pkg name] [-counters] app.py")
-		fmt.Fprintln(stderr, "       orochi-compile -o file [-path dir]... [-data files]... [-orochi dir] [-work] [-counters] app.py")
+		fmt.Fprintln(stderr, "       orochi-compile -o file [-path dir]... [-data files]... [-with package]... [-orochi dir] [-work] [-counters] app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -record file app.py [args...]")
 		fmt.Fprintln(stderr, "       orochi-compile -version")
 		flags.PrintDefaults()
@@ -245,6 +253,10 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		cfg.data = append(cfg.data, name)
 		return nil
 	})
+	flags.Func("with", "put the extension module written in Go that the `package` has (its import path, with @version or without, or its directory) into the binary of -o; may be given more than once", func(arg string) error {
+		withs = append(withs, arg)
+		return nil
+	})
 	flags.BoolVar(&cfg.printVersion, "version", false, "print the version of orochi-compile and exit")
 	var positional []string
 	for {
@@ -264,7 +276,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		}
 	}
 	if cfg.printVersion {
-		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters || cfg.record != "" || cfg.types != "" || cfg.paths != nil || cfg.data != nil {
+		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters || cfg.record != "" || cfg.types != "" || cfg.paths != nil || cfg.data != nil || withs != nil {
 			return nil, errors.New("-version takes no other flags and no script")
 		}
 		return cfg, nil
@@ -290,53 +302,23 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		return nil, errors.New("-path is for the build of -o")
 	case cfg.data != nil && cfg.binary == "":
 		return nil, errors.New("-data is for the build of -o")
+	case withs != nil && cfg.binary == "":
+		return nil, errors.New("-with is for the build of -o")
 	case cfg.counters && cfg.binary == "" && cfg.out == "":
 		return nil, errors.New("-counters is for -out and -o")
 	case cfg.types != "" && cfg.record != "":
 		return nil, errors.New("-types is for -report, -out and -o")
 	}
 	cfg.entry = positional[0]
+	var err error
+	if cfg.with, err = gobuild.ParseExtensions(withs); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 
-// shellQuote returns word as a shell word: itself if it is made of
-// letters, digits and -_./,=:+@% only, and else in single quotes, in which
-// each single quote of word becomes these four characters:
-//
-//	'\''
-func shellQuote(word string) string {
-	if word != "" && !strings.ContainsFunc(word, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_./,=:+@%", r))
-	}) {
-		return word
-	}
-	return "'" + strings.ReplaceAll(word, "'", `'\''`) + "'"
-}
-
-// commandLine returns args as the command line of orochi-compile, each
-// quoted as a shell word where it needs to be.
-func commandLine(args []string) string {
-	words := []string{"orochi-compile"}
-	for _, arg := range args {
-		words = append(words, shellQuote(arg))
-	}
-	return strings.Join(words, " ")
-}
-
-// orochiVersion returns the version of the module github.com/i2y/orochi
-// that the command was built from (version.Describe), and whether the go
-// command can fetch the module at that version: not for "(devel)", the
-// version in the module itself without version control information, for
-// a version that version control marks +dirty, or for a replaced module.
-func orochiVersion() (v string, fetchable bool) {
-	info, _ := debug.ReadBuildInfo()
-	mod := version.Find(info)
-	v = version.Describe(mod)
-	return v, mod != nil && mod.Replace == nil && strings.HasPrefix(mod.Version, "v") && !strings.HasSuffix(mod.Version, "+dirty")
-}
-
 // orochiModule is the path of orochi's module.
-const orochiModule = version.Module
+const orochiModule = gobuild.Module
 
 // run runs the command with the command line args and returns its exit
 // status.
@@ -349,7 +331,7 @@ func run(args []string, stdout, stderr io.Writer, env []string) int {
 		fmt.Fprintln(stderr, "orochi-compile:", err)
 		return 2
 	}
-	cfg.version, cfg.fetchable = orochiVersion()
+	cfg.version, cfg.fetchable = gobuild.Version()
 	if cfg.printVersion {
 		fmt.Fprintln(stdout, "orochi-compile", cfg.version)
 		return 0
