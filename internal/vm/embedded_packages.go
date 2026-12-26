@@ -362,5 +362,5 @@ func embeddedPackagesFindDistributions(ts *ThreadState, self Value, args *TupleO
 	if dirs := cast[embeddedPackagesFinder](self.O).dirs; !dirs.IsNULL() {
 		return PyObject_CallFunctionObjArgs(ts, PyDict_GetItemString(ts, globals, "_find_program_distributions"), dirs, context)
 	}
-	return PyObject_CallOneArg(ts, find, context)
+	return PyObject_CallFunctionObjArgs(ts, find, context, PyBool_FromLong(cast[embeddedPackagesFinder](self.O).first))
 }

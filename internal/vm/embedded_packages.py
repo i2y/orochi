@@ -24,12 +24,14 @@ class _EmbeddedDistribution(_metadata.Distribution):
         return _EmbeddedTraversable(_embedded_root, self._parent).joinpath(path)
 
 
-def _find_distributions(context=None):
+def _find_distributions(context, first):
     # A search of given directories finds the packages with the directory of the
     # standard library, in which theirs is. So pip, which asks for one entry of
     # sys.path after the other, sees them installed outside of the environment.
     # A package of the same name that an import finds first, because it is on
-    # sys.path, hides the one here.
+    # sys.path, hides the one here. In a search without directories it comes
+    # before the one here by itself, unless this finder is before the PathFinder
+    # (first).
     given = context is not None and 'path' in vars(context)
     if given and _os.path.dirname(_embedded_root) not in context.path:
         return
@@ -42,7 +44,7 @@ def _find_distributions(context=None):
             found = _metadata.Prepared.normalize(dist.metadata['Name'])
             if name is not None and name != found:
                 continue
-            if given and any(_metadata.MetadataPathFinder.find_distributions(
+            if (given or first) and any(_metadata.MetadataPathFinder.find_distributions(
                     _metadata.DistributionFinder.Context(name=found))):
                 continue
             yield dist

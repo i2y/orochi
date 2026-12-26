@@ -46,8 +46,8 @@ func (m *Module) Name() string {
 	return m.name
 }
 
-// WithFiles adds Python files to the module and returns it, for an extension that is
-// a Python package with a part in Go, such as fastgeo with the module
+// WithFiles returns a module like m that comes with Python files, for an extension
+// that is a Python package with a part in Go, such as fastgeo with the module
 // fastgeo._native:
 //
 //	//go:embed all:python
@@ -64,9 +64,9 @@ func (m *Module) Name() string {
 // The pattern of go:embed needs all:, as it leaves out the names that begin with _
 // otherwise, and so __init__.py.
 //
-// WithFiles is called once, before the module is used. It panics when dir has no
-// package, when a folder with the name of a package has no __init__.py, and when a
-// package has the name of the module, which would hide it. New fails for two modules
+// WithFiles panics when m has files already, when dir has no package, when a folder
+// with the name of a package has no __init__.py, and when a package has the name of
+// the module, which would hide it. New fails for two modules
 // with one package, and for a package with the name of a module of the standard
 // library.
 func (m *Module) WithFiles(files fs.FS, dir string) *Module {
@@ -113,8 +113,9 @@ func (m *Module) WithFiles(files fs.FS, dir string) *Module {
 	if len(names) == 0 {
 		invalid("%s has no Python package: %s", dir, hint)
 	}
-	m.files = &vm.PackageSet{Dir: "orochi-" + names[0], Files: sub, Names: names}
-	return m
+	with := *m
+	with.files = &vm.PackageSet{Dir: "orochi-" + names[0], Files: sub, Names: names}
+	return &with
 }
 
 // Packages returns the names of the top-level packages and modules in the files of

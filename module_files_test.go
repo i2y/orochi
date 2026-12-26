@@ -95,9 +95,10 @@ print('ok', flush=True)
 func TestModuleFilesPath(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"package/geo/__init__.py": "where = 'path'\n",
-		"module/geo.py":           "where = 'path module'\n",
-		"source/geo/geo.go":       "package geo\n",
+		"package/geo/__init__.py":              "where = 'path'\n",
+		"package/geo-2.0.0.dist-info/METADATA": "Metadata-Version: 2.1\nName: geo\nVersion: 2.0.0\n",
+		"module/geo.py":                        "where = 'path module'\n",
+		"source/geo/geo.go":                    "package geo\n",
 	} {
 		file := filepath.Join(dir, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -107,13 +108,13 @@ func TestModuleFilesPath(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for folder, want := range map[string]string{"package": "path", "module": "path module", "source": "files", "missing": "files"} {
+	for folder, want := range map[string]string{"package": "path 2.0.0", "module": "path module 1.2.0", "source": "files 1.2.0", "missing": "files 1.2.0"} {
 		var out bytes.Buffer
 		it, err := New(Options{Stdlib: stdlib.FS, Path: []string{filepath.Join(dir, folder)}, Modules: []*Module{filesModule()}, Stdout: &out})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := it.Exec(context.Background(), "import geo\nprint(geo.where, flush=True)"); err != nil || out.String() != want+"\n" {
+		if err := it.Exec(context.Background(), "import geo\nfrom importlib.metadata import distributions, version\nassert [d.name for d in distributions()].count('geo') == 1\nprint(geo.where, version('geo'), flush=True)"); err != nil || out.String() != want+"\n" {
 			t.Errorf("%s: %q, %v, want %q", folder, out.String(), err, want)
 		}
 		if err := it.Close(); err != nil {
