@@ -1108,3 +1108,20 @@ def check(args):
 for name in NAMES:
     print(name, check(globals()[name + '_args']))
 `
+
+// TestSubOfManyMatches compares re.subn around the numbers of matches at which it makes
+// room for more pieces, with CPython's.
+func TestSubOfManyMatches(t *testing.T) {
+	checkSameAsCPython(t, `
+import re, zlib
+def f(m): return m[0].upper() if m.start() % 3 else ''
+for n in 0, 1, 511, 512, 513, 1023, 1024, 1025, 2048, 2049, 5000:
+    for s in 'ab' * n + 'c', 'a\xe9' * n, b'ab' * n + b'c':
+        for repl in 'xyz', '', r'<\g<0>\1>', f:
+            if isinstance(s, bytes) and isinstance(repl, str): repl = repl.encode()
+            if isinstance(s, bytes) and callable(repl): repl = lambda m: m[0] * 2
+            for count in 0, -1, 1, 511, 512, 513, 1024, 1025, 3000:
+                r, k = re.subn(b'(a)' if isinstance(s, bytes) else '(a)', repl, s, count=count)
+                print(n, count, k, len(r), zlib.crc32(r if isinstance(r, bytes) else r.encode()))
+`)
+}

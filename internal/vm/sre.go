@@ -2047,6 +2047,37 @@ func template_is_literal(ts *ThreadState, ptemplate Value) bool {
 	return literal
 }
 
+// sub_room returns the number of matches after which pattern_subx looks again, when it
+// has replaced n of at most count (0 for all): there it ends, or sub_grow makes room
+// for the pieces of the matches up to the next look.
+func sub_room(n, count int) int {
+	room := max(2*n, 512)
+	if count != 0 {
+		room = min(room, count)
+	}
+	return room
+}
+
+// sub_grow returns items with room for need more. The text decides how many there
+// are, so they ask for their memory first. It returns nil with an exception set.
+func sub_grow[T any](ts *ThreadState, items []T, need int) []T {
+	var item T
+	if _PyIter_CheckBounds(ts, 0) != 0 || largeRefused(ts, (len(items)+need)*int(unsafe.Sizeof(item))) {
+		return nil
+	}
+	return slices.Grow(items, need)
+}
+
+// sub_join_bytes joins the pieces of a result with joiner, both of bytes.
+func sub_join_bytes(ts *ThreadState, joiner Value, pieces []Value) Value {
+	if largeRefused(ts, len(pieces)*sizeofValue) {
+		return NULL
+	}
+	list := PyList_New(0)
+	list.ObItem = append(list.ObItem, pieces...)
+	return PyBytes_Join(ts, joiner, list.value())
+}
+
 func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 	self *PatternObject,
 	ptemplate Value,
@@ -2070,8 +2101,8 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 	var match Value
 	var status int
 	var n int
-	var i, b, e int
-	var filter_type int
+	var i, b, e, filter_type int
+	most := 2 // the most pieces that one match adds
 
 	if PyCallable_Check(ptemplate) {
 		/* sub/subn takes either a function or a template */
@@ -2109,14 +2140,22 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 				return pattern_subx_ascii(ts, self, &state, asStr(filter), asStr(string_), count, subn)
 			}
 		case TEMPLATE:
-			flat = template_is_str(_TemplateObject_CAST(filter))
+			flat, most = template_is_str(_TemplateObject_CAST(filter)), 1+_TemplateObject_CAST(filter).chunks
 		}
 	}
 
 	n = 0
 	i = 0
 
-	for count == 0 || n < count {
+	for room := sub_room(0, count); ; {
+		if n >= room {
+			if room = sub_room(n, count); n >= room {
+				break
+			}
+			if pieces = sub_grow(ts, pieces, (room-n)*most+1); pieces == nil {
+				goto error
+			}
+		}
 
 		state_reset(&state)
 
@@ -2179,11 +2218,8 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 		if !Is(item, Py_None) {
 			pieces = append(pieces, item)
 		}
-
-		i = e
-		n = n + 1
-		state.must_advance = b2i(state.ptr == state.start)
-		state.start = state.ptr
+		i, n = e, n+1
+		state.must_advance, state.start = b2i(state.ptr == state.start), state.ptr
 	}
 
 	/* get segment following last match */
@@ -2207,9 +2243,9 @@ func pattern_subx(ts *ThreadState, module_state *_sremodulestate,
 		item = joiner
 	} else {
 		if state.isbytes != 0 {
-			list := PyList_New(0)
-			list.ObItem = append(list.ObItem, pieces...)
-			item = PyBytes_Join(ts, joiner, list.value())
+			// orochi: C has the list already; here it is made of the pieces,
+			// which asks for its memory.
+			item = sub_join_bytes(ts, joiner, pieces)
 		} else {
 			item = _PyUnicode_JoinArray(ts, joiner, pieces)
 		}
@@ -2240,7 +2276,16 @@ func pattern_subx_ascii(ts *ThreadState, self *PatternObject, state *SRE_STATE, 
 	total := 0
 	i := 0
 	n := 0
-	for count == 0 || n < count {
+	for room := sub_room(0, count); ; {
+		if n >= room {
+			if room = sub_room(n, count); n >= room {
+				break
+			}
+			if spans = sub_grow(ts, spans, (room-n)*2); spans == nil {
+				state_fini(ts, state)
+				return NULL
+			}
+		}
 		state_reset(state)
 		state.ptr = state.start
 		status := sre_search(ts, state, PatternObject_GetCode(self))
@@ -2257,15 +2302,11 @@ func pattern_subx_ascii(ts *ThreadState, self *PatternObject, state *SRE_STATE, 
 			return NULL
 		}
 		spans = append(spans, i, state.start)
-		total += state.start - i
-		i = state.ptr
-		n++
-		state.must_advance = b2i(state.ptr == state.start)
-		state.start = state.ptr
+		total, i, n = total+state.start-i, state.ptr, n+1
+		state.must_advance, state.start = b2i(state.ptr == state.start), state.ptr
 	}
-	total += state.endpos - i
 	state_fini(ts, state)
-
+	total += state.endpos - i
 	var item Value
 	switch {
 	case n == 0:
