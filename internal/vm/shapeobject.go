@@ -68,6 +68,15 @@ func shapeKeyEq(k, key *StrObject) bool {
 	return unicode_eq(k, key)
 }
 
+// attrNameActs reports whether name is of a subclass of str with a __hash__ or
+// __eq__ of its own. A dict decides by them which attribute has that name, so
+// an instance has no shape storage where such a name is looked up or set.
+func attrNameActs(name *StrObject) bool {
+	t := name.ObType
+	return t != &PyUnicode_Type &&
+		(!isFunc(t.TpHash, PyUnicode_Type.TpHash) || !isFunc(t.TpRichcompare, PyUnicode_Type.TpRichcompare))
+}
+
 // shapeTransition is one addition edge of a shape.
 type shapeTransition struct {
 	key  *StrObject
