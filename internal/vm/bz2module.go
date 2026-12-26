@@ -28,8 +28,8 @@
 //     types have one.
 //   - The lock of a compressor or decompressor object is a zlibLock
 //     (zlibmodule.go's translation of PyThread_type_lock). ACQUIRE_LOCK
-//     and RELEASE_LOCK are like zlibmodule.go's ENTER_ZLIB and
-//     LEAVE_ZLIB. Py_BEGIN_ALLOW_THREADS and Py_END_ALLOW_THREADS are
+//     is like zlibmodule.go's ENTER_ZLIB, and zlibLeaveCall, in a deferred
+//     call, is RELEASE_LOCK. Py_BEGIN_ALLOW_THREADS and Py_END_ALLOW_THREADS are
 //     PyEval_SaveThread and PyEval_RestoreThread of the thread state of
 //     the caller. libbzip2 does not allocate with Python's allocator, so
 //     BZ2_Malloc and BZ2_Free have no counterpart.
@@ -205,13 +205,17 @@ flush() method to finish the compression process.
 func _bz2_BZ2Compressor_compress_impl(ts *ThreadState, self *BZ2Compressor, data *Py_buffer) Value {
 	result := NULL
 
-	ACQUIRE_LOCK(ts, self.lock)
+	if !ACQUIRE_LOCK(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 	if self.flushed != 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "Compressor has been flushed")
 	} else {
 		result = bz2compress(ts, self, data.Buf, data.Len, bzip2.BZ_RUN)
 	}
-	RELEASE_LOCK(self.lock)
+	whole = true
 	return result
 }
 
@@ -228,27 +232,23 @@ The compressor object may not be used after this method is called.
 func _bz2_BZ2Compressor_flush_impl(ts *ThreadState, self *BZ2Compressor) Value {
 	result := NULL
 
-	ACQUIRE_LOCK(ts, self.lock)
+	if !ACQUIRE_LOCK(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 	if self.flushed != 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "Repeated call to flush()")
 	} else {
 		self.flushed = 1
 		result = bz2compress(ts, self, nil, 0, bzip2.BZ_FINISH)
 	}
-	RELEASE_LOCK(self.lock)
+	whole = true
 	return result
 }
 
-// ACQUIRE_LOCK and RELEASE_LOCK are _bz2module.c's macros; see the header.
-func ACQUIRE_LOCK(ts *ThreadState, lock *zlibLock) {
-	if zlibAcquireLock(lock, 0) == 0 {
-		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
-		zlibWaitLock(ts, lock)
-		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
-	}
-}
-
-func RELEASE_LOCK(lock *zlibLock) { zlibReleaseLock(lock) }
+// ACQUIRE_LOCK is _bz2module.c's macro; see the header, and ENTER_ZLIB for its result.
+func ACQUIRE_LOCK(ts *ThreadState, lock *zlibLock) bool { return ENTER_ZLIB(ts, lock) }
 
 /*[clinic input]
 @classmethod
@@ -534,7 +534,11 @@ ignored and saved in the unused_data attribute.
 func _bz2_BZ2Decompressor_decompress_impl(ts *ThreadState, self *BZ2Decompressor, data *Py_buffer, max_length int) Value {
 	result := NULL
 
-	ACQUIRE_LOCK(ts, self.lock)
+	if !ACQUIRE_LOCK(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 	if self.eof != 0 {
 		PyErr_SetString(ts, PyExc_EOFError, "End of stream already reached")
 	} else if self.bzerror != 0 {
@@ -544,7 +548,7 @@ func _bz2_BZ2Decompressor_decompress_impl(ts *ThreadState, self *BZ2Decompressor
 	} else {
 		result = bz2decompress(ts, self, data.Buf, data.Len, max_length)
 	}
-	RELEASE_LOCK(self.lock)
+	whole = true
 	return result
 }
 

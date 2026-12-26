@@ -383,13 +383,17 @@ const lzmaCompressor_compress__doc__ = "compress($self, data, /)\n" +
 
 func lzma_LZMACompressor_compress_impl(ts *ThreadState, self *lzmaCompressor, data *Py_buffer) Value {
 	result := NULL
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 	if self.flushed != 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "Compressor has been flushed")
 	} else {
 		result = lzmaCompress(ts, self, data.Buf[:data.Len], lzma.Run)
 	}
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return result
 }
 
@@ -419,7 +423,11 @@ const lzmaCompressor_flush__doc__ = "flush($self, /)\n" +
 
 func lzma_LZMACompressor_flush_impl(ts *ThreadState, self *lzmaCompressor) Value {
 	result := NULL
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 	if self.flushed != 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "Repeated call to flush()")
 	} else {
@@ -430,7 +438,7 @@ func lzma_LZMACompressor_flush_impl(ts *ThreadState, self *lzmaCompressor) Value
 		// compress calls still take their error paths above.
 		self.lzs.End()
 	}
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return result
 }
 
@@ -800,13 +808,17 @@ var lzmaDecompressorDecompressParser = _PyArg_Parser{
 func lzma_LZMADecompressor_decompress_impl(ts *ThreadState, self *lzmaDecompressor,
 	data *Py_buffer, maxLength int) Value {
 	result := NULL
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 	if self.eof != 0 {
 		PyErr_SetString(ts, PyExc_EOFError, "Already at end of stream")
 	} else {
 		result = lzmaDecompress(ts, self, data.Buf[:data.Len], maxLength)
 	}
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return result
 }
 

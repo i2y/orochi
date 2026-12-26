@@ -537,7 +537,25 @@ type zlibLock struct {
 	// __buffer__ or __release_buffer__ method of a zdict (zlibZdictBuffer),
 	// or nil.
 	calling atomic.Pointer[ThreadState]
+	callCut
 }
+
+// callCut says whether a call of a compression or decompression object was cut: its
+// thread ended when it wanted the GIL back, as a daemon thread does once the interpreter
+// is finalized. What the call had read and written is lost, so the object would go on with
+// a hole in its data. The lock of the object guards it.
+type callCut struct{ cut bool }
+
+// check raises RuntimeError and returns false when a call of the object was cut.
+func (c *callCut) check(ts *ThreadState) bool {
+	if c.cut {
+		PyErr_SetString(ts, PyExc_RuntimeError, "a thread has ended in the middle of a call of this object")
+	}
+	return !c.cut
+}
+
+// end notes, in a deferred call, how a call has ended: whole is set at its return.
+func (c *callCut) end(whole *bool) { c.cut = c.cut || !*whole }
 
 // zlibAllocateLock is PyThread_allocate_lock: a new lock, unlocked.
 func zlibAllocateLock() *zlibLock { return &zlibLock{} }
@@ -556,10 +574,20 @@ func zlibAcquireLock(lock *zlibLock, waitflag int) int {
 	return int(_PyMutex_LockTimed(nil, &lock.mu, timeout, _Py_LOCK_DONT_DETACH))
 }
 
-// zlibWaitLock is zlibAcquireLock(lock, 1) for the thread of ts, which has
-// released the GIL: the end of its run ends the wait (runtime_end.go).
+// zlibWaitLock is zlibAcquireLock(lock, 1) for the thread of ts, which releases
+// the GIL for it: the end of its run ends the wait (runtime_end.go), and a
+// thread that ends as it takes the GIL back leaves the lock free (LEAVE_ZLIB).
 func zlibWaitLock(ts *ThreadState, lock *zlibLock) {
+	_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 	_PyMutex_LockTimed(ts, &lock.mu, -1, _PY_LOCK_DETACHED)
+	attached := false
+	defer func() {
+		if !attached {
+			zlibReleaseLock(lock)
+		}
+	}()
+	PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
+	attached = true
 }
 
 // zlibReleaseLock is PyThread_release_lock.
@@ -567,13 +595,18 @@ func zlibReleaseLock(lock *zlibLock) { PyMutex_Unlock(&lock.mu) }
 
 // ENTER_ZLIB takes the lock of a compression or decompression object,
 // dropping the GIL while it waits for it. orochi: C's macro takes the
-// object; this takes its lock and the thread state of the caller.
-func ENTER_ZLIB(ts *ThreadState, lock *zlibLock) {
+// object; this takes its lock and the thread state of the caller. It
+// reports false, with an exception set and without the lock, when a call of
+// the object was cut (callCut).
+func ENTER_ZLIB(ts *ThreadState, lock *zlibLock) bool {
 	if zlibAcquireLock(lock, 0) == 0 {
-		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
 		zlibWaitLock(ts, lock)
-		PyEval_RestoreThread(_save) // Py_END_ALLOW_THREADS
 	}
+	if !lock.check(ts) {
+		zlibReleaseLock(lock)
+		return false
+	}
+	return true
 }
 
 // ENTER_ZLIB_Decompress is ENTER_ZLIB for a zlib.Decompress object. It
@@ -585,8 +618,7 @@ func ENTER_ZLIB_Decompress(ts *ThreadState, lock *zlibLock) bool {
 		PyErr_SetString(ts, PyExc_RuntimeError, "reentrant call of a decompressor from its zdict")
 		return false
 	}
-	ENTER_ZLIB(ts, lock)
-	return true
+	return ENTER_ZLIB(ts, lock)
 }
 
 // zlibZdictBuffer is PyObject_GetBuffer(zdict, view, PyBUF_SIMPLE), called
@@ -607,6 +639,14 @@ func zlibZdictRelease(ts *ThreadState, lock *zlibLock, view *Py_buffer) {
 
 // LEAVE_ZLIB releases the lock of a compression or decompression object.
 func LEAVE_ZLIB(lock *zlibLock) { zlibReleaseLock(lock) }
+
+// zlibLeaveCall is LEAVE_ZLIB in a function that releases the GIL while it holds the lock,
+// which calls it in a defer statement and sets whole when it returns. Its thread may end
+// there, and a finalizer that uses the object would wait for its lock for ever.
+func zlibLeaveCall(lock *zlibLock, whole *bool) {
+	lock.end(whole)
+	zlibReleaseLock(lock)
+}
 
 /* The following parameters are copied from zutil.h, version 0.95 */
 const DEFLATED = 8
@@ -1230,7 +1270,11 @@ func zlib_Compress_compress_impl(ts *ThreadState, self *compobject, cls *TypeObj
 		return NULL
 	}
 
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 
 	self.zst.In = data.Buf[:0:data.Len] // self->zst.next_in = data->buf (orochi: see the header)
 	ibuflen = data.Len
@@ -1277,7 +1321,7 @@ error:
 	OutputBuffer_OnError(&buffer)
 	return_value = NULL
 success:
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return return_value
 }
 
@@ -1370,6 +1414,8 @@ func zlib_Decompress_decompress_impl(ts *ThreadState, self *compobject, cls *Typ
 	if !ENTER_ZLIB_Decompress(ts, self.lock) {
 		return NULL
 	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 
 	self.zst.In = data.Buf[:0:data.Len] // self->zst.next_in = data->buf (orochi: see the header)
 	ibuflen = data.Len
@@ -1445,7 +1491,7 @@ abort:
 	OutputBuffer_OnError(&buffer)
 	return_value = NULL
 success:
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return return_value
 }
 
@@ -1480,7 +1526,11 @@ func zlib_Compress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObject
 		return PyBytes_FromStringAndSizeNULL(ts, 0)
 	}
 
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 
 	self.zst.In = self.zst.In[:0] // self->zst.avail_in = 0
 
@@ -1539,7 +1589,7 @@ error:
 	OutputBuffer_OnError(&buffer)
 	return_value = NULL
 success:
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return return_value
 }
 
@@ -1570,7 +1620,9 @@ func zlib_Compress_copy_impl(ts *ThreadState, self *compobject, cls *TypeObject)
 	/* Copy the zstream state
 	 * We use ENTER_ZLIB / LEAVE_ZLIB to make this thread-safe
 	 */
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB(ts, self.lock) {
+		return NULL
+	}
 	err = return_value.zst.DeflateCopy(&self.zst)
 	switch err {
 	case Z_OK:
@@ -1745,9 +1797,11 @@ func zlib_Decompress_flush_impl(ts *ThreadState, self *compobject, cls *TypeObje
 	if !ENTER_ZLIB_Decompress(ts, self.lock) {
 		return NULL
 	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 
 	if PyObject_GetBuffer(ts, self.unconsumed_tail, &data, PyBUF_SIMPLE) == -1 {
-		LEAVE_ZLIB(self.lock)
+		whole = true
 		return NULL
 	}
 
@@ -1821,7 +1875,7 @@ abort:
 	return_value = NULL
 success:
 	PyBuffer_Release(ts, &data)
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return return_value
 }
 
@@ -2168,13 +2222,17 @@ func zlib_ZlibDecompressor_decompress_impl(ts *ThreadState, self *ZlibDecompress
 	data *Py_buffer, max_length int) Value {
 	result := NULL
 
-	ENTER_ZLIB(ts, self.lock)
+	if !ENTER_ZLIB(ts, self.lock) {
+		return NULL
+	}
+	whole := false
+	defer zlibLeaveCall(self.lock, &whole)
 	if self.eof != 0 {
 		PyErr_SetString(ts, PyExc_EOFError, "End of stream already reached")
 	} else {
 		result = decompress(ts, self, data.Buf, data.Len, max_length)
 	}
-	LEAVE_ZLIB(self.lock)
+	whole = true
 	return result
 }
 
