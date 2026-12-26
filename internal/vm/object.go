@@ -547,7 +547,9 @@ func _PyObject_GenericGetAttrWithDict(ts *ThreadState, obj Value, name *StrObjec
 		if dictptr := _PyObject_ComputedDictPointer(obj); dictptr != nil {
 			dict = *dictptr
 			if dict == nil {
-				if ext, ok := instanceShapeStorage(obj); ok {
+				if attrNameActs(name) {
+					dict = materializeInstanceDict(ts, obj, dictptr)
+				} else if ext, ok := instanceShapeStorage(obj); ok {
 					if res, found := shapeLookup(ext, name); found {
 						return res
 					}
@@ -646,6 +648,9 @@ func _PyObject_GenericSetAttrWithDict(ts *ThreadState, obj Value, name *StrObjec
 // at dictptr, making the dict first if there is none.
 func _PyObjectDict_SetItem(ts *ThreadState, tp *TypeObject, obj Value, dictptr **DictObject, key *StrObject, value Value) int {
 	dict := *dictptr
+	if dict == nil && attrNameActs(key) {
+		dict = materializeInstanceDict(ts, obj, dictptr)
+	}
 	if value.IsNULL() {
 		// Deletion can remove a shape-stored attribute. Materialize first,
 		// which also preserves the insertion order of the remaining entries.

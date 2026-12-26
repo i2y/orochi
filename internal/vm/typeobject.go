@@ -3180,6 +3180,11 @@ func type_new_init_subclass(ts *ThreadState, t *TypeObject, kwds *DictObject) in
 // *out set, 0 when missing, -1 on error (cleared).
 func find_name_in_mro(ts *ThreadState, t *TypeObject, name *StrObject, out *Value) int {
 	*out = NULL
+	hash := setHashFast(ts, name.value())
+	if hash == -1 {
+		PyErr_Clear(ts)
+		return -1
+	}
 	// Look in tp_dict of types in MRO
 	mro := t.TpMro
 	if mro == nil {
@@ -3194,20 +3199,11 @@ func find_name_in_mro(ts *ThreadState, t *TypeObject, name *StrObject, out *Valu
 			return -1
 		}
 	}
-	exact := PyUnicode_CheckExact(name.value())
 	for _, base := range mro.ObItem {
 		dict := lookup_tp_dict(ts, asType(base))
-		if exact {
-			*out = dictGetStr(ts, dict, name)
-			if out.IsNULL() && PyErr_Occurred(ts) != nil {
-				PyErr_Clear(ts)
-				return -1
-			}
-		} else {
-			if PyDict_GetItemRef(ts, dict.value(), name.value(), out) < 0 {
-				PyErr_Clear(ts)
-				return -1
-			}
+		if _Py_dict_lookup(ts, dict, name.value(), hash, out) == DKIX_ERROR {
+			PyErr_Clear(ts)
+			return -1
 		}
 		if !out.IsNULL() {
 			return 1
