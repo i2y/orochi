@@ -11,16 +11,16 @@ var errorType = reflect.TypeOf((*error)(nil)).Elem()
 // FuncOf makes a Python builtin function named name by reflecting goFunc.
 // Positional arguments convert with the same rules as Args.Unpack and
 // Thread.ToGo. Results convert with Thread.FromGo. A final error result is
-// not exposed to Python: a non-nil value becomes the function's exception,
+// not exposed to Python: a non-nil value becomes the function's exception, as Func says,
 // and nil is omitted. Multiple non-error results become a tuple. A first
 // parameter of type context.Context gets the context of the Run
 // (Thread.Context) and is no argument of the Python function.
 //
-// Keyword arguments are rejected because Go reflection does not expose
-// parameter names.
+// Go reflection does not expose the names of parameters, so the function takes
+// keyword arguments and default values only with a HostFunction.Signature.
 func FuncOf(name string, goFunc any) *HostFunction {
 	fn := reflectFunc("FuncOf", goFunc)
-	return Func(name, func(t *Thread, args Args) (Object, error) {
+	hf := Func(name, func(t *Thread, args Args) (Object, error) {
 		var few [4]reflect.Value // saves the allocation for most functions
 		in, err := fn.arguments(t, name, args, few[:0])
 		if err != nil {
@@ -36,6 +36,8 @@ func FuncOf(name string, goFunc any) *HostFunction {
 		}
 		return fn.results(t, out)
 	})
+	hf.reflected = fn
+	return hf
 }
 
 // reflectedFunc is a Go function that FuncOf or AsyncFuncOf makes one of

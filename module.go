@@ -96,7 +96,7 @@ func (t *Thread) memberValue(x any, module vm.Value) (vm.Value, error) {
 		var v vm.Value
 		if fn.start != nil {
 			v = t.interp.makeAsyncFunction(t.ts, &asyncFunction{
-				name: fn.name, qualname: fn.name, module: moduleNameOf(t.ts, module), doc: fn.doc,
+				name: fn.name, qualname: fn.name, module: moduleNameOf(t.ts, module), doc: fn.doc, params: fn.params,
 				what: "host function " + fn.name, start: fn.start, raise: fn.raise,
 			})
 		} else {
@@ -129,6 +129,10 @@ type HostFunction struct {
 	// its errors, as asyncFunction says.
 	start func(*Thread, Args) (AsyncWork, error)
 	raise func(*Thread, error)
+	// params are the declared parameters (Signature), or nil, and reflected is
+	// the Go function of FuncOf and AsyncFuncOf, or nil.
+	params    *vm.HostParams
+	reflected *reflectedFunc
 }
 
 // Func makes a Python builtin function named name from fn. fn receives the
@@ -139,9 +143,9 @@ type HostFunction struct {
 // there. It must not end its goroutine (runtime.Goexit, which testing.T.FailNow
 // calls): a call of SQLite that it is in would stay in the middle, with its locks.
 //
-// An error of fn is raised as RuntimeError with the error's text, and an
-// *Exception as itself. When the ctx of the Run is done, the interrupt of the
-// Run is raised instead of the RuntimeError.
+// An error of fn is raised as RuntimeError with the error's text, an error of an
+// ErrorType as an exception of that type, and an *Exception as itself. When the ctx
+// of the Run is done, the interrupt of the Run is raised instead of the first two.
 func Func(name string, fn func(*Thread, Args) (Object, error)) *HostFunction {
 	if name == "" {
 		panic("orochi: Func name is empty")
@@ -156,13 +160,14 @@ func (i *Interpreter) makeHostFunction(ts *vm.ThreadState, module vm.Value, hf *
 	def := &vm.PyMethodDef{
 		MlName:  hf.name,
 		MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS,
-		MlDoc:   hf.name + "(...)\n\nHost function implemented in Go.",
+		MlDoc:   functionDoc(hf.params, hf.name, "$module", hf.doc, hostFunctionDoc),
 	}
-	if hf.doc != "" {
-		def.MlDoc = hf.doc
+	var sig *vm.HostSignature
+	if hf.params != nil {
+		sig = vm.NewHostSignature(hf.params, hf.name, hf.name, "")
 	}
 	def.MlMeth = func(callTS *vm.ThreadState, self vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
-		return i.invokeHostFunction(callTS, hf, args, kwnames)
+		return i.invokeHostFunction(callTS, hf, sig, args, kwnames)
 	}
 	return vm.PyCFunction_NewEx(def, module, vm.PyUnicode_FromString(moduleNameOf(ts, module)))
 }
@@ -177,13 +182,17 @@ func moduleNameOf(ts *vm.ThreadState, module vm.Value) string {
 	return s
 }
 
-func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, values []vm.Value, kwnames *vm.TupleObject) vm.Value {
+func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, sig *vm.HostSignature, values []vm.Value, kwnames *vm.TupleObject) vm.Value {
 	thread := &Thread{interp: i, ts: ts}
 	thread.enter()
 	i.enterGreenlet(vm.PyThreadState_GreenletHost(ts), thread)
 	defer thread.leave()
 
-	result, err := hf.fn(thread, Args{thread: thread, values: values, kwnames: kwnames})
+	args, ok := bindArgs(thread, sig, vm.NULL, values, kwnames)
+	if !ok {
+		return vm.NULL
+	}
+	result, err := hf.fn(thread, args)
 	vm.PyThreadState_HostReturn(ts)
 	if err != nil {
 		thread.raiseHostError(err, "host function")
@@ -201,10 +210,10 @@ func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, v
 }
 
 // raiseHostError raises err, the error that the host's Go code what
-// returned to Python code: the Python exception of an *Exception, else a
-// RuntimeError with err's message. When the ctx of the Run is done, which is
-// why most functions return an error then, the interrupt comes instead of the
-// RuntimeError.
+// returned to Python code: the Python exception of an *Exception, an exception of
+// the type of an ErrorType, else a RuntimeError with err's message. When the ctx of
+// the Run is done, which is why most functions return an error then, the interrupt
+// comes instead of the last two.
 func (t *Thread) raiseHostError(err error, what string) {
 	i := t.interp
 	if pyerr, ok := err.(*Exception); ok && pyerr != nil && pyerr.Object.valid() {
@@ -229,8 +238,11 @@ func (t *Thread) raiseHostError(err error, what string) {
 		return
 	}
 	msg := err.Error() // the host's too
+	typed := t.raiseTyped(err, what)
 	vm.PyThreadState_HostReturn(t.ts)
-	t.setException(i.runtimeError, msg)
+	if !typed {
+		t.setException(i.runtimeError, msg)
+	}
 }
 
 // interrupt returns the interrupt of the Run of t, which the code gets instead of

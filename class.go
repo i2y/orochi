@@ -86,6 +86,7 @@ type Class[T any] struct {
 	methods []string // the names of def.Methods, sorted
 	// asyncMethods are the names of def.AsyncMethods, sorted.
 	asyncMethods []string
+	signatures   classSignatures
 	// id is the index of the class's type in each interpreter
 	// (classTypes).
 	id int
@@ -119,6 +120,14 @@ type ClassDef[T any] struct {
 	Owned bool
 	// Repr, if set, is repr() of an instance.
 	Repr func(t *Thread, v T) (string, error)
+
+	// Signatures declares the parameters of methods and asynchronous methods, by
+	// name, and those of New as "__new__": each is what stands in the parentheses of
+	// the def of Python, without self (or cls), as HostFunction.Signature says. The
+	// Args of the method then hold a value for each parameter. Docs has the __doc__
+	// of methods and asynchronous methods, by name.
+	Signatures map[string]string
+	Docs       map[string]string
 }
 
 // Attr is an attribute of the instances of a Class: a getset descriptor.
@@ -325,7 +334,8 @@ var classTypesSlot = vm.NewInterpSlot[classTypes]()
 // attribute or method name that is not one, or that is a special name
 // (__x__), which the class's own slots take; a name that is in more than one
 // of Attrs, Methods and AsyncMethods; an attribute without Get or a nil
-// method; a Mapping without Get, Len or Keys. NewClass copies the maps.
+// method; a Mapping without Get, Len or Keys; a signature that is not valid, or
+// one or a doc of a method that the class does not have. NewClass copies the maps.
 func NewClass[T any](def ClassDef[T]) *Class[T] {
 	if !isIdentifier(def.Name) {
 		panic(fmt.Sprintf("orochi: NewClass name %q is not a Python identifier", def.Name))
@@ -377,6 +387,9 @@ func NewClass[T any](def ClassDef[T]) *Class[T] {
 		}
 		c.def.Mapping = &m
 	}
+	c.signatures = newClassSignatures(def.Name, def.Signatures, def.Docs, func(name string) bool {
+		return def.Methods[name] != nil || def.AsyncMethods[name] != nil
+	}, def.New != nil)
 	c.id = int(classCount.Add(1) - 1)
 	c.layout = vm.NewHostLayout[instance[T]](c)
 	return c
@@ -678,10 +691,11 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 	for _, name := range c.methods {
 		m := c.def.Methods[name]
 		what := tpName + "." + name
+		sig := c.signatures.signature(c.def.Name, name)
 		spec.Methods = append(spec.Methods, vm.PyMethodDef{
 			MlName:  name,
 			MlFlags: vm.METH_FASTCALL | vm.METH_KEYWORDS,
-			MlDoc:   name + "(...)\n\nHost method implemented in Go.",
+			MlDoc:   functionDoc(c.signatures.params[name], name, "$self", c.signatures.docs[name], hostMethodDoc),
 			MlMeth: vm.MethFastcallKw(func(ts *vm.ThreadState, self vm.Value, args []vm.Value, kwnames *vm.TupleObject) vm.Value {
 				inst := c.live(self)
 				if inst == nil {
@@ -690,7 +704,11 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 				}
 				t := i.callbackThread(ts, &inst.binding)
 				defer t.leave()
-				res, err := m(t, inst.value, Args{thread: t, values: args, kwnames: kwnames})
+				a, ok := bindArgs(t, sig, self, args, kwnames)
+				if !ok {
+					return vm.NULL
+				}
+				res, err := m(t, inst.value, a)
 				vm.PyThreadState_HostReturn(ts)
 				if err != nil {
 					t.raiseHostError(err, what)
@@ -727,6 +745,10 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 
 	if newFn := c.def.New; newFn != nil {
 		what := tpName + " New"
+		sig := c.signatures.signature(c.def.Name, "__new__")
+		if sig != nil {
+			spec.Doc = c.signatures.params["__new__"].Doc(c.def.Name, "", c.def.Doc)
+		}
 		spec.New = func(ts *vm.ThreadState, subtype *vm.TypeObject, args *vm.TupleObject, kwds *vm.DictObject) vm.Value {
 			// The class check: the types of c have no subclasses.
 			if k, _ := vm.HostTypeData(subtype).(*Class[T]); k != c {
@@ -735,7 +757,12 @@ func (c *Class[T]) spec(i *Interpreter) *vm.HostTypeSpec {
 			}
 			t := i.callbackThread(ts, nil)
 			defer t.leave()
-			v, err := newFn(t, tupleDictArgs(t, args, kwds))
+			a := tupleDictArgs(t, args, kwds)
+			a, ok := bindArgs(t, sig, vm.TypeValue(subtype), a.values, a.kwnames)
+			if !ok {
+				return vm.NULL
+			}
+			v, err := newFn(t, a)
 			vm.PyThreadState_HostReturn(ts)
 			if err != nil {
 				t.raiseHostError(err, what)
@@ -771,7 +798,7 @@ func (c *Class[T]) addAsyncMethods(t *Thread, spec *vm.HostTypeSpec) bool {
 		m := c.def.AsyncMethods[name]
 		fn := t.interp.makeAsyncFunction(t.ts, &asyncFunction{
 			name: name, qualname: c.def.Name + "." + name, module: spec.Module,
-			doc:  name + "(...)\n\nHost method implemented in Go.",
+			doc: c.signatures.docs[name], params: c.signatures.params[name],
 			what: tpName + "." + name,
 			method: func(ts *vm.ThreadState, self vm.Value) (func(*Thread, Args) (AsyncWork, error), *binding, bool) {
 				inst := c.of(self)

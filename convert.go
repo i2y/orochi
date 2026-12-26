@@ -23,6 +23,18 @@ func (t *Thread) NewStr(s string) Object {
 	return t.wrap(vm.PyUnicode_FromString(s))
 }
 
+// NewFloat returns the Python float v.
+func (t *Thread) NewFloat(v float64) Object {
+	t.check()
+	return t.wrap(vm.PyFloat_FromDouble(v))
+}
+
+// NewBool returns True or False.
+func (t *Thread) NewBool(v bool) Object {
+	t.check()
+	return t.wrap(vm.PyBool_FromLong(v))
+}
+
 // NewBytes returns the Python bytes of a copy of b.
 func (t *Thread) NewBytes(b []byte) Object {
 	t.check()

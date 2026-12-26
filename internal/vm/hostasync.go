@@ -75,6 +75,11 @@ type HostFunctionDef struct {
 	Qualname string // __qualname__
 	Module   string // __module__
 	Doc      string // __doc__
+	// Params, if not nil, are the declared parameters. args then has a value for
+	// each of them, after that of Self, the name of the first parameter of a
+	// method, if it is not "".
+	Params *HostParams
+	Self   string
 	// Begin is called at the first step of a call, in the thread of the event
 	// loop, with the GIL. It returns the work, or false with an exception set.
 	// loop is the number of the event loop, which no other loop of the process
@@ -562,11 +567,6 @@ func (ha *hostAsync) factory(ts *ThreadState) Value {
 // PyHostFunction_New returns a new coroutine function that def describes, or
 // NULL with an exception set.
 func PyHostFunction_New(ts *ThreadState, def *HostFunctionDef) Value {
-	ha := hostasync_state(ts)
-	factory := ha.factory(ts)
-	if factory.IsNULL() {
-		return NULL
-	}
 	newCall := PyCFunction_NewEx(&PyMethodDef{
 		MlName:  "new",
 		MlFlags: METH_FASTCALL,
@@ -578,6 +578,13 @@ func PyHostFunction_New(ts *ThreadState, def *HostFunctionDef) Value {
 			return valueOf(&hostCall{Object: Object{ObType: &hostCall_Type}, def: def, args: asTuple(args[0]), kwargs: asDict(args[1])})
 		}),
 	}, NULL, NULL)
+	if def.Params != nil {
+		return def.Params.coroutineFunction(ts, def, newCall)
+	}
+	factory := hostasync_state(ts).factory(ts)
+	if factory.IsNULL() {
+		return NULL
+	}
 	return PyObject_Vectorcall(ts, factory, []Value{
 		newCall, PyUnicode_FromString(def.Name), PyUnicode_FromString(def.Qualname),
 		PyUnicode_FromString(def.Module), PyUnicode_FromString(def.Doc),

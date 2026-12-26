@@ -88,7 +88,7 @@ func AsyncFuncOf(name string, goFunc any) *HostFunction {
 			panic(fmt.Sprintf("orochi: AsyncFuncOf function has a parameter of type %s, whose contents the function could not use without the GIL", typ.In(i)))
 		}
 	}
-	return AsyncFunc(name, func(t *Thread, args Args) (AsyncWork, error) {
+	hf := AsyncFunc(name, func(t *Thread, args Args) (AsyncWork, error) {
 		t.more().goValues = true
 		in, err := fn.arguments(t, name, args, make([]reflect.Value, 0, typ.NumIn()))
 		if err != nil {
@@ -112,6 +112,8 @@ func AsyncFuncOf(name string, goFunc any) *HostFunction {
 			return results, nil
 		}, nil
 	})
+	hf.reflected = fn
+	return hf
 }
 
 // asyncResults are the results of a function of AsyncFuncOf that has several.
@@ -147,6 +149,8 @@ func holdsObject(typ reflect.Type, seen map[reflect.Type]bool) bool {
 type asyncFunction struct {
 	name, qualname, module string
 	doc                    string // "" for the default
+	// params are the declared parameters, or nil.
+	params *vm.HostParams
 	// what names the function in the errors that orochi raises for it.
 	what  string
 	start func(t *Thread, args Args) (AsyncWork, error)
@@ -164,15 +168,25 @@ type asyncFunction struct {
 // makeAsyncFunction returns the coroutine function that f describes, or NULL
 // with an exception set.
 func (i *Interpreter) makeAsyncFunction(ts *vm.ThreadState, f *asyncFunction) vm.Value {
+	standard, self := hostFunctionDoc, ""
+	if f.method != nil {
+		standard, self = hostMethodDoc, "self"
+	}
 	doc := f.doc
-	if doc == "" {
-		doc = f.name + "(...)\n\nHost function implemented in Go."
+	switch {
+	case doc != "":
+	case f.params != nil:
+		doc = standard
+	default:
+		doc = functionDoc(nil, f.name, "", "", standard)
 	}
 	return vm.PyHostFunction_New(ts, &vm.HostFunctionDef{
 		Name:     f.name,
 		Qualname: f.qualname,
 		Module:   f.module,
 		Doc:      doc,
+		Params:   f.params,
+		Self:     self,
 		Begin: func(ts *vm.ThreadState, loop int64, args *vm.TupleObject, kwargs *vm.DictObject) (vm.HostWork, bool) {
 			return i.beginAsync(ts, f, loop, args, kwargs)
 		},
@@ -205,6 +219,11 @@ func (i *Interpreter) beginAsync(ts *vm.ThreadState, f *asyncFunction, loop int6
 	a := tupleDictArgs(t, args, kwargs)
 	if f.method != nil {
 		a.values = a.values[1:]
+	}
+	if f.params != nil && (a.kwnames != nil || len(a.values) != len(f.params.Names())) {
+		// Only code that takes the function apart gets here.
+		vm.PyErr_SetString(ts, vm.PyExc_TypeError, f.what+"() did not get its declared parameters")
+		return vm.HostWork{}, false
 	}
 	t.more().loop = loop
 	work, err := start(t, a)
