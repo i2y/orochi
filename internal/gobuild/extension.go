@@ -130,14 +130,14 @@ func (b *Build) resolve(run *goRunner) error {
 		}
 	}
 	if len(get) > 1 {
-		if _, err := run.output(get...); err != nil {
+		if _, err := run.stream(b.Log, get...); err != nil {
 			return fmt.Errorf("go get: %v", err)
 		}
 	}
 	// The packages are loaded as the build loads them, so that go.mod has the
 	// versions that the build uses: go list -m knows the modules alone, of which
 	// it leaves out the requirements of those that no package needs yet.
-	out, err := run.output("list", "-mod=mod", "-deps", "-f", `{{with .Module}}{{.Path}} {{.Version}}{{end}}`, ".")
+	out, err := run.stream(b.Log, "list", "-mod=mod", "-deps", "-f", `{{with .Module}}{{.Path}} {{.Version}}{{end}}`, ".")
 	if err != nil {
 		return fmt.Errorf("go list: %v", err)
 	}

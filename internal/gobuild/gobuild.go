@@ -188,6 +188,14 @@ func (r *goRunner) output(args ...string) ([]byte, error) {
 	return out, nil
 }
 
+// stream is output for a command that can take long: its messages, such as the
+// names of the modules that it downloads, go to log as they come.
+func (r *goRunner) stream(log io.Writer, args ...string) ([]byte, error) {
+	cmd := r.command(args...)
+	cmd.Stderr = log
+	return cmd.Output()
+}
+
 // profile returns the profile that the orochi command is built with,
 // cmd/orochi/default.pgo of the module github.com/i2y/orochi that the build
 // uses: that of the checkout, or that of the version that the go.mod of the
