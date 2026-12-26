@@ -41,7 +41,7 @@ func PyConfig_Another(ts *ThreadState, path, argv Value, environ []string) func(
 	base.InitMain = 1
 	base.Embedded = 1
 	base.runtime = nil
-	preconfig := _Py_GetConfig(ts).runtime.preconfig
+	preconfig, extensions := _Py_GetConfig(ts).runtime.preconfig, _Py_GetConfig(ts).runtime.extensions
 	return func() (*PyConfig, PyStatus) {
 		config := new(PyConfig)
 		if status := _PyConfig_Copy(config, base); _PyStatus_EXCEPTION(status) {
@@ -51,6 +51,7 @@ func PyConfig_Another(ts *ThreadState, path, argv Value, environ []string) func(
 		if _PyStatus_EXCEPTION(status) {
 			return nil, status
 		}
+		runtime.extensions = extensions
 		// Its modes are those of ts, which can come from the command line
 		// (-X utf8).
 		pre := preconfig
