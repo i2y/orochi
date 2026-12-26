@@ -1,6 +1,6 @@
 // Package hostapi is what package orochi gives to the other public packages
-// of the module that run interpreters (asgi, command) and does not export: package
-// orochi fills it in when the program starts.
+// of the module that run interpreters (asgi, command) and does not export:
+// package orochi fills it in when the program starts.
 package hostapi
 
 import (

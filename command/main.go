@@ -23,8 +23,8 @@ import (
 	"strconv"
 
 	"github.com/i2y/orochi"
-	// The built-in module _orochi_install, of python -m orochi.install.
 	"github.com/i2y/orochi/internal/hostapi"
+	// The built-in module _orochi_install, of python -m orochi.install.
 	_ "github.com/i2y/orochi/internal/installer"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
