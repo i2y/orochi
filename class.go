@@ -154,6 +154,13 @@ type ClassDef[T any] struct {
 	//   - in, whose other operand is the object on its left;
 	//   - with one operand: neg pos abs invert (~) bool len int float index.
 	Operators map[string]Operator[T]
+	// Buffer gives the memory of an instance to memoryview and to everything that
+	// takes a bytes-like object: a Buffer of NewBuffer, whose items they read, and
+	// write if it is writable, without a copy. They keep the memory after the end of
+	// the binding, so only a class with Owned can have it. Python code can use the
+	// memory whenever it runs, so Go code must not do so without the GIL, and after an
+	// append that moves the items the memoryviews that exist have the old ones.
+	Buffer func(t *Thread, v T) (*Buffer, error)
 
 	// Signatures declares the parameters of methods and asynchronous methods, by
 	// name, and those of New as "__new__": each is what stands in the parentheses of

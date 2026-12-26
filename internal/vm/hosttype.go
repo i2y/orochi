@@ -121,6 +121,9 @@ type HostTypeSpec struct {
 	Iter        func(ts *ThreadState, self Value) Value
 	Iternext    func(ts *ThreadState, self Value) Value
 	Call        func(ts *ThreadState, self Value, args []Value, kwnames *TupleObject) Value
+	// Buffer returns the memory that self lends (hostGetbuffer), or false with an
+	// exception set. It is nil when the instances have no buffer.
+	Buffer func(ts *ThreadState, self Value) (HostBuffer, bool)
 
 	// Repr is tp_repr, or nil for object's.
 	Repr ReprFunc
@@ -308,6 +311,9 @@ func hostProtocolSlots(typ *TypeObject, spec *HostTypeSpec) {
 	}
 	if spec.Slots != nil {
 		spec.Slots(typ.OwnSlots())
+	}
+	if spec.Buffer != nil {
+		typ.OwnSlots().BfGetbuffer = hostGetbuffer(spec.Buffer)
 	}
 	if spec.Richcompare != nil {
 		typ.TpRichcompare = spec.Richcompare

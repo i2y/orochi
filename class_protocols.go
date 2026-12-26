@@ -158,6 +158,9 @@ func (c *Class[T]) checkProtocols() {
 	if def.Enter != nil && def.Exit == nil {
 		invalid("Enter needs Exit")
 	}
+	if def.Buffer != nil && !def.Owned {
+		invalid("Buffer needs Owned, as memoryviews keep the memory after the end of a binding")
+	}
 	operators := make(map[string]Operator[T], len(def.Operators))
 	for name, op := range def.Operators {
 		if op == nil {
@@ -306,6 +309,9 @@ func (c *Class[T]) addProtocols(i *Interpreter, spec *vm.HostTypeSpec, tpName st
 			// inspect.signature reads it from the instance.
 			spec.Attrs = append(spec.Attrs, vm.HostTypeAttr{Name: "__text_signature__", Value: vm.PyUnicode_FromString(params.Text())})
 		}
+	}
+	if def.Buffer != nil {
+		spec.Buffer = p.buffer
 	}
 	if def.Exit != nil {
 		p.addContextManager(spec)

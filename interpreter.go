@@ -733,6 +733,7 @@ func (i *Interpreter) Run(ctx context.Context, fn func(*Thread) error) error {
 		}
 		return err
 	}, func() {
+		thread.endBuffers()
 		thread.active.Store(false)
 		// The bindings of the Run's classes end with it, while the GIL is
 		// held (PyThreadState_Clear would end them too).
@@ -922,6 +923,7 @@ func (i *Interpreter) runMain(ctx context.Context, grace time.Duration, maxSteps
 		returned = true
 		return err
 	}, func() {
+		thread.endBuffers()
 		thread.active.Store(false)
 		vm.PyThreadState_SetMaxSteps(ts, 0, nil)
 		if cancel := vm.PyThreadState_Cancellation(ts); cancel != nil {

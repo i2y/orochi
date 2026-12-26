@@ -56,6 +56,8 @@ type threadRest struct {
 	onCancel func() (passed func())
 	// class is the *Class[T] whose New the Thread is for, or nil (ClassOf).
 	class any
+	// buffers are the Buffers of the Thread that are not released.
+	buffers []*Buffer
 }
 
 // more returns the rest of t to be changed.
@@ -91,6 +93,7 @@ func (t *Thread) enter() {
 }
 
 func (t *Thread) leave() {
+	t.endBuffers()
 	t.active.Store(false)
 	vm.PyThreadState_LeaveHost(t.ts)
 }
