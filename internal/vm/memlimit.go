@@ -266,6 +266,15 @@ func largeRefused(ts *ThreadState, nbytes int) bool {
 	return true
 }
 
+// copiedString returns a string of the bytes b, which may change, or false with
+// MemoryError set.
+func copiedString(ts *ThreadState, b []byte) (string, bool) {
+	if largeRefused(ts, len(b)) {
+		return "", false
+	}
+	return string(b), true
+}
+
 // roomFor asks for the memory of a buffer of bytes that append makes larger and
 // that is to hold n of them. It returns the size up to which there is no need to
 // ask again, or 0 when the buffer may not grow. Up to memLargeAlloc nobody has

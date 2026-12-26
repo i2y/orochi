@@ -67,6 +67,7 @@ func TestMaxStepsStops(t *testing.T) {
 		// The pattern is compiled first, so that the matcher takes the
 		// steps.
 		{"regex", "import re\np = re.compile(r'(a+)+$')", "p.match('a' * 64 + 'b')\n"},
+		{"unpickler", "import pickle; a = b'N0' * 100_000 + b'N.'", "pickle.loads(a)\n"},
 		// A small first input with a stable input buffer (key 1006).
 		{"zstd", "import _zstd\nc = _zstd.ZstdCompressor(options={1006: 1})", "c.compress(b'spam')\n"},
 	} {
