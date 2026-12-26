@@ -236,6 +236,7 @@ func _pybuffer_shared(tstate *ThreadState, obj Value, data *_PyXIData_t) int {
 	if PyObject_GetBuffer(tstate, obj, &view.view, PyBUF_FULL_RO) < 0 {
 		return -1
 	}
+	memoryview_keep_buffer(&view.view)
 	/* The view holds a reference to the object, so we don't worry
 	 * about also tracking it on the cross-interpreter data. */
 	_PyXIData_Init(data, tstate.interp, view, NULL, _memoryview_from_xid)

@@ -8,9 +8,11 @@
 //
 //   - a view or other export holder found in a fast local (whether or not
 //     the local is read again), in a cell or free variable, in a temporary
-//     register live at the frame's instruction, or in the namespace of
-//     module-level code is the reference whose absence CPython cannot
-//     prove either: the export stays, and the operation raises BufferError;
+//     register live at the frame's instruction, in the namespace of
+//     module-level code, or returned by the method __buffer__ of an object whose
+//     buffer a function of Go code holds now (heldBuffers), is the reference
+//     whose absence CPython cannot prove either: the export stays, and the
+//     operation raises BufferError;
 //   - otherwise the exports of the exporter's memoryviews are all released
 //     at once. A memoryview whose export this releases becomes a released
 //     memoryview, exactly as if memoryview.release() had run, so its later
@@ -59,6 +61,7 @@ package vm
 
 import (
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -341,9 +344,38 @@ func memoryview_track(ts *ThreadState, mv *PyMemoryViewObject, mbuf *_PyManagedB
 	st.cleanup = runtime.AddCleanup(mv, memoryview_view_cleanup, st)
 }
 
+// memoryview_hold_buffer notes that a function which ts runs holds the buffer of bw,
+// what the method __buffer__ of an object returned: a memoryview that no variable
+// refers to. The scan finds it then, until the function releases the buffer or gives it
+// to an object that keeps it (memoryview_keep_buffer), which the scan finds as others.
+func memoryview_hold_buffer(ts *ThreadState, bw *PyBufferWrapper) {
+	bw.holder = ts
+	ts.heldBuffers = append(ts.heldBuffers, bw)
+}
+
+// memoryview_keep_buffer notes that an object keeps buf after the call that got it.
+func memoryview_keep_buffer(buf *Py_buffer) {
+	if Py_IS_TYPE(buf.Obj, &_PyBufferWrapper_Type) {
+		PyBufferWrapper_CAST(buf.Obj).unhold()
+	}
+}
+
+// unhold takes bw out of the buffers that functions hold.
+func (bw *PyBufferWrapper) unhold() {
+	ts := bw.holder
+	if ts == nil {
+		return
+	}
+	bw.holder = nil
+	if i := slices.Index(ts.heldBuffers, bw); i >= 0 {
+		ts.heldBuffers = slices.Delete(ts.heldBuffers, i, i+1)
+	}
+}
+
 // memoryview_track_unpackiter starts tracking the buffer of it, a struct
 // iter_unpack iterator that keeps it past the call that acquired it.
 func memoryview_track_unpackiter(ts *ThreadState, it *unpackiterobject) {
+	memoryview_keep_buffer(&it.buf)
 	if !memoryview_buffer_has_release(&it.buf) || it.exportState != nil {
 		return
 	}
@@ -361,6 +393,9 @@ func memoryview_track_unpackiter(ts *ThreadState, it *unpackiterobject) {
 // _sre.SRE_Scanner that keeps it past the call that acquired it.
 func memoryview_track_scanner(ts *ThreadState, scanner *ScannerObject) {
 	buffer := scanner.state.buffer
+	if buffer != nil {
+		memoryview_keep_buffer(buffer)
+	}
 	if buffer == nil || !memoryview_buffer_has_release(buffer) || scanner.exportState != nil {
 		return
 	}
@@ -377,6 +412,7 @@ func memoryview_track_scanner(ts *ThreadState, scanner *ScannerObject) {
 // memoryview_track_picklebuffer starts tracking the buffer of pb, a
 // PickleBuffer, which keeps it until its release().
 func memoryview_track_picklebuffer(ts *ThreadState, pb *PyPickleBufferObject) {
+	memoryview_keep_buffer(&pb.view)
 	if !memoryview_buffer_has_release(&pb.view) || pb.exportState != nil {
 		return
 	}
@@ -798,6 +834,11 @@ func memoryview_scan_frame(frame *_PyInterpreterFrame, counters *memoryview_coun
 
 // memoryview_scan_thread scans frame's chain, innermost to outermost.
 func memoryview_scan_thread(ts *ThreadState, counters *memoryview_counters, l *memoryview_exports) bool {
+	for _, bw := range ts.heldBuffers {
+		if memoryview_scan_value(bw.mv, counters, l) {
+			return true
+		}
+	}
 	for frame := ts.currentFrame; frame != nil; frame = frame.previous {
 		if memoryview_scan_frame(frame, counters, l) {
 			return true

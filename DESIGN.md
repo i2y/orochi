@@ -1112,8 +1112,10 @@ reference counts, and a full collection per resize costs microseconds that grow 
 heap. `internal/vm/memoryview_exports.go` decides instead, at the moment an in-memory
 exporter (bytearray, array.array, io.BytesIO) refuses an operation because exports exist,
 whether the running code still holds a view: it scans the frames of the interpreter's
-threads — every fast local, the cell and free variables, the temporaries live at the
-current instruction, the module namespace of module-level code — and the exports of the
+threads (every fast local, the cell and free variables, the temporaries live at the
+current instruction, the module namespace of module-level code, and what the method
+`__buffer__` of an object returned to a function of Go code that is running, as
+`zlib.crc32(x, y)` is while it calls `y.__index__()`), and the exports of the
 views it does not find are released at once, so the operation proceeds. This deliberately
 differs from CPython when the only reference to a view is an object's: a list, dict,
 attribute, another module's global, a suspended generator or coroutine, or the closure of

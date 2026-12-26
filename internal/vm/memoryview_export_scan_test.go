@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -518,4 +519,100 @@ for x in bytearray(b'abcdefgh'), array.array('B', b'abcdefgh'), io.BytesIO(b'abc
     print(hold(view(x), x), [view(x), resize(x)][1], (lambda *a: a[1])(view(x), resize(x)))
     print(resize(x))
 `)
+}
+
+// TestMemoryviewExportScanHeldByCall resizes a bytearray in a callback of a function that
+// holds the buffer of an object with a method __buffer__: no variable refers to the
+// memoryview that the method returned. After the function, nothing holds it, nor does an
+// object that has kept the buffer once that is gone.
+func TestMemoryviewExportScanHeldByCall(t *testing.T) {
+	checkSameAsCPython(t, `
+import array, binascii, hashlib, io, operator, pickle, re, struct, zlib
+def resize(b):
+    try:
+        del b[:1]
+        return 'resized'
+    except BufferError as e:
+        return 'BufferError', str(e)
+class View:
+    def __init__(self, b): self.b = b
+    def __buffer__(self, flags): return memoryview(self.b)
+class Array(bytearray):
+    def __buffer__(self, flags): return super().__buffer__(flags)
+class Number:
+    def __init__(self, b): self.b = b
+    def __index__(self):
+        print(' ', resize(self.b))
+        return 0
+    def __bool__(self):
+        print(' ', resize(self.b))
+        return False
+class Buffer:
+    def __init__(self, b): self.b = b
+    def __buffer__(self, flags):
+        print(' ', resize(self.b))
+        return memoryview(b'y')
+class Raw(io.RawIOBase):
+    def __init__(self, b): self.b = b
+    def readable(self): return True
+    def writable(self): return True
+    def readinto(self, v):
+        print(' ', resize(self.b))
+        return 0
+    def write(self, v):
+        print(' ', resize(self.b))
+        return len(v)
+calls = {
+    'b2a_qp': lambda b, x: binascii.b2a_qp(x, Number(b)),
+    'crc32': lambda b, x: zlib.crc32(x, Number(b)),
+    'compress': lambda b, x: zlib.compress(x, Number(b)),
+    'readinto': lambda b, x: io.BufferedReader(Raw(b), 4).readinto(x),
+    'write': lambda b, x: io.BufferedWriter(Raw(b), 4).write(x),
+    'join': lambda b, x: b'-'.join([x, Buffer(b)]),
+    'unpack_from': lambda b, x: struct.unpack_from('1s', x, Number(b)),
+    'pack_into': lambda b, x: struct.pack_into('B', x, 0, Number(b)),
+    'replace': lambda b, x: b'xx'.replace(x, Buffer(b)),
+    'pbkdf2': lambda b, x: hashlib.pbkdf2_hmac('sha1', x, b's', Number(b)),
+    'translate': lambda b, x: b'abc'.translate(x, Buffer(b)),
+    'memoryview': lambda b, x: memoryview(x)[Number(b)],
+    '+=': lambda b, x: operator.iadd(b, x),
+    'extend': lambda b, x: b.extend(x),
+    'slice': lambda b, x: memoryview(bytearray(256)).__setitem__(slice(Number(b), 256), x),
+    'array': lambda b, x: array.array('B').frombytes(x),
+    'find': lambda b, x: b'xx'.find(x, Number(b)),
+    'nested': lambda b, x: zlib.crc32(x, zlib.crc32(x, Number(b)) * 0 + Number(b).__index__()),
+    'iter_unpack': lambda b, x: resize(b) if next(struct.iter_unpack('1s', x)) else 0,
+    'finditer': lambda b, x: resize(b) if next(re.finditer(b'1', x)) else 0,
+    'PickleBuffer': lambda b, x: [pickle.PickleBuffer(x), resize(b)][1],
+}
+for name, call in calls.items():
+    for make in View, lambda b: memoryview(View(b)), lambda b: b:
+        for new in bytearray, Array:
+            b = new(b'1' * 256)
+            print(name, type(b).__name__)
+            try:
+                call(b, make(b))
+            except (TypeError, ValueError, BufferError) as e:
+                print(' ', type(e).__name__, e)
+            print(' ', len(b), resize(b))
+`)
+}
+
+// TestHeldBuffersKept: a buffer that an object keeps after the call that got it, and one
+// that has been released, are not among the buffers that functions hold.
+func TestHeldBuffersKept(t *testing.T) {
+	ts := newTestThreadState(t)
+	outer, inner, kept := &PyBufferWrapper{}, &PyBufferWrapper{}, &PyBufferWrapper{Object: Object{ObType: &_PyBufferWrapper_Type}}
+	for _, bw := range []*PyBufferWrapper{outer, kept, inner} {
+		memoryview_hold_buffer(ts, bw)
+	}
+	memoryview_keep_buffer(&Py_buffer{Obj: valueOf(kept)})
+	if !slices.Equal(ts.heldBuffers, []*PyBufferWrapper{outer, inner}) {
+		t.Errorf("%d buffers are held, want the first and the last one", len(ts.heldBuffers))
+	}
+	inner.unhold()
+	outer.unhold()
+	if len(ts.heldBuffers) != 0 {
+		t.Error("a buffer is held after its release")
+	}
 }

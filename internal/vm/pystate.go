@@ -608,6 +608,10 @@ type ThreadState struct {
 	// one: PyThreadState_HostScope makes it, and PyThreadState_Clear and
 	// PyThreadState_EndHostScope end it.
 	hostScope *HostScope
+
+	// heldBuffers are the buffers of methods __buffer__ that functions of Go
+	// code hold while they run (memoryview_hold_buffer).
+	heldBuffers []*PyBufferWrapper
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:
