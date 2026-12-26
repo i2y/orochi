@@ -723,3 +723,17 @@ func TestHeldBuffersDropped(t *testing.T) {
 		t.Error("a buffer is held after its release")
 	}
 }
+
+// An item of a memoryview is a new float each time, so a nan is not in it.
+func TestMemoryviewContainsNan(t *testing.T) {
+	checkSameAsCPython(t, `
+import array, struct
+nan = float('nan')
+m = memoryview(struct.pack('4d', 1.0, nan, -0.0, 2.5)).cast('d')
+print(nan in m, 1.0 in m, 0 in m, 2.5 in m, 3 in m, m[1] in m)
+print(nan in memoryview(array.array('f', [nan, 1.5])), 1.5 in memoryview(array.array('f', [nan, 1.5])))
+class E:
+    def __eq__(self, other): return other != other
+print(E() in m)
+`)
+}
