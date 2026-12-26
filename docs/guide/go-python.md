@@ -111,9 +111,67 @@ host.check(-1)   # RuntimeError: negative
 host.version     # '1.0'
 ```
 
+### Keyword arguments and default values
+
+Go does not tell the names of a function's parameters, so `host.check(n=21)` is a `TypeError`. `Signature` declares them, as the parentheses of a `def` do:
+
+```go
+"scale": orochi.FuncOf("scale", scale).
+	Signature("value, /, factor=2.0, *, unit=None").
+	Doc("Return value times factor, as a text with its unit."),
+```
+
+```go
+func scale(value, factor float64, unit *string) string {
+	text := fmt.Sprint(value * factor)
+	if unit != nil {
+		text += " " + *unit
+	}
+	return text
+}
+```
+
+```python
+host.scale(4)                      # '8'
+host.scale(4, unit="km")           # '8 km'
+host.scale(4, factor=0.5)          # '2'
+host.scale()                       # TypeError: scale() missing 1 required positional argument: 'value'
+help(host.scale)                   # scale(value, /, factor=2.0, *, unit=None) ...
+```
+
+Your Go function gets a value for each parameter, in the order of the declaration, whichever way the call gave it. The default values are literals: numbers, texts, `bytes`, `None`, `True`, `False` and tuples of these. For `None`, use a pointer as the parameter: it is `nil` then. `*args` and `**kwargs` cannot be declared. `Signature` and `Doc` work with `Func`, `AsyncFunc` and `AsyncFuncOf` too.
+
+### Raise the right exception
+
+An ordinary Go `error` becomes a `RuntimeError`. To raise another exception, make the error with its type:
+
+```go
+func check(n int) (int, error) {
+	if n < 0 {
+		return 0, orochi.ValueError.Errorf("n must not be negative: %d", n)
+	}
+	return n * 2, nil
+}
+```
+
+`orochi.KeyError`, `orochi.TypeError`, `orochi.OSError` and other common ones are there. `Errorf` formats as `fmt.Errorf` does, `%w` included. For an exception of your own, make a type, and put it in the module so that Python code can catch it:
+
+```go
+var NotFound = orochi.NewErrorType("host.NotFound", orochi.LookupError)
+```
+
+```python
+try:
+    host.find("x")
+except host.NotFound:
+    ...
+```
+
+The errors stay ordinary Go errors: `errors.Is(err, NotFound)` works in Go code and in its tests, without an interpreter.
+
 ### Full control: `Func`
 
-`Func` gives your function the `Thread` and the raw arguments. Use it to raise a specific exception, or to read keyword arguments with `args.Keyword`:
+`Func` gives your function the `Thread` and the raw arguments. Use it when the function works with Python objects, or takes any number of arguments:
 
 ```go
 divide := orochi.Func("divide", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
@@ -122,15 +180,13 @@ divide := orochi.Func("divide", func(t *orochi.Thread, args orochi.Args) (orochi
 		return orochi.None, err // a TypeError for bad arguments
 	}
 	if b == 0 {
-		zde, err := t.Eval("ZeroDivisionError")
-		if err != nil {
-			return orochi.None, err
-		}
-		return orochi.None, t.Raise(zde, "cannot divide by zero")
+		return orochi.None, orochi.ZeroDivisionError.Errorf("cannot divide by zero")
 	}
-	return t.FromGo(a / b)
+	return t.NewFloat(a / b), nil
 })
 ```
+
+Without a `Signature`, `args.Keyword` reads the keyword arguments. With one, `args` has a value for each declared parameter, and no keywords.
 
 ### Go code that blocks
 
@@ -273,6 +329,8 @@ def move(p):
     p.x += 1          # sets pt.X through Set
     print(p.norm())   # 5.656854249492381
 ```
+
+`Signatures` and `Docs` in the `ClassDef` declare the parameters and the texts of the methods, by name, as `Signature` and `Doc` do for a function: `Signatures: map[string]string{"move": "dx, dy=0.0"}`. The parameters of `New` have the name `"__new__"`.
 
 `p.y = 0` would raise `AttributeError`, because `y` has no `Set`. To let Python code name the type, for `isinstance` for example, put the class in a host module: `orochi.NewModule("geo", orochi.Members{"Point": pointClass})`.
 

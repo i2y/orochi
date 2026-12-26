@@ -167,8 +167,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
 - Conversions:
   - from Python: `Int` (int64), `BigInt`, `Float`, `String`, `Bytes`, `Bool`, and a
     reflection-based `ToGo(obj, &dst)` (dict to map or struct, list and tuple to slice);
-  - to Python: `NewInt`, `NewBigInt`, `NewStr`, `NewBytes`, `NewList`, `NewDict`, `NewTuple`, and
-    `FromGo(any)`.
+  - to Python: `NewInt`, `NewBigInt`, `NewFloat`, `NewBool`, `NewStr`, `NewBytes`, `NewList`,
+    `NewDict`, `NewTuple`, and `FromGo(any)`.
   - `None`, `True` and `False` are package-level `Object`s.
 - Errors:
   - A Python exception comes back as `*orochi.Exception`. It holds the exception `Object`, its
@@ -177,7 +177,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     use the traceback module. Before `Run` returns an error chain, it formats every exception in
     the chain while the GIL is still held, under the bounds of the Run (see "Cancellation and
     budgets"); inside a `Run`, `Thread.Traceback(e)` formats and caches one on demand.
-  - `Raise(excType, msg)` builds one for a host function to return.
+  - `Raise(excType, msg)` builds one for a host function to return. An `ErrorType` makes one without
+    a `Thread` (see "Host functions and modules").
 - Blocking: `Detach(fn func())` runs `fn` without the GIL, so that other Python threads run while
   Go code blocks (see "Blocking in Go code: Detach").
 - Budget: `SetMaxSteps(n)` and `Steps()`, the step budget of the Run and the steps it has taken
@@ -215,10 +216,31 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
   Python function: it gets `Thread.Context()`.
 - `AsyncFunc` and `AsyncFuncOf` make functions that async Python code awaits: see "Go functions
   that Python code awaits".
-- A Go `error` returned from a host function is raised as `RuntimeError`, unless it is an
-  `*orochi.Exception`, which is raised as itself. Once the `ctx` of the Run is done, the interrupt
-  of the Run is raised instead of the `RuntimeError`, so a function that waits can return
-  `ctx.Err()`: see "Cancellation and budgets".
+- `f.Signature(params)` returns a function like `f` with declared parameters, and `f.Doc(text)` one
+  with a `__doc__`. `params` is what stands in the parentheses of a `def`:
+  `"a, /, b=2, *, c=None"`.
+  - A call binds its arguments as a call of that `def` does, and fails with the same `TypeError`.
+    The Go function gets one value for each parameter, in the order of the declaration, as
+    positional arguments: `Unpack` takes them all, and `KeywordCount()` is 0.
+  - A default value is a literal: a number, a `str`, `bytes`, `None`, `True`, `False`, or a tuple of
+    literals. `*args`, `**kwargs` and annotations are refused. A mistake panics, as does a number of
+    parameters that is not that of the function of a `FuncOf`.
+  - `__text_signature__` has the parameters, for `help` and `inspect.signature`. A coroutine
+    function has them as an `async def` does, and refuses wrong arguments at the call, not at the
+    `await`.
+  - A call with positional arguments for all the parameters costs what it costs without a
+    declaration. Another call makes one more allocation.
+- A Go `error` returned from a host function is raised as a Python exception:
+  - an `*orochi.Exception` as itself;
+  - an error that is or wraps one of an `ErrorType` as an exception of that type:
+    `orochi.ValueError.Errorf("not %d", n)`, or `orochi.KeyError` itself, which has no message then.
+    The common built-in types are variables of the package, and `NewErrorType("mod.Name", base)`
+    makes a new one, which each interpreter gets as a type of its own. It can be a member of a host
+    module. `errors.Is(err, orochi.LookupError)` looks at the base types too;
+  - every other error as `RuntimeError`.
+
+  Once the `ctx` of the Run is done, the interrupt of the Run is raised instead of the last two, so
+  a function that waits can return `ctx.Err()`: see "Cancellation and budgets".
 - Host modules import like built-in modules (`PyImport_AppendInittab`).
 - The orochi command can have such modules too: `command.Main(modules...)` (package `command`) is
   the command with modules added, and `orochi-build` builds a program that calls it. See
@@ -271,7 +293,7 @@ one, and may do with it what it does with any other: `asyncio.create_task`, `Tas
      runs the other tasks.
   4. When the work returns, the task goes on. The result is converted as by `Thread.FromGo`, or, when
      it is an `AsyncResult`, this function makes it, in the thread of the event loop and with the GIL.
-     An error is raised as a host function's is: `RuntimeError`, or the exception of an
+     An error is raised as a host function's is: `RuntimeError`, the type of an `ErrorType`, or the exception of an
      `*orochi.Exception`.
 - **`AsyncFuncOf`** converts the arguments and the results as `FuncOf` does. A first parameter of
   type `context.Context` gets the context of the call.
@@ -330,14 +352,17 @@ them. Python code reaches the value only through what the `ClassDef` declares:
   class take too;
 - `Mapping`, which makes the instances mappings;
 - `New`, which lets Python code make instances;
-- `Repr`.
+- `Repr`;
+- `Signatures`, the declared parameters of the methods, the async methods and `New` (as `"__new__"`),
+  by name, without `self`, as `HostFunction.Signature` takes them; and `Docs`, their texts.
 
 `NewClass` panics on an invalid `ClassDef`, as `NewModule` and `Func` do:
 - a `Name` that is not a Python identifier;
 - an attribute or method name that is not one, or that is a special name (`__x__`);
 - a name that is declared twice, as an attribute, a method or an async method;
 - an attribute without `Get`, or a nil method;
-- a `Mapping` without `Get`, `Len` or `Keys`.
+- a `Mapping` without `Get`, `Len` or `Keys`;
+- a signature that is not valid, or one or a text of a method that the class does not have.
 
 Make a class once, in a package variable for example: each one takes a slot in every interpreter
 that uses classes.
@@ -1694,7 +1719,8 @@ These details follow CPython or Go convention as shown:
 3. **`CallKw` orders keyword names.** Go maps have no call order, so keyword names are passed in
    sorted order. Order is observable only to functions that inspect `**kwargs` order.
 4. **`Args.Unpack` is positional-only.** It cannot know the keyword names of a raw host function;
-   keyword arguments make it fail, and the function reads them with `Args.Keyword`. Conversion
+   keyword arguments make it fail, and the function reads them with `Args.Keyword`, or declares its
+   parameters with `HostFunction.Signature`. Conversion
    failures use the same Python exception objects that the underlying conversions produce.
 5. **Go conversion rules.** Nil pointers, interfaces, slices and maps convert to `None`;
    non-nil slices and arrays convert to lists, `[]byte` to bytes, maps to dicts and structs to
@@ -1708,7 +1734,8 @@ These details follow CPython or Go convention as shown:
    constructor.
 7. **`FuncOf` results and keywords.** Zero results become `None`, one result is returned as it
    is, and several non-error results become a tuple. A final `error` result is not exposed.
-   Keywords are rejected because Go reflection has no parameter names.
+   Keywords are rejected unless `HostFunction.Signature` declares the parameters, because Go
+   reflection has no parameter names.
 8. **Exception details.** `Exception.Type` is the type's `__qualname__` without its module.
    The formatted text matches the command: ordinary exceptions include their traceback and
    chained causes; `SystemExit` has empty text for integer or `None` codes and `str(code)` plus

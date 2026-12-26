@@ -35,12 +35,13 @@ import (
 
 // Module is the Python module fastgeo.
 var Module = orochi.NewModule("fastgeo", orochi.Members{
-	"distance": orochi.FuncOf("distance", distance),
+	"distance": orochi.FuncOf("distance", distance).
+		Signature("lat1, lon1, lat2, lon2, *, radius=6371000.0").
+		Doc("Return the metres between two places, given in degrees."),
 })
 
-// distance returns the metres between two places, given in degrees.
-func distance(lat1, lon1, lat2, lon2 float64) float64 {
-	const radius, degree = 6371e3, math.Pi / 180
+func distance(lat1, lon1, lat2, lon2, radius float64) float64 {
+	const degree = math.Pi / 180
 	a := math.Sin((lat2 - lat1) * degree / 2)
 	b := math.Sin((lon2 - lon1) * degree / 2)
 	h := a*a + math.Cos(lat1*degree)*math.Cos(lat2*degree)*b*b
@@ -58,6 +59,8 @@ $ ./orochi-geo -c 'import fastgeo; print(round(fastgeo.distance(35.68, 139.77, 3
 ```
 
 `orochi-geo` is the whole `orochi` command: it runs scripts, the REPL, `-m pip` and the rest as `orochi` does, in one file that needs neither Go nor Python on the machine that runs it. After a change of the Go code, run `orochi-build` again. It takes a second or two, as only your package is compiled.
+
+`Signature` declares the parameters as a `def` of Python does, so `fastgeo.distance(..., radius=1737400.0)` works too, and `help(fastgeo.distance)` shows them. [Go and Python together](go-python.md#keyword-arguments-and-default-values) has the rules, and shows how to [raise exceptions](go-python.md#raise-the-right-exception), of your own types too.
 
 `-with` can be given more than once. It takes a folder, which starts with `./`, `../` or `/`, or the import path of a published package:
 
@@ -88,8 +91,9 @@ var trackClass = orochi.NewClass(orochi.ClassDef[*track]{
 	Name:  "Track",
 	Owned: true,
 	New: func(t *orochi.Thread, args orochi.Args) (*track, error) {
-		return &track{}, args.Unpack("Track")
+		return &track{}, nil
 	},
+	Signatures: map[string]string{"__new__": "", "add": "lat, lon"},
 	Methods: map[string]orochi.Method[*track]{
 		"add": func(t *orochi.Thread, tr *track, args orochi.Args) (orochi.Object, error) {
 			var lat, lon float64
@@ -97,7 +101,7 @@ var trackClass = orochi.NewClass(orochi.ClassDef[*track]{
 				return orochi.Object{}, err
 			}
 			tr.points = append(tr.points, [2]float64{lat, lon})
-			return t.FromGo(nil)
+			return orochi.None, nil
 		},
 	},
 	Attrs: map[string]orochi.Attr[*track]{
@@ -105,9 +109,9 @@ var trackClass = orochi.NewClass(orochi.ClassDef[*track]{
 			sum := 0.0
 			for i := 1; i < len(tr.points); i++ {
 				a, b := tr.points[i-1], tr.points[i]
-				sum += distance(a[0], a[1], b[0], b[1])
+				sum += distance(a[0], a[1], b[0], b[1], 6371e3)
 			}
-			return t.FromGo(sum)
+			return t.NewFloat(sum), nil
 		}},
 	},
 })
@@ -194,7 +198,7 @@ e, err := orochi.NewExecutor(orochi.ExecOptions{
 
 ## Good to know
 
-- **A panic ends the process**, as a crash in a C extension does. Return an `error` instead: it becomes a Python exception.
+- **A panic ends the process**, as a crash in a C extension does. Return an `error` instead: it becomes a [Python exception](go-python.md#raise-the-right-exception).
 - **Other interpreters.** The interpreters of `concurrent.interpreters` cannot import extension modules. The processes of `multiprocessing` can.
 - **Build tags.** `orochi-build` runs `go build` in your environment, so `GOFLAGS=-tags=orochi_nopydantic` leaves Pydantic's core out of the binary, as it does for [orochi itself](../start/install.md).
 - **`replace` directives** in the `go.mod` of an extension do not apply to the build, which is how Go treats every module but the main one. `orochi-build` prints a note when there are some.
