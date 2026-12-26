@@ -350,7 +350,9 @@ them. Python code reaches the value only through what the `ClassDef` declares:
   The work uses the value without the GIL, at the same time as other calls and as Python code, so
   the value must be safe for that: with a lock of its own, say, which the other functions of the
   class take too;
-- `Mapping`, which makes the instances mappings;
+- `Mapping`, which makes the instances mappings, or `Sequence`, which makes them sequences;
+- `Iter` and `Next`, `Equal`, `Compare` and `Hash`, `Call`, `Enter` and `Exit`, and `Operators`: see
+  "Other protocols" below;
 - `New`, which lets Python code make instances;
 - `Repr`;
 - `Signatures`, the declared parameters of the methods, the async methods and `New` (as `"__new__"`),
@@ -361,7 +363,9 @@ them. Python code reaches the value only through what the `ClassDef` declares:
 - an attribute or method name that is not one, or that is a special name (`__x__`);
 - a name that is declared twice, as an attribute, a method or an async method;
 - an attribute without `Get`, or a nil method;
-- a `Mapping` without `Get`, `Len` or `Keys`;
+- a `Mapping` without `Get`, `Len` or `Keys`, or a `Sequence` without `Len` or `Item`;
+- protocols that do not go together (`Mapping` with `Sequence`, `Iter` or `Next`; `Enter` without
+  `Exit`; `Equal` with an operator `==`), or an operator that does not exist;
 - a signature that is not valid, or one or a text of a method that the class does not have.
 
 Make a class once, in a package variable for example: each one takes a slot in every interpreter
@@ -424,6 +428,37 @@ own at the first use: `Bind`, `Type`, or the import of a host module that has th
 - **Mixins:** the dict gets the mixin methods of `collections.abc.Mapping`, or of
   `MutableMapping` when `Set` and `Delete` are both set, as they are when the interpreter makes
   the type. The type is a virtual subclass of that ABC.
+
+**Sequences.**
+- **Indexes:** the functions of a `Sequence` get an index `i` with `0 <= i < Len`. A negative index of
+  the program counts from the end, and one out of range raises `IndexError` before they are called.
+- **Slices:** `v[a:b:c]` is a `list` of the items. An assignment to a slice needs as many items as the
+  slice has, and calls `Set` for each. `del v[a:b:c]` calls `Delete` for each index, from the highest
+  on. An error of one call leaves what the calls before it did.
+- **Read-only:** assignment without `Set`, and `del` without `Delete`, raise `TypeError`.
+- **Iteration:** an iterator calls `Len` and `Item` at each step. `Iter` can give a faster one.
+- **The type** has `Py_TPFLAGS_SEQUENCE`, so sequence patterns of `match` apply, and the methods
+  `index` and `count` of `collections.abc.Sequence`, of which it is a virtual subclass.
+
+**Other protocols.**
+- **Iterators:** `Next` returns the next item, or false at the end, and the instance is its own
+  iterator. `Iter` returns an iterator for the instance. A loop of Go code over an iterator, such as
+  `sum`, looks at the `ctx` of the Run once in 1,024 items.
+- **Comparisons:** `Equal(v, other)` and `Compare(v, other)` are for two instances of the class. For
+  every other object they answer `NotImplemented`, so `==` is false and `<` raises `TypeError`. The
+  operators `==`, `!=`, `<`, `<=`, `>` and `>=` of `Operators` get any object. A type with a comparison
+  and without `Hash` has the `__hash__` `None`, as a class of Python has.
+- **Operators:** an `Operator` gets the value of the instance, the other operand, and `reflected`, which
+  is true when the instance is the right operand. `orochi.NotImplemented` as the result lets Python ask
+  the other operand. `**` does not take the three arguments of `pow`. An operator such as `+=` changes
+  the instance and returns `Thread.Self()`; without one, Python uses `+`.
+- **Calls:** `Call` is `__call__`, with the arguments of a method. Its name in `Signatures` is
+  `"__call__"`.
+- **`with`:** `Enter` returns the target of `as`, which is the instance itself without `Enter`. `Exit` gets
+  the exception that ended the block, or `None`, and returns whether it is handled.
+- **`ClassOf[T](t)` and `Thread.Self()`** return the class and the instance whose function `t` is for. A
+  function of a class cannot name the package variable that holds the class: Go refuses that as an
+  initialization cycle.
 
 **Threads.** The functions of a class run with the GIL held, on the goroutine of the Python
 thread that uses the instance. That may not be the goroutine of the `Run` that bound it. The Go

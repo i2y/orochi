@@ -375,6 +375,62 @@ Some bindings end at other times:
 
 With `ClassDef.Mapping`, objects behave like a `dict`: `m[key]`, `key in m`, `len(m)`, iteration, and the methods of `collections.abc.Mapping` (`get`, `keys`, `items`, `values`). When you give both `Set` and `Delete`, they also have the methods of `MutableMapping` (`pop`, `update`, `setdefault` and the rest).
 
+### Sequences and iterators
+
+With `ClassDef.Sequence`, objects behave like a `list`: `s[0]`, `s[-1]`, `s[2:5]`, `len(s)`, `x in s`, iteration, `reversed`, `index` and `count`. Your functions only ever see an index that is in range:
+
+```go
+Sequence: &orochi.Sequence[*samples]{
+	Len:  func(t *orochi.Thread, s *samples) (int, error) { return len(s.values), nil },
+	Item: func(t *orochi.Thread, s *samples, i int) (orochi.Object, error) { return t.NewFloat(s.values[i]), nil },
+	// Set and Delete, if you give them, are s[i] = x and del s[i].
+},
+```
+
+For an object that is only iterated, give the class `Next`. It returns the next item, or `false` at the end:
+
+```go
+Next: func(t *orochi.Thread, r *rows) (orochi.Object, bool, error) {
+	if !r.Next() {
+		return orochi.None, false, r.Err()
+	}
+	...
+},
+```
+
+To make a collection iterable, give it `Iter`, which returns an iterator: an object of a class with `Next`, for example.
+
+### Operators, comparisons, calls and `with`
+
+```go
+type vec struct{ x, y float64 }
+
+var vecClass = orochi.NewClass(orochi.ClassDef[vec]{
+	Name: "Vec",
+	Equal: func(t *orochi.Thread, v, w vec) (bool, error) { return v == w, nil },
+	Operators: map[string]orochi.Operator[vec]{
+		"+": func(t *orochi.Thread, v vec, other orochi.Object, reflected bool) (orochi.Object, error) {
+			class := orochi.ClassOf[vec](t)
+			w, ok := class.Value(t, other)
+			if !ok {
+				return orochi.NotImplemented, nil // Python raises TypeError
+			}
+			return class.Bind(t, vec{v.x + w.x, v.y + w.y})
+		},
+		"neg": func(t *orochi.Thread, v vec, _ orochi.Object, _ bool) (orochi.Object, error) {
+			return orochi.ClassOf[vec](t).Bind(t, vec{-v.x, -v.y})
+		},
+	},
+})
+```
+
+- **`Operators`** has the operators by name: `+`, `-`, `*`, `@`, `/`, `//`, `%`, `**`, `divmod`, `<<`, `>>`, `&`, `|`, `^`, with `+=` and the like for those that change the object; `in`; and with one operand `neg`, `pos`, `abs`, `invert` (`~`), `bool`, `len`, `int`, `float` and `index`. `reflected` is true when your object is on the right, as in `2 * v`.
+- **`Equal`, `Compare` and `Hash`** are for two objects of the class. `Compare` returns a number as `cmp.Compare` does, and gives `<`, `<=`, `>`, `>=`, and `==` when there is no `Equal`. An object with a comparison can be a key of a `dict` only with `Hash`. To compare with objects of other types, put `==`, `<` and so on into `Operators`.
+- **`Call`** makes `obj(...)` work. It is written as a method is.
+- **`Exit`**, with `Enter` if you like, makes `with obj as x:` work. Without `Enter`, `x` is the object itself.
+
+Inside a function of a class, `orochi.ClassOf[T](t)` is the class, and `t.Self()` is the object whose function was called. Go does not let the functions name `vecClass`, because the variable is not set yet.
+
 ### What Python code can do with it
 
 Python code can do only what you declare, and that holds for sandboxed code too:
