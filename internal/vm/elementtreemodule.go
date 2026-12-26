@@ -413,9 +413,11 @@ func element_resize(ts *ThreadState, self *ElementObject, extra int) int {
 			return -1
 		}
 		// PyMem_Realloc, or PyMem_Malloc and a copy of the children from
-		// the static area: the new slice has the old contents.
+		// the static area: the new slice has the old contents, also those
+		// behind length, where __deepcopy__ puts the children that it has
+		// made.
 		children := make([]Value, size)
-		copy(children, self.extra.children[:self.extra.length])
+		copy(children, self.extra.children)
 		self.extra.children = children
 		self.extra.allocated = size
 	}
@@ -1837,7 +1839,7 @@ func element_ass_subscr(ts *ThreadState, op Value, item Value, value Value) int 
 		// cannot be mutated by user-defined code.
 		// See https://github.com/python/cpython/issues/143200.
 		var start, stop, step, slicelen, newlen, i int
-		var cur int
+		var cur uint // C's size_t: the step can be sys.maxsize
 
 		var recycle *ListObject
 
@@ -1877,25 +1879,25 @@ func element_ass_subscr(ts *ThreadState, op Value, item Value, value Value) int 
 			 * Note that in the ith iteration, shifting is done i+i places down
 			 * because i children were already removed.
 			 */
-			for cur, i = start, 0; cur < stop; cur, i = cur+step, i+1 {
+			for cur, i = uint(start), 0; cur < uint(stop); cur, i = cur+uint(step), i+1 {
 				/* Compute how many children have to be moved, clipping at the
 				 * list end.
 				 */
-				num_moved := step - 1
-				if cur+step >= self.extra.length {
-					num_moved = self.extra.length - cur - 1
+				num_moved := uint(step) - 1
+				if cur+uint(step) >= uint(self.extra.length) {
+					num_moved = uint(self.extra.length) - cur - 1
 				}
 
 				recycle.ObItem[i] = self.extra.children[cur]
 
-				copy(self.extra.children[cur-i:cur-i+num_moved],
+				copy(self.extra.children[cur-uint(i):cur-uint(i)+num_moved],
 					self.extra.children[cur+1:cur+1+num_moved])
 			}
 
 			/* Leftover "tail" after the last removed child */
-			cur = start + slicelen*step
-			if cur < self.extra.length {
-				copy(self.extra.children[cur-slicelen:],
+			cur = uint(start) + uint(slicelen)*uint(step)
+			if cur < uint(self.extra.length) {
+				copy(self.extra.children[cur-uint(slicelen):],
 					self.extra.children[cur:self.extra.length])
 			}
 
@@ -1951,10 +1953,10 @@ func element_ass_subscr(ts *ThreadState, op Value, item Value, value Value) int 
 			   old items to the recycle bin here, and get rid of them when
 			   we're done modifying the element */
 			recycle = PyList_New(slicelen)
-			cur = start
+			cur = uint(start)
 			for i = 0; i < slicelen; i++ {
 				recycle.ObItem[i] = self.extra.children[cur]
-				cur += step
+				cur += uint(step)
 			}
 		}
 
@@ -1971,11 +1973,11 @@ func element_ass_subscr(ts *ThreadState, op Value, item Value, value Value) int 
 		}
 
 		/* replace the slice */
-		cur = start
+		cur = uint(start)
 		for i = 0; i < newlen; i++ {
 			element := PySequence_Fast_ITEMS(seq)[i]
 			self.extra.children[cur] = element
-			cur += step
+			cur += uint(step)
 		}
 
 		oldlength := self.extra.length
