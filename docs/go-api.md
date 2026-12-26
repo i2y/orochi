@@ -244,6 +244,15 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
   Once the `ctx` of the Run is done, the interrupt of the Run is raised instead of the last two, so
   a function that waits can return `ctx.Err()`: see "Cancellation and budgets".
 - Host modules import like built-in modules (`PyImport_AppendInittab`).
+- `Module.WithFiles(files, dir)` returns a module like it that comes with Python files, for a
+  package with a part in Go (`fastgeo` with `fastgeo._native`). `files` is an `fs.FS`, such as an
+  `embed.FS`, whose directory `dir` holds what `site-packages` would. Every interpreter with the
+  module can import them, a sandboxed one without a `Read` too. A package found on `sys.path` comes
+  first, but not a namespace package. It panics when `dir` has no package, for a package without an
+  `__init__.py` (a pattern of `go:embed` needs `all:` to have it), and for one with the name of the
+  module. `New` fails when two modules have one package, and for a package with the name of a
+  module of the standard library. `Module.Packages()` returns the names of the packages. See
+  [Extension modules in Go](guide/extensions.md#a-module-with-python-files).
 - The orochi command can have such modules too: `command.Main(modules...)` (package `command`) is
   the command with modules added, and `orochi-build` builds a program that calls it. See
   [Extension modules in Go](guide/extensions.md).

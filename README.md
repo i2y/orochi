@@ -963,8 +963,7 @@ The work ahead, in no fixed order:
 - **Compiled programs.** Generators, `async` functions and `with` statements,
   which run in the interpreter today, and values whose types the compiler does
   not find.
-- **Extension modules in Go.** Binaries that hold the Python files of an extension
-  too, wheels, and extension modules in subinterpreters.
+- **Extension modules in Go.** Extension modules in subinterpreters.
 - **NumPy.** A Go translation of NumPy 2.5.5's C code that gives the results
   of NumPy built without SIMD and BLAS, bit for bit. Its first pieces are in
   `internal/numpy`; `import numpy` does not work yet.

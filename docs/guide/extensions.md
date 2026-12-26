@@ -138,22 +138,42 @@ A call of a Go function takes between two and nine times as long as a call of a 
 
 ## A module with Python files
 
-Many extensions are a Python package with a part in Go. Give the module a dotted name:
+Many extensions are a Python package with a part in Go. Give the module a dotted name, and the Python files with `WithFiles`:
 
-```go
-var Module = orochi.NewModule("fastgeo._native", orochi.Members{
-	"distance": orochi.FuncOf("distance", distance),
-})
+```text
+fastgeo/
+├── go.mod
+├── fastgeo.go
+└── python/
+    └── fastgeo/
+        ├── __init__.py
+        └── _native.py
 ```
 
-```python title="fastgeo/__init__.py"
+```go title="fastgeo/fastgeo.go"
+//go:embed all:python
+var files embed.FS
+
+var Module = orochi.NewModule("fastgeo._native", orochi.Members{
+	"distance": orochi.FuncOf("distance", distance).
+		Signature("lat1, lon1, lat2, lon2, *, radius=6371000.0"),
+}).WithFiles(files, "python")
+```
+
+```python title="fastgeo/python/fastgeo/__init__.py"
 from ._native import distance
 
 def total(points):
     return sum(distance(*a, *b) for a, b in zip(points, points[1:]))
 ```
 
-The Python files are on `sys.path`, as those of any package. To publish them, make a pure-Python wheel of them. `orochi-build` does not put them into the binary. [`orochi-compile`](#in-a-compiled-program) does, as files of the program.
+`orochi-build -with ./fastgeo` then makes an `orochi` in which `import fastgeo` and `python -m fastgeo` work, with nothing else to install. The same `Module` works in `orochi-compile`, in `Options.Modules` of a Go program, and in the sandbox of an [agent's code](#in-code-from-ai-agents), which needs no `Read` for the files.
+
+- **`all:` is needed.** Without it, `go:embed` leaves out the names that begin with `_`, and so `__init__.py`. `WithFiles` panics when a package has none.
+- **The folder is a small `site-packages`.** It can hold several packages and modules. A folder `fastgeo-1.2.0.dist-info` with a `METADATA` file in it makes `importlib.metadata.version("fastgeo")` work. Read data files with `importlib.resources`.
+- **`sys.path` comes first.** When the package is installed in the environment as well, Python uses the installed files.
+
+`_native.py` is optional. It has the same functions written in Python, for a Python without the Go module: CPython, or an `orochi` that was not built with it. Where the Go module is there, it is imported instead.
 
 ## Publish one
 
@@ -166,6 +186,44 @@ orochi-build: example.com/shapes@v1.2.0 requires github.com/i2y/orochi v0.18.0, 
 ```
 
 So require the oldest version of orochi that has what your extension uses.
+
+### With a Python package
+
+People install Python packages with pip. Publish the Python files as an ordinary pure-Python wheel, and say in it which Go package belongs to it, in a file `orochi-extension.toml` beside `__init__.py`:
+
+```toml title="fastgeo/python/fastgeo/orochi-extension.toml"
+package = "github.com/you/fastgeo"
+version = "v1.2.0"
+```
+
+```toml title="fastgeo/pyproject.toml"
+[project]
+name = "fastgeo"
+version = "1.2.0"
+
+[build-system]
+requires = ["uv_build"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = "python"
+```
+
+Users install the wheel, and build the interpreter of their environment with what its packages ask for:
+
+```console
+$ orochi -m venv .venv
+$ .venv/bin/pip install fastgeo
+$ orochi-build -from-packages -venv .venv
+orochi-build: fastgeo 1.2.0 asks for github.com/you/fastgeo@v1.2.0
+orochi-build: wrote /home/me/app/.venv/bin/orochi
+```
+
+Installing a wheel never builds or runs Go code by itself. That takes `-from-packages`, which prints what it is about to build. The version must be one like `v1.2.0`, not `latest` or a branch, so that a wheel always means the same Go code.
+
+- **Until then** the package runs with `_native.py`, on CPython too, if it has one.
+- **After an upgrade** of the packages, run `orochi-build` again.
+- **While you work on the extension**, `-with ./fastgeo -from-packages` takes your folder in the place of the version that the wheel names.
 
 ## In a compiled program
 
@@ -183,6 +241,8 @@ The code of an agent sees no extension module until you name it. For [MCP client
 $ claude mcp add orochi -- /path/to/orochi-geo --mcp --allow-module fastgeo
 ```
 
+`NAME` is the name of the module, or of a package that comes with it by `WithFiles`.
+
 In a Go program, `ExecOptions.Modules` of an [`Executor`](agents.md) takes the modules. With the `ChildProcess` backend, the child is a program that has them, such as `orochi-geo`, and `Modules` names those that the session may use:
 
 ```go
@@ -199,7 +259,7 @@ e, err := orochi.NewExecutor(orochi.ExecOptions{
 ## Good to know
 
 - **A panic ends the process**, as a crash in a C extension does. Return an `error` instead: it becomes a [Python exception](go-python.md#raise-the-right-exception).
-- **Other interpreters.** The interpreters of `concurrent.interpreters` cannot import extension modules. The processes of `multiprocessing` can.
+- **Other interpreters.** The interpreters of `concurrent.interpreters` cannot import extension modules. The processes of `multiprocessing` can, and so can the interpreters of [`orochi.serve`](web.md), which call your functions at the same time: guard the variables that they share with a `sync.Mutex`.
 - **Build tags.** `orochi-build` runs `go build` in your environment, so `GOFLAGS=-tags=orochi_nopydantic` leaves Pydantic's core out of the binary, as it does for [orochi itself](../start/install.md).
 - **`replace` directives** in the `go.mod` of an extension do not apply to the build, which is how Go treats every module but the main one. `orochi-build` prints a note when there are some.
 - **Your own `main`.** The program that `orochi-build` writes is short. Write it yourself when you want it in your repository, or with more in it:

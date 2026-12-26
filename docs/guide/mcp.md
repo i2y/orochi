@@ -91,7 +91,7 @@ By default, the code reaches nothing outside the interpreter: no file, no host, 
 | `--allow-write PATH` | Writing (and reading) `PATH` |
 | `--allow-net HOST` | Connecting to `HOST`: a name, `host:port`, `*.example.com`, an address or a CIDR |
 | `--allow-exec` | Starting programs, which then run outside the sandbox |
-| `--allow-module NAME` | Importing `NAME`, an [extension module written in Go](extensions.md) that this `orochi` was built with |
+| `--allow-module NAME` | Importing `NAME`, an [extension module written in Go](extensions.md) that this `orochi` was built with, or a package that comes with one |
 | `--no-sandbox` | Everything that the server process may do |
 
 The `--allow-` flags that take a value can be repeated. Each path must exist when the server starts.

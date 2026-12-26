@@ -53,7 +53,8 @@ func parseMCPFlags(args []string, modules []*orochi.Module, stderr io.Writer) (o
       allow Python code to start subprocesses
   --allow-module NAME
       allow Python code to import the extension module NAME of this program,
-      one written in Go (repeatable); the code then runs in a child process
+      one written in Go, or the package NAME that comes with one (repeatable);
+      the code then runs in a child process
   --no-sandbox
       run Python code without a sandbox
   --timeout DURATION
