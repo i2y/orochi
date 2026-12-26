@@ -349,9 +349,10 @@ func CHECK_RELEASED(ts *ThreadState, mv *PyMemoryViewObject) bool {
 	// and needs to know why it is released: name the resized exporter,
 	// say what CPython does at that resize, and point at -X dev.
 	// The stamp decides: a view the scan release invalidated carries the
-	// generation from before it, where an explicitly released view's stamp
-	// is still the exporter's current one.
-	if mv.mbuf != nil && mv.mbuf.genSource != nil &&
+	// generation from before it. A view that release() has released has the
+	// flag, and says so whatever the exporter did afterwards.
+	if mv.flags&_Py_MEMORYVIEW_RELEASED == 0 && mv.mbuf != nil && mv.mbuf.flags&_Py_MANAGED_BUFFER_RELEASED == 0 &&
+		mv.mbuf.genSource != nil &&
 		mv.mbuf.genSet != mv.mbuf.genSource.gen && mv.mbuf.genSource.resizeType != "" {
 		PyErr_SetString(ts, PyExc_ValueError,
 			"operation forbidden on released memoryview object "+
