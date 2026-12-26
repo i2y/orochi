@@ -586,7 +586,9 @@ func (sb *Sandbox) walk(path string, flags int, fn sbFunc) error {
 	if path == "" {
 		return unix.ENOENT
 	}
-	abs, err := sbAbsolute(path)
+	// path can be the memory of a bytes object. The walk reads it more than once:
+	// what it has checked is what it gives to the system.
+	abs, err := sbAbsolute(strings.Clone(path))
 	if err != nil {
 		return err
 	}
