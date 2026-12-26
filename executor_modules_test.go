@@ -47,6 +47,16 @@ func checkExecutorModules(t *testing.T, e *Executor) {
 	}
 }
 
+// checkNoHostModules checks Executor.Modules of a session that has neither
+// tools nor modules.
+func checkNoHostModules(t *testing.T, e *Executor) {
+	t.Helper()
+	names, err := e.Modules(context.Background())
+	if err != nil || !slices.Contains(names, "json") || slices.Contains(names, "fastgeo") || slices.Contains(names, "tools") {
+		t.Errorf("Modules without tools and modules: %d names, %v", len(names), err)
+	}
+}
+
 // TestExecutorHostModules checks ExecOptions.Modules in process.
 func TestExecutorHostModules(t *testing.T) {
 	tool := Tool{Name: "echo", Call: func(ctx context.Context, args string) (string, error) { return args, nil }}
@@ -55,6 +65,7 @@ func TestExecutorHostModules(t *testing.T) {
 	if res := execute(t, e, "import tools\ntools.echo(a=1)"); res.Stop != StopFinished {
 		t.Errorf("a tool beside the modules:\n%s", resultJSON(res))
 	}
+	checkNoHostModules(t, newTestExecutor(t, ExecOptions{}))
 	for name, opts := range map[string]ExecOptions{
 		"is registered twice":              {Modules: []*Module{geoModules[0], geoModules[0]}},
 		"\"tools\" is registered twice":    {Modules: []*Module{NewModule("tools", nil)}, Tools: []Tool{tool}},

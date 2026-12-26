@@ -1289,7 +1289,7 @@ func (e *Executor) Modules(ctx context.Context) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		var extra []string
+		extra := []string{} // FromGo makes None of a nil slice
 		if e.toolError.valid() {
 			extra = append(extra, e.toolModule)
 		}

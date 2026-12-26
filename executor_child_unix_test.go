@@ -281,6 +281,7 @@ func TestChildModules(t *testing.T) {
 // is an error of NewExecutor.
 func TestChildHostModules(t *testing.T) {
 	checkExecutorModules(t, newChildExecutor(t, ExecOptions{Modules: geoModules[:2]}))
+	checkNoHostModules(t, newChildExecutor(t, ExecOptions{}))
 	missing := childOpts(ExecOptions{Modules: []*Module{geoModules[0], NewModule("elsewhere", nil)}})
 	old := fakeChild("read y")
 	old.Modules = geoModules[:1]
