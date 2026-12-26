@@ -455,6 +455,10 @@ The builtins, which are Go code, check too where they can run for long or withou
   `min` and `max` with a key, `sort` and `sorted` with a key, `functools.reduce`, and the iterators
   of `itertools` that call a function. `itertools.chain` checks between two iterables.
 - Lookups in a `dict` or a `set` that start again because an `__eq__` changed it.
+- Long input that runs no Python code: a parse of `pyexpat` or `xml.etree.ElementTree` checks once
+  in 64 KiB of the document and of what its entities stand for, and the load of a pickle once in
+  1,024 bytes of its opcodes. A `deque` times a number and `itertools.tee(iterable, n)` check once
+  in 1,024 items.
 - Conversions: that of a value for another interpreter (`_interpqueues.put`) checks at each item,
   and that of containers to Go values (`Thread.ToGo`, the parameters of a `FuncOf`) once in 1,024
   items.
@@ -527,7 +531,9 @@ for a thread. A step is one of the checks that the interpreter makes as the code
   reads a file to its end, to the end of a line or to that of a pickle;
 - an item of a value that is converted for another interpreter, and a few more where that fails;
 - an item of a container that is converted to a Go value (`Thread.ToGo`, the parameters of a
-  `FuncOf`): 1,024 steps once in 1,024 items;
+  `FuncOf`), an item that a `deque` times a number adds, an iterator that `itertools.tee` makes and
+  a byte of the opcodes of a pickle: 1,024 steps once in 1,024 of them;
+- 64 KiB of an XML document and of what its entities stand for: 4,096 steps;
 - a check of the signals by Go code that runs long: the regular expression matcher makes one in
   4,096 of its operations, and the arithmetic of ints of more than some 40,000 digits one in about
   a millisecond of its work.
