@@ -1616,6 +1616,13 @@ have none. A cancelled `Run` leaves out the call of the method, as it leaves out
 but the object still gets its buffer back (`finalizeBare`). In the same way the descriptor of a dropped
 file object or socket whose class has a `__del__` is closed without a call of that method.
 
+A buffered file and the unpickler give a method of the program (`readinto()`, `write()` of a raw stream)
+a memoryview of memory that they hold themselves. `memoryview_lend` makes it with an export of the object
+that owns the memory, and `memoryview_lend_end` releases it when the method returns. What the method has
+made of the view keeps its export: a mapping cannot be closed as long as it lives, and a result that is to
+be a bytes object is copied. Only a view of the stream's own buffer, or of a bytes or a bytearray that is
+written, stays usable, as nothing else can come to use that memory.
+
 ## Imports
 
 - `import` runs CPython's own importlib. `importlib._bootstrap`, `importlib._bootstrap_external`

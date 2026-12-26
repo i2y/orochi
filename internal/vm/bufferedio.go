@@ -348,6 +348,10 @@ type buffered struct {
 	readable   int
 	writable   int
 	finalizing bool // C's char, a bool here for the Py_T_BOOL member _finalizing
+	// orochi: leaked is set when a readinto() of the raw stream has kept
+	// something that can write to memory of which a bytes object is to be made
+	// (bufferedReadBytes).
+	leaked bool
 
 	/* True if this is a vanilla Buffered object (rather than a user derived
 	   class) *and* the raw stream is a vanilla FileIO object. */
@@ -1550,15 +1554,18 @@ func _io__Buffered_read1_impl(ts *ThreadState, self *buffered, n int) Value {
 		return NULL
 	}
 	n = len(res) // see _bufferedreader_new_bytes
-	r = _bufferedreader_raw_read(ts, self, res, n)
-	LEAVE_BUFFERED(self)
+	self.leaked = false
+	r = _bufferedreader_raw_read(ts, self, res, n, nil)
 	if r == -1 {
+		LEAVE_BUFFERED(self)
 		return NULL
 	}
 	if r == -2 {
 		r = 0
 	}
-	return bytesFromPart(res, r) // _PyBytes_Resize(&res, r)
+	data := bufferedReadBytes(self, res, r) // _PyBytes_Resize(&res, r)
+	LEAVE_BUFFERED(self)
+	return data
 }
 
 func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buffer, readinto1 bool) Value {
@@ -1610,7 +1617,7 @@ func _buffered_readinto_generic(ts *ThreadState, self *buffered, buffer *Py_buff
 		 * directly into caller's buffer. */
 		if remaining > self.bufferSize {
 			n = _bufferedreader_raw_read(ts, self, buffer.Buf[written:],
-				remaining)
+				remaining, buffer)
 		} else if !(readinto1 && written != 0) {
 			/* In readinto1 mode, we do not want to fill the internal
 			   buffer if we already have some data to return */
@@ -2293,14 +2300,17 @@ func _io_BufferedReader___init___impl(ts *ThreadState, self *buffered, raw Value
 
 // _bufferedreader_call_readinto is the call of the method readinto in C's
 // _bufferedreader_raw_read.
-func _bufferedreader_call_readinto(ts *ThreadState, self *buffered, start []byte) Value {
-	var buf Py_buffer
+//
+// orochi: owner is the buffer of the program that start is a part of, nil for the
+// memory of a bytes object to be made, or &ownBuffer for the buffer of self,
+// which nothing else ever uses: a view of that may be kept, as in C.
+func _bufferedreader_call_readinto(ts *ThreadState, self *buffered, start []byte, owner *Py_buffer) Value {
 	var memobj, res Value
-	/* NOTE: the buffer needn't be released as its object is NULL. */
-	if PyBuffer_FillInfo(ts, &buf, NULL, start, 0, PyBUF_CONTIG) == -1 {
-		return NULL
+	if owner == &ownBuffer {
+		memobj = memoryview_lend(ts, nil, start, 0)
+	} else {
+		memobj = memoryview_lend(ts, owner, start, 0)
 	}
-	memobj = PyMemoryView_FromBuffer(ts, &buf)
 	if memobj.IsNULL() {
 		return NULL
 	}
@@ -2318,15 +2328,32 @@ func _bufferedreader_call_readinto(ts *ThreadState, self *buffered, start []byte
 		}
 	}
 	ts.rawFile -= rawFile
+	if owner != &ownBuffer && !memoryview_lend_end(ts, memobj) && owner == nil {
+		self.leaked = true
+	}
 	return res
 }
 
-func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len int) int {
+// ownBuffer stands for the owner of the memory of a buffered object
+// (_bufferedreader_call_readinto).
+var ownBuffer Py_buffer
+
+// bufferedReadBytes returns the bytes object of the first n bytes of mem, which
+// _bufferedreader_raw_read has filled since self.leaked was cleared: of the
+// memory itself, unless something can still write to it.
+func bufferedReadBytes(self *buffered, mem []byte, n int) Value {
+	if self.leaked {
+		return bytesCopy(mem[:n])
+	}
+	return bytesFromPart(mem, n)
+}
+
+func _bufferedreader_raw_read(ts *ThreadState, self *buffered, start []byte, len int, owner *Py_buffer) int {
 	raw, err := _bufferedreader_plain_raw(ts, self)
 	if err != 0 {
 		return -1
 	}
-	return _bufferedreader_read_from(ts, self, raw, start, len)
+	return _bufferedreader_read_from(ts, self, raw, start, len, owner)
 }
 
 // _bufferedreader_plain_raw is plainRaw before a call of readinto.
@@ -2341,7 +2368,7 @@ func _bufferedreader_plain_raw(ts *ThreadState, self *buffered) (raw *fileio, er
 
 // _bufferedreader_read_from is the rest of _bufferedreader_raw_read. The program
 // gets a memoryview of start only when raw is nil.
-func _bufferedreader_read_from(ts *ThreadState, self *buffered, raw *fileio, start []byte, len int) int {
+func _bufferedreader_read_from(ts *ThreadState, self *buffered, raw *fileio, start []byte, len int, owner *Py_buffer) int {
 	var res Value
 	var n int
 	if raw != nil {
@@ -2355,7 +2382,7 @@ func _bufferedreader_read_from(ts *ThreadState, self *buffered, raw *fileio, sta
 		}
 		ts.rawFile--
 	} else {
-		res = _bufferedreader_call_readinto(ts, self, start[:len])
+		res = _bufferedreader_call_readinto(ts, self, start[:len], owner)
 	}
 	if res.IsNULL() {
 		return -1
@@ -2407,13 +2434,13 @@ func _bufferedreader_fill_buffer(ts *ThreadState, self *buffered) int {
 	if raw != nil && raw.regular() && self.bufferSize > cap(self.bufferMem) && len <= DEFAULT_BUFFER_SIZE {
 		// orochi: most files are shorter than a buffer.
 		mem := readMemory.Get().(*[DEFAULT_BUFFER_SIZE]byte)
-		n = _bufferedreader_read_from(ts, self, raw, mem[:], len)
+		n = _bufferedreader_read_from(ts, self, raw, mem[:], len, &ownBuffer)
 		if n > 0 {
 			copy(self.bufferRoom(start + n)[start:], mem[:n])
 		}
 		readMemory.Put(mem)
 	} else {
-		n = _bufferedreader_read_from(ts, self, raw, self.bufferRoom(self.bufferSize)[start:], len)
+		n = _bufferedreader_read_from(ts, self, raw, self.bufferRoom(self.bufferSize)[start:], len, &ownBuffer)
 	}
 	if n <= 0 {
 		return n
@@ -2550,6 +2577,7 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 	if res == nil {
 		goto error
 	}
+	self.leaked = false
 	out = res
 	remaining = n
 	written = 0
@@ -2583,14 +2611,14 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 			}
 			r = min(r, len(out)-written)
 		}
-		r = _bufferedreader_raw_read(ts, self, out[written:], r)
+		r = _bufferedreader_raw_read(ts, self, out[written:], r, nil)
 		if r == -1 {
 			goto error
 		}
 		if r == 0 || r == -2 {
 			/* EOF occurred or read() would block. */
 			if r == 0 || written > 0 {
-				return bytesFromPart(res, written) // _PyBytes_Resize(&res, written)
+				return bufferedReadBytes(self, res, written) // _PyBytes_Resize(&res, written)
 			}
 			return Py_None
 		}
@@ -2619,7 +2647,7 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		if r == 0 || r == -2 {
 			/* EOF occurred or read() would block. */
 			if r == 0 || written > 0 {
-				return bytesFromPart(res, written) // _PyBytes_Resize(&res, written)
+				return bufferedReadBytes(self, res, written) // _PyBytes_Resize(&res, written)
 			}
 			return Py_None
 		}
@@ -2639,7 +2667,7 @@ func _bufferedreader_read_generic(ts *ThreadState, self *buffered, n int) Value 
 		}
 	}
 
-	return bytesFromSlice(res)
+	return bufferedReadBytes(self, res, len(res))
 
 error:
 	return NULL
@@ -2803,14 +2831,17 @@ func _io_BufferedWriter___init___impl(ts *ThreadState, self *buffered, raw Value
 
 // _bufferedwriter_call_write is the call of the method write in C's
 // _bufferedwriter_raw_write, and the errno after it.
-func _bufferedwriter_call_write(ts *ThreadState, self *buffered, start []byte) (res Value, errnum int) {
-	var buf Py_buffer
+//
+// orochi: owner is the buffer of the program that start is a part of, or nil for
+// the buffer of self. The memory of a bytes or a bytearray stays, and nothing
+// writes to it through the view, so a view of these may be kept, as in C; that of
+// another object, such as a mapping, may not.
+func _bufferedwriter_call_write(ts *ThreadState, self *buffered, start []byte, owner *Py_buffer) (res Value, errnum int) {
 	var memobj Value
-	/* NOTE: the buffer needn't be released as its object is NULL. */
-	if PyBuffer_FillInfo(ts, &buf, NULL, start, 1, PyBUF_CONTIG_RO) == -1 {
-		return NULL, 0
+	if owner != nil && (owner.Obj.IsNULL() || PyBytes_CheckExact(owner.Obj) || PyByteArray_CheckExact(owner.Obj)) {
+		owner = nil
 	}
-	memobj = PyMemoryView_FromBuffer(ts, &buf)
+	memobj = memoryview_lend(ts, owner, start, 1)
 	if memobj.IsNULL() {
 		return NULL, 0
 	}
@@ -2830,10 +2861,13 @@ func _bufferedwriter_call_write(ts *ThreadState, self *buffered, start []byte) (
 		}
 	}
 	ts.rawFile -= rawFile
+	if owner != nil {
+		memoryview_lend_end(ts, memobj)
+	}
 	return res, errnum
 }
 
-func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, len int) int {
+func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, len int, owner *Py_buffer) int {
 	var res Value
 	var n int
 	var errnum int
@@ -2854,7 +2888,7 @@ func _bufferedwriter_raw_write(ts *ThreadState, self *buffered, start []byte, le
 		}
 		ts.rawFile--
 	} else {
-		res, errnum = _bufferedwriter_call_write(ts, self, start[:len])
+		res, errnum = _bufferedwriter_call_write(ts, self, start[:len], owner)
 	}
 	if res.IsNULL() {
 		return -1
@@ -2897,7 +2931,7 @@ func _bufferedwriter_flush_unlocked(ts *ThreadState, self *buffered) Value {
 	for self.writePos < self.writeEnd {
 		n = Py_off_t(_bufferedwriter_raw_write(ts, self,
 			self.bufferData()[self.writePos:],
-			int(self.writeEnd-self.writePos)))
+			int(self.writeEnd-self.writePos), nil))
 		if n == -1 {
 			goto error
 		} else if n == -2 {
@@ -3072,7 +3106,7 @@ func _io_BufferedWriter_write_impl(ts *ThreadState, self *buffered, buffer *Py_b
 	written = 0
 	for remaining >= self.bufferSize {
 		n := _bufferedwriter_raw_write(ts,
-			self, buffer.Buf[written:], buffer.Len-written)
+			self, buffer.Buf[written:], buffer.Len-written, buffer)
 		if n == -1 {
 			goto error
 		} else if n == -2 {

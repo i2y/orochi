@@ -712,6 +712,59 @@ func PyMemoryView_FromBuffer(ts *ThreadState, info *Py_buffer) Value {
 	return mv
 }
 
+// memoryview_lend returns a memoryview of mem for a method of the program that
+// uses it during the call, such as readinto() and write() of a raw stream. owner
+// is the buffer that mem is a part of, or nil for memory that Go made. The
+// caller ends the loan with memoryview_lend_end.
+//
+// orochi: C makes the view with PyMemoryView_FromBuffer, which holds nothing.
+// This view has an export of the object that owns the memory, like any other, so
+// the memory stays for as long as the method keeps something that uses it.
+func memoryview_lend(ts *ThreadState, owner *Py_buffer, mem []byte, readonly int) Value {
+	var src Py_buffer
+	_ = PyBuffer_FillInfo(ts, &src, NULL, mem, readonly, PyBUF_FULL_RO)
+	var mbuf *_PyManagedBufferObject
+	if owner != nil {
+		obj := owner.Obj
+		if !obj.IsNULL() && Py_TYPE(obj) == &_PyBufferWrapper_Type {
+			// The memoryview that __buffer__ of a class returned.
+			obj = PyBufferWrapper_CAST(obj).mv
+		}
+		switch {
+		case obj.IsNULL():
+		case PyMemoryView_Check(obj):
+			mbuf = _PyMemoryView_CAST(obj).mbuf
+		default:
+			if mbuf = _PyManagedBuffer_FromObject(ts, obj, PyBUF_FULL_RO); mbuf == nil {
+				return NULL
+			}
+		}
+	}
+	if mbuf == nil {
+		mbuf = mbuf_alloc()
+		mbuf.master = src
+	}
+	return mbuf_add_view(ts, mbuf, &src)
+}
+
+// memoryview_lend_end releases the view v of memoryview_lend after the call. It
+// reports false when the method has made something else of the view that can
+// still use the memory: another memoryview, or an object that has its buffer.
+// These keep their export, and v is released only when no object has its buffer.
+func memoryview_lend_end(ts *ThreadState, v Value) bool {
+	mv := _PyMemoryView_CAST(v)
+	mbuf := mv.mbuf
+	if mv.flags&_Py_MEMORYVIEW_RELEASED == 0 {
+		if get_exports(mv) > 0 {
+			return false
+		}
+		_memory_release(ts, mv)
+	}
+	mbuf.mu.Lock()
+	defer mbuf.mu.Unlock()
+	return mbuf.exports == 0
+}
+
 /*
 Create a memoryview from an object that implements the buffer protocol,
 
