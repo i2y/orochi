@@ -49,7 +49,9 @@ type Options struct {
 	// Stdlib is an fs.FS standard library rooted as CPython's Lib is, such
 	// as stdlib.FS. Its importer is appended to sys.path after the entries
 	// of Path, at the virtual standard-library directory of the calculated
-	// installation prefix.
+	// installation prefix. An interpreter needs some of the library's modules
+	// to start, such as the encodings package: New returns an error when
+	// neither Stdlib nor Path has them.
 	Stdlib fs.FS
 	// StdlibCacheDir is the directory in which the embedded standard-library
 	// importer caches compiled code as checked-hash .pyc files (PEP 552).

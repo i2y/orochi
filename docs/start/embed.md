@@ -39,7 +39,7 @@ func main() {
 }
 ```
 
-1. `stdlib.FS` is Python's standard library, embedded in your binary. Without it, only built-in modules can be imported. It adds about 18 MB to a program built from a release; [How much it adds to your binary](../guide/stdlib.md#how-much-it-adds-to-your-binary) has the sizes and how to make them smaller.
+1. `stdlib.FS` is Python's standard library, embedded in your binary. An interpreter needs some of its modules to start. It adds about 18 MB to a program built from a release; [How much it adds to your binary](../guide/stdlib.md#how-much-it-adds-to-your-binary) has the sizes and how to make them smaller.
 2. An interpreter holds goroutines and memory until you close it.
 
 ```console

@@ -1609,7 +1609,8 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
   zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 13.1 MB uncompressed (see "The embedded
   standard library" and "Making a release").
-  - Embedders who need no standard library do not pay for it in binary size, and
+  - Embedders who bring a library of their own, in `Path` or in another `fs.FS`, do not pay for
+    it in binary size, and
     `cmd/orochi-stdlib` writes a package with only the modules that a program needs (see "A
     library of the modules a program needs").
   - The `orochi` command imports it, which makes the command a single binary; it does not need
@@ -1894,7 +1895,7 @@ when the function is called, reaches much of the library from a few modules: `co
 warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in functions, and these
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
 or only json, which is reached anyway, the command chooses 169 of the 599 modules: `stdlib.zip` is
-6.7 MB with bytecode and 1.2 MB without, against 18.1 MB for `stdlib.FS`'s two zips in a release,
+6.6 MB with bytecode and 1.2 MB without, against 18.0 MB for `stdlib.FS`'s two zips in a release,
 and a Go program that makes an interpreter is 38.6 MB instead of 50.2 MB with `stdlib.FS`
 (darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
 library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4

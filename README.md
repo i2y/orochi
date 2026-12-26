@@ -204,8 +204,8 @@ github.com/i2y/orochi/cmd/orochi-stdlib -o pystdlib main.py` writes a package,
 `pystdlib`, whose `FS` holds only the modules of the standard library that
 `main.py` may import, found with Python's `ast` module, and lists them in
 `modules.txt`. It follows the imports inside functions too, so even a program
-that imports nothing gets 169 of the 599 modules (6.7 MB with bytecode,
-instead of 18.1 MB for the whole library in a release). The flags, and the
+that imports nothing gets 169 of the 599 modules (6.6 MB with bytecode,
+instead of 18.0 MB for the whole library in a release). The flags, and the
 imports the analysis cannot see, are in
 [docs/go-api.md](docs/go-api.md#a-library-of-the-modules-a-program-needs-cmdorochi-stdlib).
 
@@ -272,13 +272,13 @@ your program and its other interpreters go on
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64 it is about 76 MB, of which
+needs no files outside itself. On darwin/arm64 it is about 77 MB, of which
 about 18 MB is the embedded standard library (the sources compressed, the
 compiled bytecode not), about 6 MB is SQLite, about 4 MB is `pydantic_core`,
 about 2 MB is the web server `orochi.serve`, about 1 MB is the PostgreSQL
 driver asyncpg, and about 4 MB is TLS, which
 `_ssl` and the web server use. `-ldflags='-s -w'` leaves out the symbol table
-(about 58 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
+(about 59 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
 `orochi_nopydantic`, `orochi_noserve`, `orochi_noasyncpg`, `orochi_nogreenlet`
 and `orochi_nocryptography` leave the parts out.
 
