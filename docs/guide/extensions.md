@@ -182,7 +182,7 @@ A published extension is a Go package in a repository, with a version tag. Nothi
 The `go.mod` of an extension requires a version of orochi. `orochi-build` builds with the version of orochi that it has itself, which `orochi-build -version` prints. An extension that requires a later one is an error that names it:
 
 ```text
-orochi-build: example.com/shapes@v1.2.0 requires github.com/i2y/orochi v0.18.0, and this orochi-build builds with v0.17.1: use the orochi-build of v0.18.0, or a version of the extension for v0.17.1
+orochi-build: example.com/shapes@v1.2.0 requires github.com/i2y/orochi v0.19.0, and this orochi-build builds with v0.18.0: use the orochi-build of v0.19.0, or a version of the extension for v0.18.0
 ```
 
 So require the oldest version of orochi that has what your extension uses.
