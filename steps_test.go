@@ -59,6 +59,10 @@ func TestMaxStepsStops(t *testing.T) {
 		{"repeat", "import collections, itertools", "collections.deque(itertools.repeat(0), maxlen=1)\n"},
 		{"calliter", "", "sum(iter(int, 1))\n"},
 		{"range", "", "sum(range(1 << 62))\n"},
+		// Small numbers, as a loop that does not look at the budget takes memory.
+		{"deque times", "import collections", "collections.deque([1]) * 100_000\n"},
+		{"deque of two times", "import collections", "collections.deque([1, 2]) * 100_000\n"},
+		{"tee", "import itertools", "itertools.tee((), 100_000)\n"},
 		{"elements", "import _elementtree\ne = _elementtree.Element('a')\nfor i in range(60):\n    p = _elementtree.Element('a')\n    p.append(e)\n    p.append(e)\n    e = p", "next(e.iter('b'))\n"},
 		// The pattern is compiled first, so that the matcher takes the
 		// steps.

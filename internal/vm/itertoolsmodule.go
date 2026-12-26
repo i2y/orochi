@@ -1259,6 +1259,10 @@ func itertools_tee_impl(ts *ThreadState, module, iterable Value, n int) Value {
 
 	PyTuple_SET_ITEM(result, 0, to)
 	for i = 1; i < n; i++ {
+		// orochi: the bounds of the Run are checked once in 1024 iterators.
+		if i&1023 == 0 && _PyIter_CheckBounds(ts, 1024) != 0 {
+			return NULL
+		}
 		to = tee_copy(ts, to)
 		if to.IsNULL() {
 			return NULL

@@ -816,7 +816,16 @@ func deque_inplace_repeat_lock_held(ts *ThreadState, deque *dequeobject, n int) 
 		}
 
 		deque.state++
+		// orochi: the bounds of the Run are checked once in 1024 items, where
+		// another thread can run, so each step leaves the deque in shape and
+		// starts from what it finds.
 		for i = 0; i < n-1; {
+			if i&1023 == 1023 && _PyIter_CheckBounds(ts, 1024) != 0 {
+				return NULL
+			}
+			if deque.rightblock == nil {
+				deque.firstBlock()
+			}
 			if deque.rightindex == BLOCKLEN-1 {
 				b := newblock(deque)
 				b.leftlink = deque.rightblock
@@ -825,17 +834,14 @@ func deque_inplace_repeat_lock_held(ts *ThreadState, deque *dequeobject, n int) 
 				b.rightlink = nil // MARK_END(b->rightlink)
 				deque.rightindex = -1
 			}
-			m = n - 1 - i
-			if m > BLOCKLEN-1-deque.rightindex {
-				m = BLOCKLEN - 1 - deque.rightindex
-			}
+			m = min(n-1-i, BLOCKLEN-1-deque.rightindex, 1024-(i+1)&1023)
 			i += m
+			deque.obSize += m  // Py_SET_SIZE(deque, Py_SIZE(deque) + i)
 			for ; m > 0; m-- { // while (m--)
 				deque.rightindex++
 				deque.rightblock.data[deque.rightindex] = item
 			}
 		}
-		deque.obSize += i // Py_SET_SIZE(deque, Py_SIZE(deque) + i)
 		return deque.value()
 	}
 
@@ -853,7 +859,14 @@ func deque_inplace_repeat_lock_held(ts *ThreadState, deque *dequeobject, n int) 
 		n = (deque.maxlen + size - 1) / size
 	}
 
-	for i = 0; i < n-1; i++ {
+	for i, m = 0, 0; i < n-1; i++ {
+		// orochi: the bounds of the Run are checked once in 1024 items.
+		if m += size; m >= 1024 {
+			if _PyIter_CheckBounds(ts, int64(m)) != 0 {
+				return NULL
+			}
+			m = 0
+		}
 		rv = deque_extend_impl(ts, deque, seq)
 		if rv.IsNULL() {
 			return NULL
