@@ -241,6 +241,9 @@ func doContent(p *Parser, startTagLevel int, enc *encoding, data []byte, s, end 
 					return next, result
 				}
 			} else if p.externalEntityRefHandler != nil {
+				if len(dtd.prefixes)+len(dtd.generalEntities) > 16 && p.addWork(len(dtd.prefixes)+len(dtd.generalEntities)) {
+					return next, XML_ERROR_ABORTED
+				}
 				ent.open = true
 				context := p.getContext()
 				ent.open = false

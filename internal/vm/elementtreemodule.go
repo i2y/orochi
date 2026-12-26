@@ -3430,6 +3430,7 @@ func _elementtree_XMLParser___init___impl(ts *ThreadState, self *XMLParserObject
 		PyErr_NoMemory(ts)
 		return -1
 	}
+	self.parser.SetInterruptHandler(func() bool { return expat_interrupted(self.interp) })
 	// Prefer 16-byte entropy, only expat >= 2.8.0. See gh-149018
 	if st.expat_capi.SetHashSalt16Bytes != nil {
 		var salt [16]byte

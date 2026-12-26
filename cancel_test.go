@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+// promptly gives a Run whose context has ended a grace without an end, for the
+// tests in which the interrupt itself must end it: the end of the grace would
+// wake a wait that the interrupt has not reached.
+func promptly(o *Options) { o.CancelGrace = time.Hour }
+
 // runInterrupted runs src in it under a context that is cancelled after
 // delay, and returns Run's error and how long Run took after the cancel.
 func runInterrupted(t *testing.T, it *testInterpreter, src string, delay time.Duration) (error, time.Duration) {

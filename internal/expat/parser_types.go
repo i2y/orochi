@@ -237,7 +237,18 @@ type accounting struct {
 	countBytesIndirect         uint64
 	maximumAmplificationFactor float32
 	activationThresholdBytes   uint64
+
+	// orochi: the interrupt of a long parse (SetInterruptHandler) is asked for
+	// at the byte count interruptAt, and after interruptWork units of the work
+	// that the byte counts do not show. lookAt is the byte count from which on
+	// accountingDiffTolerated has more to do than to count.
+	lookAt      uint64
+	interruptAt uint64
+	work        int
 }
+
+// setLookAt sets lookAt after a change of what it depends on.
+func (a *accounting) setLookAt() { a.lookAt = min(a.activationThresholdBytes, a.interruptAt) }
 
 type mallocTracker struct {
 	bytesAllocated             uint64
@@ -335,6 +346,7 @@ type Parser struct {
 	attlistDeclHandler           attlistDeclHandler
 	entityDeclHandler            entityDeclHandler
 	xmlDeclHandler               xmlDeclHandler
+	interruptHandler             func() bool // orochi: see SetInterruptHandler
 
 	encoding               *encoding
 	initEncoding           initEncoding

@@ -118,9 +118,55 @@ func accountingDiffTolerated(p *Parser, tok int, bytesMore int, account xmlAccou
 		return false
 	}
 	*target += uint64(bytesMore)
-	out := root.accounting.countBytesDirect + root.accounting.countBytesIndirect
-	amp := accountingGetCurrentAmplification(root)
-	return out < root.accounting.activationThresholdBytes || amp <= root.accounting.maximumAmplificationFactor
+	// orochi: this runs for every token; below the activation threshold nothing
+	// else is computed, except once in interruptBytes.
+	total := root.accounting.countBytesDirect + root.accounting.countBytesIndirect
+	if total < root.accounting.lookAt {
+		return true
+	}
+	if total >= root.accounting.interruptAt {
+		root.accounting.interruptAt = total + interruptBytes
+		root.accounting.setLookAt()
+		if p.interrupted() {
+			return false
+		}
+	}
+	return total < root.accounting.activationThresholdBytes ||
+		accountingGetCurrentAmplification(root) <= root.accounting.maximumAmplificationFactor
+}
+
+// interruptBytes is how many bytes of tokens, those of the expanded entities
+// too, and interruptWork how many units of other work (addWork) a parse does
+// between two calls of the interrupt handler.
+const (
+	interruptBytes = 1 << 16
+	interruptWork  = 1 << 16
+)
+
+// interrupted calls the interrupt handler, as a handler, also between two calls
+// of Parse; true ends the parse.
+func (p *Parser) interrupted() bool {
+	h := p.root().interruptHandler
+	if h == nil {
+		return false
+	}
+	processing := p.processing
+	p.processing = true
+	end := h()
+	p.processing = processing
+	return end
+}
+
+// addWork counts n units of work, each about that of an attribute, that one
+// short token can ask for, such as the default attributes of an element. It
+// returns true when the parse has to end.
+func (p *Parser) addWork(n int) bool {
+	root := p.root()
+	if root.accounting.work += n; root.accounting.work < interruptWork {
+		return false
+	}
+	root.accounting.work = 0
+	return p.interrupted()
 }
 
 func (p *Parser) eventIsMain(enc *encoding) bool { return enc == p.encoding }

@@ -417,6 +417,9 @@ func (p *Parser) storeAtts(enc *encoding, data []byte, attStr int, tagNamePtr *t
 		}
 	}
 	nDefaultAtts := elementType.nDefaultAtts
+	if nDefaultAtts > 16 && p.addWork(nDefaultAtts) {
+		return XML_ERROR_ABORTED
+	}
 	n := getAtts(enc, data, attStr, p.attsSize, p.atts)
 	if n+nDefaultAtts > p.attsSize {
 		oldAttsSize := p.attsSize
