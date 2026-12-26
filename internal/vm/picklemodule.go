@@ -781,6 +781,10 @@ func PicklerObject_CAST(op Value) *PicklerObject { return cast[PicklerObject](op
 // UnpicklerObject is a _pickle.Unpickler.
 type UnpicklerObject struct {
 	Object
+	// orochi: leaked is set when a readinto() of the file has kept something
+	// that can write to the memory it was given (_Unpickler_ReadIntoFromFile).
+	leaked bool
+
 	stack *Pdata /* Pickle data stack, store unpickled objects. */
 
 	/* The unpickler memo is just an array of Values. Using a dict
@@ -1366,11 +1370,14 @@ func _Unpickler_ReadInto(ts *ThreadState, st *PickleState, self *UnpicklerObject
 	}
 
 	/* Call readinto() into user buffer */
-	bufObj := PyMemoryView_FromMemory(ts, buf, PyBUF_WRITE)
+	bufObj := memoryview_lend(ts, nil, buf, 0)
 	if bufObj.IsNULL() {
 		return -1
 	}
 	readSizeObj := _Pickle_FastCall(ts, self.readinto, bufObj)
+	if !memoryview_lend_end(ts, bufObj) {
+		self.leaked = true
+	}
 	if readSizeObj.IsNULL() {
 		return -1
 	}
@@ -4835,6 +4842,9 @@ func load_counted_binbytes(ts *ThreadState, st *PickleState, self *UnpicklerObje
 		return -1
 	}
 
+	if self.leaked {
+		bytes_ = PyBytes_FromStringAndSize(string(bytesData(bytes_))) // orochi: memory of its own
+	}
 	Pdata_push(self.stack, bytes_)
 	return 0
 }
@@ -4866,6 +4876,13 @@ func load_counted_bytearray(ts *ThreadState, st *PickleState, self *UnpicklerObj
 		return -1
 	}
 
+	if self.leaked {
+		// orochi: memory of its own.
+		data := PyByteArray_AS_STRING(bytearray)[:size]
+		if bytearray = PyByteArray_FromStringAndSize(ts, data, size); bytearray.IsNULL() {
+			return -1
+		}
+	}
 	Pdata_push(self.stack, bytearray)
 	return 0
 }
