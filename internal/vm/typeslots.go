@@ -1329,6 +1329,8 @@ type PyBufferWrapper struct {
 	Object
 	mv  Value
 	obj Value
+	// holder is the thread that has the wrapper in heldBuffers, or nil.
+	holder *ThreadState
 }
 
 func PyBufferWrapper_CAST(op Value) *PyBufferWrapper { return cast[PyBufferWrapper](op.O) }
@@ -1343,6 +1345,7 @@ func bufferwrapper_releasebuf(ts *ThreadState, self Value, view *Py_buffer) {
 
 	mv := bw.mv
 	obj := bw.obj
+	bw.unhold()
 
 	Py_TYPE(mv).BfReleasebuffer(ts, mv, view)
 	// We only need to call bf_releasebuffer if it's a Python function. If it's a C
@@ -1412,6 +1415,7 @@ func slot_bf_getbuffer(ts *ThreadState, self Value, buffer *Py_buffer, flags int
 	wrapper.obj = self
 
 	buffer.Obj = valueOf(wrapper)
+	memoryview_hold_buffer(ts, wrapper)
 	return 0
 
 fail:

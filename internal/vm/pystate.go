@@ -806,6 +806,10 @@ type ThreadState struct {
 	// memoryWaits is not 0 while _PY_MEMORY_BIT waits for the end of what asyncio
 	// does (memory_waits). Only the thread uses it.
 	memoryWaits uint64
+
+	// heldBuffers are the buffers of methods __buffer__ that functions of Go
+	// code hold while they run (memoryview_hold_buffer).
+	heldBuffers []*PyBufferWrapper
 }
 
 // errStackItem is an entry of the stack of exceptions being handled:

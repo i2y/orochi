@@ -61,6 +61,7 @@ type markRest struct {
 	session                       *_PyXI_session
 	tracing, reprs, pins, checked int
 	held                          int // the results that wait (ThreadState.heldResults)
+	buffers                       int // ThreadState.heldBuffers
 	imports, warnings             int // how often the thread has the locks
 }
 
@@ -145,7 +146,7 @@ func host_mark(ts *ThreadState, mark *HostMark) {
 	if frames := ts.framestack; frames != nil {
 		mark.frames, mark.frameTop = frames, int32(frames.top)
 	}
-	if ts.thread.session != nil || ts.tracing|len(ts.reprStack)|len(ts.sandboxPins)|len(ts.checkedFrames)|len(ts.heldResults) != 0 ||
+	if ts.thread.session != nil || ts.tracing|len(ts.reprStack)|len(ts.sandboxPins)|len(ts.checkedFrames)|len(ts.heldResults)|len(ts.heldBuffers) != 0 ||
 		interp.importLock.thread.Load() == ts || interp.warnings.lock.thread.Load() == ts {
 		mark.rest = host_mark_rest(ts)
 	}
@@ -156,6 +157,7 @@ func host_mark_rest(ts *ThreadState) *markRest {
 		session: ts.thread.session,
 		tracing: ts.tracing, reprs: len(ts.reprStack), pins: len(ts.sandboxPins), checked: len(ts.checkedFrames),
 		held:    len(ts.heldResults),
+		buffers: len(ts.heldBuffers),
 		imports: lock_count(ts, &ts.interp.importLock), warnings: lock_count(ts, &ts.interp.warnings.lock),
 	}
 }
@@ -368,6 +370,9 @@ func thread_unwind(ts *ThreadState, mark *HostMark) {
 	}
 	if n := had.held; len(ts.heldResults) > n {
 		ts.dropResults(n)
+	}
+	if n := had.buffers; len(ts.heldBuffers) > n {
+		ts.dropBuffers(n)
 	}
 	ts.aotThrow, ts.aotRefused = false, false
 	if ts.aotRec != nil {

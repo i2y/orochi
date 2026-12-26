@@ -8,9 +8,11 @@
 //
 //   - a view or other export holder found in a fast local (whether or not
 //     the local is read again), in a cell or free variable, in a temporary
-//     register live at the frame's instruction, or in the namespace of
-//     module-level code is the reference whose absence CPython cannot
-//     prove either: the export stays, and the operation raises BufferError;
+//     register live at the frame's instruction, in the namespace of
+//     module-level code, or returned by the method __buffer__ of an object whose
+//     buffer a function of Go code holds now (heldBuffers), is the reference
+//     whose absence CPython cannot prove either: the export stays, and the
+//     operation raises BufferError;
 //   - so does one that an object in such a place holds, up to three
 //     references away and within a fixed number of objects
 //     (memoryview_scan.near): an attribute of self, an item of a local list, a
@@ -65,6 +67,7 @@ package vm
 
 import (
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -401,9 +404,47 @@ func memoryview_release_is_method(obj Value) bool {
 	return !obj.IsNULL() && isFunc(Py_TYPE(obj).BfReleasebuffer, slot_bf_releasebuffer)
 }
 
+// memoryview_hold_buffer notes that a function which ts runs holds the buffer of bw,
+// what the method __buffer__ of an object returned: a memoryview that no variable
+// refers to. The scan finds it then, until the function releases the buffer or gives it
+// to an object that keeps it (memoryview_keep_buffer), which the scan finds as others.
+func memoryview_hold_buffer(ts *ThreadState, bw *PyBufferWrapper) {
+	bw.holder = ts
+	ts.heldBuffers = append(ts.heldBuffers, bw)
+}
+
+// memoryview_keep_buffer notes that an object keeps buf after the call that got it.
+func memoryview_keep_buffer(buf *Py_buffer) {
+	if Py_IS_TYPE(buf.Obj, &_PyBufferWrapper_Type) {
+		PyBufferWrapper_CAST(buf.Obj).unhold()
+	}
+}
+
+// unhold takes bw out of the buffers that functions hold.
+func (bw *PyBufferWrapper) unhold() {
+	ts := bw.holder
+	if ts == nil {
+		return
+	}
+	bw.holder = nil
+	if i := slices.Index(ts.heldBuffers, bw); i >= 0 {
+		ts.heldBuffers = slices.Delete(ts.heldBuffers, i, i+1)
+	}
+}
+
+// dropBuffers forgets the buffers after the first n, of functions that have not ended.
+func (ts *ThreadState) dropBuffers(n int) {
+	for _, bw := range ts.heldBuffers[n:] {
+		bw.holder = nil
+	}
+	clear(ts.heldBuffers[n:])
+	ts.heldBuffers = ts.heldBuffers[:n]
+}
+
 // memoryview_track_unpackiter starts tracking the buffer of it, a struct
 // iter_unpack iterator that keeps it past the call that acquired it.
 func memoryview_track_unpackiter(ts *ThreadState, it *unpackiterobject) {
+	memoryview_keep_buffer(&it.buf)
 	if !memoryview_buffer_has_release(&it.buf) || it.exportState != nil {
 		return
 	}
@@ -421,6 +462,9 @@ func memoryview_track_unpackiter(ts *ThreadState, it *unpackiterobject) {
 // _sre.SRE_Scanner that keeps it past the call that acquired it.
 func memoryview_track_scanner(ts *ThreadState, scanner *ScannerObject) {
 	buffer := scanner.state.buffer
+	if buffer != nil {
+		memoryview_keep_buffer(buffer)
+	}
 	if buffer == nil || !memoryview_buffer_has_release(buffer) || scanner.exportState != nil {
 		return
 	}
@@ -437,6 +481,7 @@ func memoryview_track_scanner(ts *ThreadState, scanner *ScannerObject) {
 // memoryview_track_picklebuffer starts tracking the buffer of pb, a
 // PickleBuffer, which keeps it until its release().
 func memoryview_track_picklebuffer(ts *ThreadState, pb *PyPickleBufferObject) {
+	memoryview_keep_buffer(&pb.view)
 	if !memoryview_buffer_has_release(&pb.view) || pb.exportState != nil {
 		return
 	}
@@ -1033,11 +1078,17 @@ func (s *memoryview_scan) held(results []Value, near bool) bool {
 	return false
 }
 
-// thread scans the results that ts holds for instructions, and the chains of its
+// thread scans the results that ts holds for instructions, the memoryviews whose
+// buffers the functions that it runs hold, and the chains of its
 // frames, innermost to outermost.
 func (s *memoryview_scan) thread(ts *ThreadState, near bool) bool {
 	if s.held(ts.heldResults, near) {
 		return true
+	}
+	for _, bw := range ts.heldBuffers {
+		if s.variable(bw.mv, near) {
+			return true
+		}
 	}
 	for r := range ts.waitingGreenlets {
 		if s.held(r.heldResults, near) {

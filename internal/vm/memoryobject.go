@@ -267,6 +267,7 @@ func _PyManagedBuffer_FromObject(ts *ThreadState, base Value, flags int) *_PyMan
 		mbuf.master.Obj = NULL
 		return nil
 	}
+	memoryview_keep_buffer(&mbuf.master)
 
 	return mbuf
 }

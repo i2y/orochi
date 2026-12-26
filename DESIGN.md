@@ -1580,7 +1580,9 @@ heap. `internal/vm/memoryview_exports.go` decides instead, at the moment an in-m
 exporter (bytearray, array.array, io.BytesIO) refuses an operation because exports exist,
 whether the running code still holds a view: it scans the frames of the interpreter's
 threads (every fast local, the cell and free variables, the temporaries live at the
-current instruction, the module namespace of module-level code) and then the objects near
+current instruction, the module namespace of module-level code, and what the method
+`__buffer__` of an object returned to a function of Go code that is running, as
+`zlib.crc32(x, y)` is while it calls `y.__index__()`) and then the objects near
 the calling thread's frames, up to three references away and within a fixed number of
 values: the items of containers, the attributes of instances, the variables of suspended
 generators and of closures (until a thousand such searches in a row have found nothing, so
