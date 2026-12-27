@@ -333,6 +333,38 @@ func TestInstallMarkersExtrasAndGroups(t *testing.T) {
 	}
 }
 
+// TestInstallArchivePath checks the URL that direct_url.json has for an
+// archive that the lock file names by a path relative to itself.
+func TestInstallArchivePath(t *testing.T) {
+	e := newInstallEnv(t)
+	dir, err := filepath.EvalSymlinks(e.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := testWheel{name: "local", version: "1.0", tag: "py3-none-any"}
+	for _, name := range []string{w.filename(), "sub"} {
+		p := filepath.Join(dir, name)
+		if name == "sub" {
+			err = os.Mkdir(p, 0o755)
+		} else {
+			err = os.WriteFile(p, w.bytes(t), 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, c := range []struct{ lock, path string }{{"pylock.toml", w.filename()}, {"sub/pylock.toml", "../" + w.filename()}} {
+		e.lock(c.lock, "", fmt.Sprintf("name = \"local\"\narchive = { path = %q, hashes = { sha256 = %q } }", c.path, sha256Hex(w.bytes(t))))
+		target := filepath.Join(dir, fmt.Sprint("target", i))
+		if out, ok := e.run("--target", target, filepath.Join(dir, c.lock)); !ok {
+			t.Fatalf("%s: %s", c.lock, out)
+		}
+		if got, want := readFile(t, filepath.Join(target, "local-1.0.dist-info/direct_url.json")), "\"url\": \"file://"+dir+"/"+w.filename()+"\""; !strings.Contains(got, want) {
+			t.Errorf("%s: %s, want %s", c.lock, got, want)
+		}
+	}
+}
+
 func TestInstallFilesScriptsAndRecord(t *testing.T) {
 	e := newInstallEnv(t)
 	w := testWheel{

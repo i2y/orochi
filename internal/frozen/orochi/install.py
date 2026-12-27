@@ -296,13 +296,15 @@ def _plan(lock, lock_path, args, tags):
             path = dist.path
             if not os.path.isabs(path):
                 path = os.path.join(lock_dir, path)
+                if ".." in dist.path.replace("\\", "/").split("/"):
+                    path = os.path.realpath(path)
         else:
             url = dist.url
         if isinstance(dist, pylock.PackageArchive) and kind == "wheel":
             import json
             # pip's DirectUrl.to_json() of the archive's URL and hash.
             from urllib.request import pathname2url
-            location = url if url is not None else "file://" + pathname2url(path)
+            location = url if url is not None else pathname2url(path, add_scheme=True)
             direct_url = json.dumps({
                 "archive_info": {"hash": f"sha256={sha256}",
                                  "hashes": {"sha256": sha256}},
