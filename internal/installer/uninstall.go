@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -210,7 +211,7 @@ func (r *Request) recordPaths(d InstalledDist, scriptsDir, prefix string) ([]str
 		return nil, fmt.Errorf("%s %s: its RECORD does not parse: %v", d.Name, d.Version, err)
 	}
 	set := map[string]bool{}
-	normPrefix := normalizePath(prefix)
+	normPrefix, normScripts := normalizePath(prefix), normalizePath(scriptsDir)
 	headCache := map[string]string{}
 	var add func(p string)
 	add = func(p string) {
@@ -227,7 +228,7 @@ func (r *Request) recordPaths(d InstalledDist, scriptsDir, prefix string) ([]str
 		if st, err := os.Lstat(p); err != nil || st.IsDir() {
 			return // a RECORD names files
 		}
-		if prefix == "" || inside(p, normPrefix) {
+		if prefix == "" || inside(p, normPrefix) && !ofEnvironment(p, normPrefix, normScripts) {
 			set[p] = true
 		}
 		if filepath.Ext(p) == ".py" {
@@ -262,6 +263,16 @@ func (r *Request) recordPaths(d InstalledDist, scriptsDir, prefix string) ([]str
 	}
 	return paths, nil
 }
+
+// ofEnvironment says whether p is a file without which the virtual environment
+// prefix is none: pyvenv.cfg, or its interpreter in the directory scripts. No
+// distribution has these, whatever its RECORD says.
+func ofEnvironment(p, prefix, scripts string) bool {
+	dir, name := filepath.Dir(p), strings.ToLower(filepath.Base(p))
+	return dir == prefix && name == "pyvenv.cfg" || dir == scripts && interpreterName.MatchString(name)
+}
+
+var interpreterName = regexp.MustCompile(`^pythonw?[0-9.]*(\.exe)?$`)
 
 // inside says whether p is below the directory dir.
 func inside(p, dir string) bool {

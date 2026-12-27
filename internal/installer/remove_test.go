@@ -129,6 +129,29 @@ outside.txt`
 }
 
 // TestRemoveLast checks that site-packages stays when the last file in it goes.
+// TestRemoveKeepsEnvironment removes a distribution whose RECORD names the
+// files that make the directory an environment, and scripts of its own whose
+// names begin as theirs.
+func TestRemoveKeepsEnvironment(t *testing.T) {
+	e := newRemoveEnv(t)
+	for _, f := range []string{"pyvenv.cfg", "bin/python3.15", "bin/python-tool", "bin/pythonish", "etc/pyvenv.cfg"} {
+		e.write("../../" + f)
+	}
+	for _, link := range []string{"python", "python3"} {
+		if err := os.Symlink("python3.15", filepath.Join(e.req.Scheme.Scripts, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.dist("bad", []string{"bad.py"}, "../../pyvenv.cfg", "../../bin/python", "../../bin/python3", "../../bin/python3.15",
+		"../../bin/python-tool", "../../bin/pythonish", "../../etc/pyvenv.cfg")
+	if res := RemoveOthers(e.req, nil, false); res.Error != "" || names(res) != "bad 1.0" {
+		t.Fatalf("%+v", res)
+	}
+	if got, want := e.tree(), "env/bin/python\nenv/bin/python3\nenv/bin/python3.15\nenv/pyvenv.cfg"; got != want {
+		t.Errorf("left:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 func TestRemoveLast(t *testing.T) {
 	e := newRemoveEnv(t)
 	e.dist("single", []string{"single.py"})
