@@ -347,13 +347,15 @@ func aotFast_forms_SPoint_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 	}
 	return aotrt.Returned
 s1:
-	return aotStop_forms_SPoint_0____init_____s1(ts, l0_self, l1_x, l2_y)
+	return aotStop_forms_SPoint_0____init_____s1(ts, l0_self, [2]float64{l1_x, l2_y})
 s2:
-	return aotStop_forms_SPoint_0____init_____s2(ts, sh0, l0_self, l1_x, l2_y)
+	return aotStop_forms_SPoint_0____init_____s2(ts, sh0, l0_self, [2]float64{l1_x, l2_y})
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value, l1_x float64, l2_y float64) aotrt.Status {
+func aotStop_forms_SPoint_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_x := floats[0]
+	l2_y := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0____init____, 1)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
@@ -362,7 +364,9 @@ func aotStop_forms_SPoint_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0____init_____s2(ts *aotrt.Thread, sh0 *aotrt.Shape, l0_self aotrt.Value, l1_x float64, l2_y float64) aotrt.Status {
+func aotStop_forms_SPoint_0____init_____s2(ts *aotrt.Thread, sh0 *aotrt.Shape, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_x := floats[0]
+	l2_y := floats[1]
 	if sh0 != nil {
 		aotrt.FieldsDone(l0_self, sh0, 1)
 	}
@@ -498,19 +502,19 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 s3:
 	return 0, aotStop_forms_SPoint_0norm_s3(ts, l0_self)
 s4:
-	return 0, aotStop_forms_SPoint_0norm_s4(ts, l0_self, t3f)
+	return 0, aotStop_forms_SPoint_0norm_s4(ts, l0_self, [2]float64{t3f})
 s5:
-	return 0, aotStop_forms_SPoint_0norm_s5(ts, l0_self, t3f, t4f)
+	return 0, aotStop_forms_SPoint_0norm_s5(ts, l0_self, [2]float64{t3f, t4f})
 s6:
-	return 0, aotStop_forms_SPoint_0norm_s6(ts, l0_self, t3f)
+	return 0, aotStop_forms_SPoint_0norm_s6(ts, l0_self, [2]float64{t3f})
 s7:
-	return 0, aotStop_forms_SPoint_0norm_s7(ts, l0_self, t3f, t4f)
+	return 0, aotStop_forms_SPoint_0norm_s7(ts, l0_self, [2]float64{t3f, t4f})
 s8:
-	return 0, aotStop_forms_SPoint_0norm_s8(ts, l0_self, t3f, t4f, t5f)
+	return 0, aotStop_forms_SPoint_0norm_s8(ts, l0_self, [3]float64{t3f, t4f, t5f})
 s9:
-	return 0, aotStop_forms_SPoint_0norm_s9(ts, l0_self, t3f, t4f)
+	return 0, aotStop_forms_SPoint_0norm_s9(ts, l0_self, [2]float64{t3f, t4f})
 s10:
-	return 0, aotStop_forms_SPoint_0norm_s10(ts, l0_self, t3f)
+	return 0, aotStop_forms_SPoint_0norm_s10(ts, l0_self, [2]float64{t3f})
 }
 
 //go:noinline
@@ -522,7 +526,8 @@ func aotStop_forms_SPoint_0norm_s3(ts *aotrt.Thread, l0_self aotrt.Value) aotrt.
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s4(ts *aotrt.Thread, l0_self aotrt.Value, t3f float64) aotrt.Status {
+func aotStop_forms_SPoint_0norm_s4(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t3f := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 4)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
@@ -531,7 +536,9 @@ func aotStop_forms_SPoint_0norm_s4(ts *aotrt.Thread, l0_self aotrt.Value, t3f fl
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s5(ts *aotrt.Thread, l0_self aotrt.Value, t3f float64, t4f float64) aotrt.Status {
+func aotStop_forms_SPoint_0norm_s5(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t3f := floats[0]
+	t4f := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 5)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
@@ -541,7 +548,8 @@ func aotStop_forms_SPoint_0norm_s5(ts *aotrt.Thread, l0_self aotrt.Value, t3f fl
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, t3f float64) aotrt.Status {
+func aotStop_forms_SPoint_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t3f := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 6)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
@@ -550,7 +558,9 @@ func aotStop_forms_SPoint_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, t3f fl
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s7(ts *aotrt.Thread, l0_self aotrt.Value, t3f float64, t4f float64) aotrt.Status {
+func aotStop_forms_SPoint_0norm_s7(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t3f := floats[0]
+	t4f := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 7)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
@@ -560,7 +570,10 @@ func aotStop_forms_SPoint_0norm_s7(ts *aotrt.Thread, l0_self aotrt.Value, t3f fl
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s8(ts *aotrt.Thread, l0_self aotrt.Value, t3f float64, t4f float64, t5f float64) aotrt.Status {
+func aotStop_forms_SPoint_0norm_s8(ts *aotrt.Thread, l0_self aotrt.Value, floats [3]float64) aotrt.Status {
+	t3f := floats[0]
+	t4f := floats[1]
+	t5f := floats[2]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 8)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
@@ -571,7 +584,9 @@ func aotStop_forms_SPoint_0norm_s8(ts *aotrt.Thread, l0_self aotrt.Value, t3f fl
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s9(ts *aotrt.Thread, l0_self aotrt.Value, t3f float64, t4f float64) aotrt.Status {
+func aotStop_forms_SPoint_0norm_s9(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t3f := floats[0]
+	t4f := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 9)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
@@ -581,7 +596,8 @@ func aotStop_forms_SPoint_0norm_s9(ts *aotrt.Thread, l0_self aotrt.Value, t3f fl
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s10(ts *aotrt.Thread, l0_self aotrt.Value, t3f float64) aotrt.Status {
+func aotStop_forms_SPoint_0norm_s10(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t3f := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 10)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
@@ -753,13 +769,15 @@ func aotFast_forms_Smean(ts *aotrt.Thread, room int, l0_a float64, l1_b float64,
 	t3f = xf
 	return t3f, aotrt.Returned
 s1:
-	return 0, aotStop_forms_Smean_s1(ts, l0_a, l1_b, l2_n)
+	return 0, aotStop_forms_Smean_s1(ts, l2_n, [2]float64{l0_a, l1_b})
 s2:
-	return 0, aotStop_forms_Smean_s2(ts, l0_a, l1_b, l2_n, t3f)
+	return 0, aotStop_forms_Smean_s2(ts, l2_n, [3]float64{l0_a, l1_b, t3f})
 }
 
 //go:noinline
-func aotStop_forms_Smean_s1(ts *aotrt.Thread, l0_a float64, l1_b float64, l2_n int64) aotrt.Status {
+func aotStop_forms_Smean_s1(ts *aotrt.Thread, l2_n int64, floats [2]float64) aotrt.Status {
+	l0_a := floats[0]
+	l1_b := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smean, 1)
 	rec.Float(0, l0_a)
 	rec.Float(1, l1_b)
@@ -768,7 +786,10 @@ func aotStop_forms_Smean_s1(ts *aotrt.Thread, l0_a float64, l1_b float64, l2_n i
 }
 
 //go:noinline
-func aotStop_forms_Smean_s2(ts *aotrt.Thread, l0_a float64, l1_b float64, l2_n int64, t3f float64) aotrt.Status {
+func aotStop_forms_Smean_s2(ts *aotrt.Thread, l2_n int64, floats [3]float64) aotrt.Status {
+	l0_a := floats[0]
+	l1_b := floats[1]
+	t3f := floats[2]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smean, 2)
 	rec.Float(0, l0_a)
 	rec.Float(1, l1_b)
@@ -1023,21 +1044,22 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 	t2f = xf
 	return t2f, aotrt.Returned
 s2:
-	return 0, aotStop_forms_Smove_s2(ts, l0_p, l1_dx, t2v)
+	return 0, aotStop_forms_Smove_s2(ts, l0_p, t2v, [2]float64{l1_dx})
 s3:
-	return 0, aotStop_forms_Smove_s3(ts, l0_p, l1_dx, t2v, t3f)
+	return 0, aotStop_forms_Smove_s3(ts, l0_p, t2v, [2]float64{l1_dx, t3f})
 s4:
-	return 0, aotStop_forms_Smove_s4(ts, l0_p, l1_dx, t2v, t3f)
+	return 0, aotStop_forms_Smove_s4(ts, l0_p, t2v, [2]float64{l1_dx, t3f})
 s5:
-	return 0, aotStop_forms_Smove_s5(ts, l0_p, l1_dx)
+	return 0, aotStop_forms_Smove_s5(ts, l0_p, [2]float64{l1_dx})
 s6:
-	return 0, aotStop_forms_Smove_s6(ts, l0_p, l1_dx, t2f)
+	return 0, aotStop_forms_Smove_s6(ts, l0_p, [2]float64{l1_dx, t2f})
 s7:
-	return 0, aotStop_forms_Smove_s7(ts, l0_p, l1_dx, t2f, t3f)
+	return 0, aotStop_forms_Smove_s7(ts, l0_p, [3]float64{l1_dx, t2f, t3f})
 }
 
 //go:noinline
-func aotStop_forms_Smove_s2(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t2v aotrt.Value) aotrt.Status {
+func aotStop_forms_Smove_s2(ts *aotrt.Thread, l0_p aotrt.Value, t2v aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_dx := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 2)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
@@ -1046,7 +1068,9 @@ func aotStop_forms_Smove_s2(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t
 }
 
 //go:noinline
-func aotStop_forms_Smove_s3(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t2v aotrt.Value, t3f float64) aotrt.Status {
+func aotStop_forms_Smove_s3(ts *aotrt.Thread, l0_p aotrt.Value, t2v aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_dx := floats[0]
+	t3f := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 3)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
@@ -1056,7 +1080,9 @@ func aotStop_forms_Smove_s3(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t
 }
 
 //go:noinline
-func aotStop_forms_Smove_s4(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t2v aotrt.Value, t3f float64) aotrt.Status {
+func aotStop_forms_Smove_s4(ts *aotrt.Thread, l0_p aotrt.Value, t2v aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_dx := floats[0]
+	t3f := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 4)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
@@ -1066,7 +1092,8 @@ func aotStop_forms_Smove_s4(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t
 }
 
 //go:noinline
-func aotStop_forms_Smove_s5(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64) aotrt.Status {
+func aotStop_forms_Smove_s5(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_dx := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 5)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
@@ -1074,7 +1101,9 @@ func aotStop_forms_Smove_s5(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64) a
 }
 
 //go:noinline
-func aotStop_forms_Smove_s6(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t2f float64) aotrt.Status {
+func aotStop_forms_Smove_s6(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_dx := floats[0]
+	t2f := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 6)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
@@ -1083,7 +1112,10 @@ func aotStop_forms_Smove_s6(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t
 }
 
 //go:noinline
-func aotStop_forms_Smove_s7(ts *aotrt.Thread, l0_p aotrt.Value, l1_dx float64, t2f float64, t3f float64) aotrt.Status {
+func aotStop_forms_Smove_s7(ts *aotrt.Thread, l0_p aotrt.Value, floats [3]float64) aotrt.Status {
+	l1_dx := floats[0]
+	t2f := floats[1]
+	t3f := floats[2]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 7)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
@@ -1635,17 +1667,20 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 	}
 	return aotrt.Returned
 c7:
-	return aotStop_forms_SMoved_0____init_____c7(ts, l0_self, l1_x, l2_y, l3_by)
+	return aotStop_forms_SMoved_0____init_____c7(ts, l0_self, [3]float64{l1_x, l2_y, l3_by})
 s1:
-	return aotStop_forms_SMoved_0____init_____s1(ts, l0_self, l1_x, l2_y, l3_by)
+	return aotStop_forms_SMoved_0____init_____s1(ts, l0_self, [3]float64{l1_x, l2_y, l3_by})
 s7:
-	return aotStop_forms_SMoved_0____init_____s7(ts, l0_self, l1_x, l2_y, l3_by, t6v, t7f, t8f)
+	return aotStop_forms_SMoved_0____init_____s7(ts, l0_self, t6v, [5]float64{l1_x, l2_y, l3_by, t7f, t8f})
 s8:
-	return aotStop_forms_SMoved_0____init_____s8(ts, l0_self, l1_x, l2_y, l3_by)
+	return aotStop_forms_SMoved_0____init_____s8(ts, l0_self, [3]float64{l1_x, l2_y, l3_by})
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0____init_____c7(ts *aotrt.Thread, l0_self aotrt.Value, l1_x float64, l2_y float64, l3_by float64) aotrt.Status {
+func aotStop_forms_SMoved_0____init_____c7(ts *aotrt.Thread, l0_self aotrt.Value, floats [3]float64) aotrt.Status {
+	l1_x := floats[0]
+	l2_y := floats[1]
+	l3_by := floats[2]
 	rec := aotrt.AtCall(ts, &aotFunc_forms_SMoved_0____init____, 7)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
@@ -1655,7 +1690,10 @@ func aotStop_forms_SMoved_0____init_____c7(ts *aotrt.Thread, l0_self aotrt.Value
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value, l1_x float64, l2_y float64, l3_by float64) aotrt.Status {
+func aotStop_forms_SMoved_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value, floats [3]float64) aotrt.Status {
+	l1_x := floats[0]
+	l2_y := floats[1]
+	l3_by := floats[2]
 	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 1)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
@@ -1665,7 +1703,12 @@ func aotStop_forms_SMoved_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0____init_____s7(ts *aotrt.Thread, l0_self aotrt.Value, l1_x float64, l2_y float64, l3_by float64, t6v aotrt.Value, t7f float64, t8f float64) aotrt.Status {
+func aotStop_forms_SMoved_0____init_____s7(ts *aotrt.Thread, l0_self aotrt.Value, t6v aotrt.Value, floats [5]float64) aotrt.Status {
+	l1_x := floats[0]
+	l2_y := floats[1]
+	l3_by := floats[2]
+	t7f := floats[3]
+	t8f := floats[4]
 	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 7)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
@@ -1679,7 +1722,10 @@ func aotStop_forms_SMoved_0____init_____s7(ts *aotrt.Thread, l0_self aotrt.Value
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0____init_____s8(ts *aotrt.Thread, l0_self aotrt.Value, l1_x float64, l2_y float64, l3_by float64) aotrt.Status {
+func aotStop_forms_SMoved_0____init_____s8(ts *aotrt.Thread, l0_self aotrt.Value, floats [3]float64) aotrt.Status {
+	l1_x := floats[0]
+	l2_y := floats[1]
+	l3_by := floats[2]
 	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 8)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
@@ -1786,9 +1832,9 @@ s1:
 s5:
 	return 0, aotStop_forms_SMoved_0norm_s5(ts, l0_self, t3v)
 s6:
-	return 0, aotStop_forms_SMoved_0norm_s6(ts, l0_self, t2f)
+	return 0, aotStop_forms_SMoved_0norm_s6(ts, l0_self, [2]float64{t2f})
 s7:
-	return 0, aotStop_forms_SMoved_0norm_s7(ts, l0_self, t2f, t3f)
+	return 0, aotStop_forms_SMoved_0norm_s7(ts, l0_self, [2]float64{t2f, t3f})
 }
 
 //go:noinline
@@ -1815,7 +1861,8 @@ func aotStop_forms_SMoved_0norm_s5(ts *aotrt.Thread, l0_self aotrt.Value, t3v ao
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, t2f float64) aotrt.Status {
+func aotStop_forms_SMoved_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t2f := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 6)
 	rec.Value(0, l0_self)
 	rec.Float(2, t2f)
@@ -1823,7 +1870,9 @@ func aotStop_forms_SMoved_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, t2f fl
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0norm_s7(ts *aotrt.Thread, l0_self aotrt.Value, t2f float64, t3f float64) aotrt.Status {
+func aotStop_forms_SMoved_0norm_s7(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+	t2f := floats[0]
+	t3f := floats[1]
 	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 7)
 	rec.Value(0, l0_self)
 	rec.Float(2, t2f)
@@ -1929,19 +1978,20 @@ e8:
 L10:
 	return t2b, aotrt.Returned
 c8a:
-	return false, aotStop_forms_Sfar_c8a(ts, l0_p, l1_limit)
+	return false, aotStop_forms_Sfar_c8a(ts, l0_p, [2]float64{l1_limit})
 c8b:
-	return false, aotStop_forms_Sfar_c8b(ts, l0_p, l1_limit)
+	return false, aotStop_forms_Sfar_c8b(ts, l0_p, [2]float64{l1_limit})
 s5:
-	return false, aotStop_forms_Sfar_s5(ts, l0_p, l1_limit, t4v)
+	return false, aotStop_forms_Sfar_s5(ts, l0_p, t4v, [2]float64{l1_limit})
 s7:
-	return false, aotStop_forms_Sfar_s7(ts, l0_p, l1_limit)
+	return false, aotStop_forms_Sfar_s7(ts, l0_p, [2]float64{l1_limit})
 s8:
-	return false, aotStop_forms_Sfar_s8(ts, l0_p, l1_limit, t2m, t3v)
+	return false, aotStop_forms_Sfar_s8(ts, l0_p, t2m, t3v, [2]float64{l1_limit})
 }
 
 //go:noinline
-func aotStop_forms_Sfar_c8a(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64) aotrt.Status {
+func aotStop_forms_Sfar_c8a(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_limit := floats[0]
 	rec := aotrt.AtCall(ts, &aotFunc_forms_Sfar, 8)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_limit)
@@ -1949,7 +1999,8 @@ func aotStop_forms_Sfar_c8a(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64
 }
 
 //go:noinline
-func aotStop_forms_Sfar_c8b(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64) aotrt.Status {
+func aotStop_forms_Sfar_c8b(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_limit := floats[0]
 	rec := aotrt.AtCall(ts, &aotFunc_forms_Sfar, 8)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_limit)
@@ -1957,7 +2008,8 @@ func aotStop_forms_Sfar_c8b(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64
 }
 
 //go:noinline
-func aotStop_forms_Sfar_s5(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64, t4v aotrt.Value) aotrt.Status {
+func aotStop_forms_Sfar_s5(ts *aotrt.Thread, l0_p aotrt.Value, t4v aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_limit := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 5)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_limit)
@@ -1968,7 +2020,8 @@ func aotStop_forms_Sfar_s5(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64,
 }
 
 //go:noinline
-func aotStop_forms_Sfar_s7(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64) aotrt.Status {
+func aotStop_forms_Sfar_s7(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_limit := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 7)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_limit)
@@ -1976,7 +2029,8 @@ func aotStop_forms_Sfar_s7(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64)
 }
 
 //go:noinline
-func aotStop_forms_Sfar_s8(ts *aotrt.Thread, l0_p aotrt.Value, l1_limit float64, t2m uint16, t3v aotrt.Value) aotrt.Status {
+func aotStop_forms_Sfar_s8(ts *aotrt.Thread, l0_p aotrt.Value, t2m uint16, t3v aotrt.Value, floats [2]float64) aotrt.Status {
+	l1_limit := floats[0]
 	rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 8)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_limit)
@@ -2054,13 +2108,15 @@ func aotFast_forms_Smoved(ts *aotrt.Thread, room int, l0_x float64, l1_y float64
 	t2v = xl
 	return t2v, aotrt.Returned
 c5:
-	return aotrt.Value{}, aotStop_forms_Smoved_c5(ts, x0v, l0_x, l1_y)
+	return aotrt.Value{}, aotStop_forms_Smoved_c5(ts, x0v, [2]float64{l0_x, l1_y})
 s5:
-	return aotrt.Value{}, aotStop_forms_Smoved_s5(ts, l0_x, l1_y, t4f, t5f)
+	return aotrt.Value{}, aotStop_forms_Smoved_s5(ts, [4]float64{l0_x, l1_y, t4f, t5f})
 }
 
 //go:noinline
-func aotStop_forms_Smoved_c5(ts *aotrt.Thread, x0v aotrt.Value, l0_x float64, l1_y float64) aotrt.Status {
+func aotStop_forms_Smoved_c5(ts *aotrt.Thread, x0v aotrt.Value, floats [2]float64) aotrt.Status {
+	l0_x := floats[0]
+	l1_y := floats[1]
 	rec := aotrt.AtCall(ts, &aotFunc_forms_Smoved, 5)
 	rec.Init(x0v)
 	rec.Float(0, l0_x)
@@ -2069,7 +2125,11 @@ func aotStop_forms_Smoved_c5(ts *aotrt.Thread, x0v aotrt.Value, l0_x float64, l1
 }
 
 //go:noinline
-func aotStop_forms_Smoved_s5(ts *aotrt.Thread, l0_x float64, l1_y float64, t4f float64, t5f float64) aotrt.Status {
+func aotStop_forms_Smoved_s5(ts *aotrt.Thread, floats [4]float64) aotrt.Status {
+	l0_x := floats[0]
+	l1_y := floats[1]
+	t4f := floats[2]
+	t5f := floats[3]
 	rec := aotrt.Before(ts, &aotFunc_forms_Smoved, 5)
 	rec.Float(0, l0_x)
 	rec.Float(1, l1_y)

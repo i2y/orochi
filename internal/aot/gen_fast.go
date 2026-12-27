@@ -177,24 +177,39 @@ func (fg *funcGen) record(w *bytes.Buffer, method, at string, pc int, temps []in
 // parameters are the variables that it reads, and returns the call. The
 // function itself stays small so: the Go compiler inlines next to nothing into
 // a function of more than 5000 nodes (inlineBigFunctionNodes), and the records
-// of the stops, which hardly ever run, are most of the code.
+// of the stops, which hardly ever run, are most of the code. The floats go there
+// in an array, which is passed in memory: the Go compiler keeps a variable near
+// the register in which a call takes it, and moved it there and back in every
+// turn of a loop.
 func (fg *funcGen) exit(at, code string) string {
 	types := map[string]string{"fn": "*aotrt.Function"}
 	for i, p := range fg.fn.Params {
 		types[fg.localName(i)] = goType(p.Kind)
 	}
 	params, args := []string{"ts *aotrt.Thread"}, []string{"ts"}
+	var floats []string
 	for _, name := range goNames(code) {
 		typ := fg.vars[name]
 		if typ == "" {
 			typ = types[name]
 		}
-		if typ != "" && !slices.Contains(args, name) {
+		switch {
+		case typ == "" || slices.Contains(args, name) || slices.Contains(floats, name):
+		case typ == "float64":
+			floats = append(floats, name)
+		default:
 			params, args = append(params, name+" "+typ), append(args, name)
 		}
 	}
+	var unpack bytes.Buffer
+	if n := max(len(floats), 2); len(floats) > 0 { // an array of one would be in a register
+		params, args = append(params, fmt.Sprintf("floats [%d]float64", n)), append(args, fmt.Sprintf("[%d]float64{%s}", n, strings.Join(floats, ", ")))
+		for i, name := range floats {
+			fmt.Fprintf(&unpack, "%s := floats[%d]\n", name, i)
+		}
+	}
 	name := "aotStop_" + fg.gf.id + "_" + at
-	fmt.Fprintf(&fg.exits, "//go:noinline\nfunc %s(%s) aotrt.Status {\n%sreturn aotrt.Deopt\n}\n\n", name, strings.Join(params, ", "), code)
+	fmt.Fprintf(&fg.exits, "//go:noinline\nfunc %s(%s) aotrt.Status {\n%s%sreturn aotrt.Deopt\n}\n\n", name, strings.Join(params, ", "), unpack.Bytes(), code)
 	return name + "(" + strings.Join(args, ", ") + ")"
 }
 
