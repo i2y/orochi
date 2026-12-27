@@ -276,11 +276,21 @@ func bytesRoom(ts *ThreadState, b []byte, n int) []byte {
 	return bytesGrow(ts, b, n)
 }
 
-// bytesGrow is bytesRoom for a buffer that has not enough room.
+// bytesGrow is bytesRoom for a buffer that has not enough room. Half as much again
+// is the usual growth. When the limit refuses that, the new buffer takes all that
+// the limit leaves, or the largest size that nobody has to ask for. It is refused
+// when that is not a sixteenth more: each of the next few bytes would copy the whole
+// buffer, and collect.
 func bytesGrow(ts *ThreadState, b []byte, n int) []byte {
-	size := max(len(b)+n, cap(b)+cap(b)/2)
-	if size > len(b)+n && size >= memLargeAlloc && allocTooLarge(size) {
-		size = len(b) + n
+	need := len(b) + n
+	size := max(need, cap(b)+cap(b)/2)
+	if size > need && size >= memLargeAlloc && allocTooLarge(size) {
+		left := memLimit.Load() - memInUse.Load() - memSince.Load()
+		size = max(need, int(min(int64(size), max(left, memLargeAlloc-1))))
+		if size < cap(b)+cap(b)/16 {
+			PyErr_NoMemory(ts)
+			return nil
+		}
 	}
 	if largeRefused(ts, size) {
 		return nil

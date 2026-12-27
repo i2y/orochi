@@ -613,10 +613,11 @@ func _PyUnicode_EncodeUTF7(ts *ThreadState, str Value,
 		return PyErr_NoMemory(ts)
 	}
 	// orochi: a large output grows from the length of the str, as the worst case
-	// is far from the usual one and would count against the memory limit.
+	// is far from the usual one and would count against the memory limit. The 8
+	// bytes more are those that the loop asks for before the last character.
 	if len_*8 < memLargeAlloc {
 		out = make([]byte, 0, len_*8)
-	} else if out = bytesRoom(ts, nil, len_); out == nil {
+	} else if out = bytesRoom(ts, nil, len_+8); out == nil {
 		return NULL
 	}
 
