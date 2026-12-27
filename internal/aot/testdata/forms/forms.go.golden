@@ -644,8 +644,8 @@ L8:
 	l2_iok = true
 	t3nx += t3sp
 	t3ln--
-	xi, ok = aotrt.AddInt(l1_total, l2_i)
-	if !ok {
+	xi = l1_total + l2_i
+	if xi < 0 {
 		goto s9
 	}
 	l1_total = xi
@@ -817,9 +817,6 @@ func aotFast_forms_Sfib(ts *aotrt.Thread, room int, l0_n int64) (int64, aotrt.St
 L5:
 	t3i = 1
 	xi = l0_n - t3i
-	if xi > l0_n {
-		goto s8
-	}
 	t3i = xi
 	if !aotrt.MayCall(ts, room) {
 		goto s9
@@ -831,9 +828,6 @@ L5:
 	t4i = xi
 	t3i = 2
 	xi = l0_n - t3i
-	if xi > l0_n {
-		goto s13
-	}
 	t3i = xi
 	if !aotrt.MayCall(ts, room) {
 		goto s14
@@ -853,12 +847,8 @@ c9:
 	return 0, aotStop_forms_Sfib_c9(ts, l0_n)
 c14:
 	return 0, aotStop_forms_Sfib_c14(ts, l0_n, t4i)
-s8:
-	return 0, aotStop_forms_Sfib_s8(ts, l0_n, t3i)
 s9:
 	return 0, aotStop_forms_Sfib_s9(ts, l0_n, t3i)
-s13:
-	return 0, aotStop_forms_Sfib_s13(ts, l0_n, t3i, t4i)
 s14:
 	return 0, aotStop_forms_Sfib_s14(ts, l0_n, t3i, t4i)
 s15:
@@ -881,30 +871,11 @@ func aotStop_forms_Sfib_c14(ts *aotrt.Thread, l0_n int64, t4i int64) aotrt.Statu
 }
 
 //go:noinline
-func aotStop_forms_Sfib_s8(ts *aotrt.Thread, l0_n int64, t3i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 8)
-	rec.Int(0, l0_n)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
-	rec.Int(3, t3i)
-	return aotrt.Deopt
-}
-
-//go:noinline
 func aotStop_forms_Sfib_s9(ts *aotrt.Thread, l0_n int64, t3i int64) aotrt.Status {
 	rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 9)
 	rec.Int(0, l0_n)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
 	rec.Int(3, t3i)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Sfib_s13(ts *aotrt.Thread, l0_n int64, t3i int64, t4i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 13)
-	rec.Int(0, l0_n)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
-	rec.Int(3, t3i)
-	rec.Int(4, t4i)
 	return aotrt.Deopt
 }
 
@@ -1189,7 +1160,7 @@ L5:
 L10:
 	t4i = 1
 	xi = l1_n + t4i
-	if xi < l1_n {
+	if xi < 0 {
 		goto s11
 	}
 	l1_n = xi
@@ -1326,7 +1297,7 @@ L9:
 	t2nx += t2sp
 	t2ln--
 	x0l = aotrt.ListItems(l0_xs)
-	x0i = aotrt.Index(l1_i, len(x0l))
+	x0i = l1_i
 	if uint64(x0i) >= uint64(len(x0l)) {
 		goto s10
 	}
@@ -1344,7 +1315,7 @@ L9:
 	t3i = xi
 	t4v = l0_xs
 	x0l = aotrt.ListItems(t4v)
-	x0i = aotrt.Index(l1_i, len(x0l))
+	x0i = l1_i
 	if uint64(x0i) >= uint64(len(x0l)) {
 		goto s14
 	}

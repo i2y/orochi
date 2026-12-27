@@ -348,6 +348,9 @@ func SetRange(ts *Thread, f *Frame, i int, start, stop, step int64) {
 // and step (step not zero); ok is false when the interpreter's iterator of
 // it is not one of int64s.
 func RangeIterLength(start, stop, step int64) (n int64, ok bool) {
+	if step == 1 && start >= 0 {
+		return max(stop-start, 0), true
+	}
 	return vm.AOTRangeIterLength(start, stop, step)
 }
 
@@ -494,6 +497,12 @@ func MulInt(a, b int64) (int64, bool) {
 	return int64(lo), int64(hi)-a>>63&b-b>>63&a == int64(lo)>>63
 }
 
+// MulPositive is a * b of two that are not negative.
+func MulPositive(a, b int64) (int64, bool) {
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	return int64(lo), hi|lo>>63 == 0
+}
+
 // FloorDivInt is a // b, b not zero (long_div): ok is false for the most
 // negative int64 // -1.
 func FloorDivInt(a, b int64) (int64, bool) {
@@ -514,6 +523,12 @@ func ModInt(a, b int64) int64 {
 		r += b
 	}
 	return r
+}
+
+// ModPositive is a % b, b positive.
+func ModPositive(a, b int64) int64 {
+	r := a % b
+	return r + b&(r>>63)
 }
 
 // PowInt is a ** b, b not negative.

@@ -319,6 +319,8 @@ func emitUnary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		fg.assign(A, KindFloat, "-"+fg.data(pc, B))
 	case k == KindFloat && op == bytecode.OpIntrinsic1:
 		fg.assign(A, KindFloat, fg.data(pc, B))
+	case k == KindInt && op == bytecode.OpNegative && fg.rangeOf(pc, B).lo > math.MinInt64:
+		fg.assign(A, KindInt, "-"+fg.data(pc, B))
 	case k == KindInt && op == bytecode.OpNegative:
 		fg.line("%s, %s = aotrt.NegInt(%s)", fg.scratch("xi"), fg.scratch("ok"), fg.data(pc, B))
 		fg.stopIf(StopIntOverflow, "!ok", pc)
@@ -349,12 +351,13 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			// int / int: the quotient of the doubles, where both convert
 			// exactly (long_true_divide's fast path).
 			a, b := fg.intOf(pc, B), fg.intOf(pc, C)
-			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
+			fg.zeroDivisor(pc, C)
 			var wide []string
-			if lk == KindInt {
+			exact := intRange{-1 << 53, 1 << 53}
+			if !fg.rangeOf(pc, B).within(exact) {
 				wide = append(wide, "!aotrt.Exact53("+a+")")
 			}
-			if rk == KindInt {
+			if !fg.rangeOf(pc, C).within(exact) {
 				wide = append(wide, "!aotrt.Exact53("+b+")")
 			}
 			if len(wide) > 0 {
@@ -412,44 +415,59 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		fg.assign(A, KindFloat, "xf")
 	case KindInt:
 		a, b := fg.intOf(pc, B), fg.intOf(pc, C)
-		xi := fg.scratch("xi")
-		x, isConst := fg.constInt(pc, C)
+		x, y, xi := fg.rangeOf(pc, B), fg.rangeOf(pc, C), fg.scratch("xi")
 		switch op {
 		case bytecode.OpAdd, bytecode.OpSubtract:
-			fg.addInts(pc, op, B, C)
+			fg.addInts(pc, op, a, b, x, y)
 		case bytecode.OpMultiply:
-			fg.mulInts(pc, B, C)
+			fg.mulInts(pc, a, b, x, y)
 		case bytecode.OpFloorDivide:
-			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			if isConst && x > 0 && x&(x-1) == 0 {
-				fg.line("%s = %s >> %d", xi, a, bits.TrailingZeros64(uint64(x)))
-				break
+			fg.zeroDivisor(pc, C)
+			switch {
+			case y.isPowerOf2():
+				fg.line("%s = %s >> %d", xi, a, bits.TrailingZeros64(uint64(y.lo)))
+			case x.lo >= 0 && y.lo > 0:
+				fg.line("%s = int64(uint64(%s) / uint64(%s))", xi, a, b)
+			default:
+				fg.line("%s, %s = aotrt.FloorDivInt(%s, %s)", xi, fg.scratch("ok"), a, b)
+				fg.stopIf(StopIntOverflow, "!ok", pc)
 			}
-			fg.line("%s, %s = aotrt.FloorDivInt(%s, %s)", xi, fg.scratch("ok"), a, b)
-			fg.stopIf(StopIntOverflow, "!ok", pc)
 		case bytecode.OpRemainder:
-			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
-			if isConst && x > 0 && x&(x-1) == 0 {
-				fg.line("%s = %s & %d", xi, a, x-1)
-				break
+			fg.zeroDivisor(pc, C)
+			switch {
+			case y.isPowerOf2():
+				fg.line("%s = %s & %d", xi, a, y.lo-1)
+			case x.lo >= 0 && y.lo > 0:
+				fg.line("%s = int64(uint64(%s) %% uint64(%s))", xi, a, b)
+			case y.lo > 0:
+				fg.line("%s = aotrt.ModPositive(%s, %s)", xi, a, b)
+			default:
+				fg.line("%s = aotrt.ModInt(%s, %s)", xi, a, b)
 			}
-			fg.line("%s = aotrt.ModInt(%s, %s)", xi, a, b)
 		case bytecode.OpPower:
 			fg.stopIf(StopNegativeExponent, b+" < 0", pc)
 			fg.line("%s, %s = aotrt.PowInt(%s, %s)", xi, fg.scratch("ok"), a, b)
 			fg.stopIf(StopIntOverflow, "!ok", pc)
 		case bytecode.OpLshift:
-			fg.stopIf(StopNegativeShift, b+" < 0", pc)
-			if y, ok := fg.constInt(pc, B); ok && y > 0 {
-				fg.stopIf(StopIntOverflow, fmt.Sprintf("%s >= %d", b, 64-bits.Len64(uint64(y))), pc)
-				fg.line("%s = %s << uint64(%s)", xi, a, b)
-				break
+			fg.negativeShift(pc, b, y)
+			_, wide := x.shiftedLeft(y)
+			switch {
+			case y.hi <= 62 && !wide.any():
+				fg.line("%s = %s << (uint64(%s) & 63)", xi, a, b)
+			case x.constant() && x.lo > 0:
+				fg.stopIf(StopIntOverflow, fmt.Sprintf("%s >= %d", b, 64-bits.Len64(uint64(x.lo))), pc)
+				fg.line("%s = %s << (uint64(%s) & 63)", xi, a, b)
+			default:
+				fg.line("%s, %s = aotrt.LshiftInt(%s, %s)", xi, fg.scratch("ok"), a, b)
+				fg.stopIf(StopIntOverflow, "!ok", pc)
 			}
-			fg.line("%s, %s = aotrt.LshiftInt(%s, %s)", xi, fg.scratch("ok"), a, b)
-			fg.stopIf(StopIntOverflow, "!ok", pc)
 		case bytecode.OpRshift:
-			fg.stopIf(StopNegativeShift, b+" < 0", pc)
-			fg.line("%s = aotrt.RshiftInt(%s, %s)", xi, a, b)
+			fg.negativeShift(pc, b, y)
+			if y.hi <= 63 {
+				fg.line("%s = %s >> (uint64(%s) & 63)", xi, a, b)
+			} else {
+				fg.line("%s = aotrt.RshiftInt(%s, %s)", xi, a, b)
+			}
 		case bytecode.OpAnd:
 			fg.line("%s = %s & %s", xi, a, b)
 		case bytecode.OpOr:
@@ -480,77 +498,90 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	return nil
 }
 
-// constInt returns the int that the register r of the instruction pc has from a
-// constant that was loaded just before it.
-func (fg *funcGen) constInt(pc, r int) (int64, bool) {
-	for q := pc - 1; q >= max(pc-16, 0) && fg.reach[q] && !fg.labels[q+1]; q-- {
-		in := fg.co.Instrs[q]
-		if _, writes := bytecode.RegEffects(fg.co, in); !slices.Contains(writes, int32(r)) {
-			continue
-		}
-		if in.Op != bytecode.OpLoadInt && in.Op != bytecode.OpLoadConst {
-			break
-		}
-		if c, ok := loadedConst(fg.co, in); ok && c.Kind == bytecode.ConstInt && c.Big == nil {
-			return c.Int, true
-		}
-		break
+// isPowerOf2 reports whether the range has one int, which is a power of 2.
+func (a intRange) isPowerOf2() bool { return a.constant() && a.lo > 0 && a.lo&(a.lo-1) == 0 }
+
+// zeroDivisor writes the stop before the division at pc by a zero in register C.
+func (fg *funcGen) zeroDivisor(pc, C int) {
+	if y := fg.rangeOf(pc, C); fg.kind(pc, C) != KindInt || y.lo <= 0 && y.hi >= 0 {
+		fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
 	}
-	return 0, false
 }
 
-// addInts writes the sum or the difference of the ints in the registers B and C.
-func (fg *funcGen) addInts(pc int, op bytecode.Op, B, C int) {
-	a, b, xi := fg.intOf(pc, B), fg.intOf(pc, C), fg.scratch("xi")
-	x, ok := fg.constInt(pc, C)
-	other := a
-	if !ok && op == bytecode.OpAdd {
-		x, ok = fg.constInt(pc, B)
-		other = b
+// negativeShift writes the stop before the shift at pc by b, whose range is y.
+func (fg *funcGen) negativeShift(pc int, b string, y intRange) {
+	if y.lo < 0 {
+		fg.stopIf(StopNegativeShift, b+" < 0", pc)
 	}
-	if ok {
-		// With a constant, the result is on the wrong side of the other
-		// operand when it is too wide.
-		goOp, wrong := "+", "<"
-		if op == bytecode.OpSubtract {
-			goOp, wrong = "-", ">"
-		}
-		if x < 0 {
-			wrong = map[string]string{"<": ">", ">": "<"}[wrong]
-		}
-		fg.line("%s = %s %s %s", xi, a, goOp, b)
-		fg.stopIf(StopIntOverflow, fmt.Sprintf("%s %s %s", xi, wrong, other), pc)
+}
+
+// addInts writes the sum or the difference xi of the ints a and b, whose ranges
+// are x and y.
+func (fg *funcGen) addInts(pc int, op bytecode.Op, a, b string, x, y intRange) {
+	xi, goOp, name := fg.scratch("xi"), "+", "AddInt"
+	_, wide := x.plus(y)
+	// A result that is too wide is on the wrong side: of a when it is known
+	// which one it has to be on, and of b for a sum.
+	up, down := y.lo >= 0, y.hi <= 0
+	if op == bytecode.OpSubtract {
+		goOp, name = "-", "SubInt"
+		_, wide = x.minus(y)
+		up, down = down, up
+	}
+	wrong := ""
+	switch {
+	case !wide.any():
+	case x.lo >= 0 && up:
+		wrong = xi + " < 0"
+	case up:
+		wrong = xi + " < " + a
+	case down:
+		wrong = xi + " > " + a
+	case op == bytecode.OpAdd && x.lo >= 0:
+		wrong = xi + " < " + b
+	case op == bytecode.OpAdd && x.hi <= 0:
+		wrong = xi + " > " + b
+	default:
+		fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
+		fg.stopIf(StopIntOverflow, "!ok", pc)
 		return
 	}
-	name := "AddInt"
-	if op == bytecode.OpSubtract {
-		name = "SubInt"
+	fg.line("%s = %s %s %s", xi, a, goOp, b)
+	if wrong != "" {
+		fg.stopIf(StopIntOverflow, wrong, pc)
 	}
-	fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
-	fg.stopIf(StopIntOverflow, "!ok", pc)
 }
 
-// mulInts writes the product of the ints in the registers B and C.
-func (fg *funcGen) mulInts(pc, B, C int) {
-	a, b, xi := fg.intOf(pc, B), fg.intOf(pc, C), fg.scratch("xi")
-	x, ok := fg.constInt(pc, C)
-	other := a
-	if !ok {
-		x, ok = fg.constInt(pc, B)
-		other = b
+// mulInts writes the product xi of the ints a and b, whose ranges are x and y.
+func (fg *funcGen) mulInts(pc int, a, b string, x, y intRange) {
+	xi := fg.scratch("xi")
+	_, wide := x.times(y)
+	other, ox, c := a, x, y
+	if x.constant() {
+		other, ox, c = b, y, x
 	}
-	if ok && x > 1 && x < 1<<16 {
+	switch {
+	case !wide.any():
+		fg.line("%s = %s * %s", xi, a, b)
+	case c.constant() && c.lo > 1 && ox.lo >= 0:
+		fg.line("%s = %s * %s", xi, a, b)
+		fg.stopIf(StopIntOverflow, fmt.Sprintf("%s > %d", other, math.MaxInt64/c.lo), pc)
+	case c.constant() && c.lo > 1 && c.lo < 1<<16:
 		// One test of the other operand: that it is no wider than the constant
 		// allows. A limit of few bits is one instruction less, and the interpreter
 		// does the products that are only just past it.
-		limit := math.MaxInt64 / x
+		limit := math.MaxInt64 / c.lo
 		limit &^= 1<<(bits.Len64(uint64(limit))-14) - 1
 		fg.line("%s = %s * %s", xi, a, b)
 		fg.stopIf(StopIntOverflow, fmt.Sprintf("uint64(%s+%d) > %d", other, limit, 2*limit), pc)
-		return
+	default:
+		name := "MulInt"
+		if x.lo >= 0 && y.lo >= 0 {
+			name = "MulPositive"
+		}
+		fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
+		fg.stopIf(StopIntOverflow, "!ok", pc)
 	}
-	fg.line("%s, %s = aotrt.MulInt(%s, %s)", xi, fg.scratch("ok"), a, b)
-	fg.stopIf(StopIntOverflow, "!ok", pc)
 }
 
 // compareOps are the Go operators and the aotrt constants of the
@@ -605,6 +636,13 @@ func emitCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			x, i = i, x
 			e = "float64(" + i + ") " + cop.goOp + " " + x
 			fop = cop.reflected
+		}
+		if r := fg.rangeOf(pc, B); lk == KindInt && r.within(intRange{-1<<48 + 1, 1<<48 - 1}) {
+			fg.assign(A, KindBool, e)
+			return nil
+		} else if r := fg.rangeOf(pc, C); rk == KindInt && r.within(intRange{-1<<48 + 1, 1<<48 - 1}) {
+			fg.assign(A, KindBool, e)
+			return nil
 		}
 		xb := fg.scratch("xb")
 		fg.line("if aotrt.Small48(%s) || !aotrt.Finite(%s) {\n%s = %s\n} else {\n%s = aotrt.CompareFloatInt(ts, %s, %s, aotrt.%s)\n}",

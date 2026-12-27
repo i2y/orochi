@@ -785,6 +785,9 @@ func (fg *funcGen) loopSame(pc int, stored []bool, stop string) string {
 // again, after the instruction pc; where it is of another type, it does
 // changed.
 func (fg *funcGen) takeName(pc, r int, changed string) {
+	if !fg.takesNames(pc) {
+		panic(fmt.Sprintf("aot: the names are taken again at %d", pc)) // the ranges of the ints would be wrong
+	}
 	l := fg.loop
 	n := fg.use(l.refName(r), "*aotrt.Value")
 	t := fg.slot(pc, r).Type

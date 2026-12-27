@@ -117,12 +117,12 @@ func (fg *funcGen) item(pc int, k Kind, B, C int) string {
 // its items and of the place among them.
 func (fg *funcGen) itemAt(pc int, k Kind, B, C int) (items, i string) {
 	items, i = fg.temp("[]aotrt.Value"), fg.temp("int64")
-	index := fg.intOf(pc, C)
+	index, x := fg.intOf(pc, C), fg.rangeOf(pc, C)
 	fg.line("%s = aotrt.%sItems(%s)", items, seqName(k), fg.data(pc, B))
-	switch x, ok := fg.constInt(pc, C); {
-	case ok && x >= 0:
+	switch {
+	case x.lo >= 0:
 		fg.line("%s = %s", i, index)
-	case ok:
+	case x.hi < 0:
 		fg.line("%s = int64(len(%s)) + %s", i, items, index)
 	default:
 		fg.line("%s = aotrt.Index(%s, len(%s))", i, index, items)

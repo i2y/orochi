@@ -234,7 +234,8 @@ type GenOptions struct {
 	NoLoops, AllLoops, OnlyLoops bool
 	// ForceStops adds aotStopEvery: when it is n > 0, the code stops at one of
 	// n tests of a stop, whatever the test says. The interpreter goes on from
-	// any stop to the same result. For tests.
+	// any stop to the same result. It also has the code test the ranges of the
+	// ints (ranges.go). For tests.
 	ForceStops bool
 }
 
@@ -565,6 +566,13 @@ func aotForced() bool {
 	return n > 0 && uint64(aotStopTests.Add(1))*0x9e3779b97f4a7c15>>32%n == 0
 }
 
+// aotInRange tests what the compiler knows of an int (internal/aot/ranges.go).
+func aotInRange(x, lo, hi int64) {
+	if x < lo || x > hi {
+		panic("aot: an int is not in the range that the compiler found")
+	}
+}
+
 `)
 	}
 	if g.opts.Counters {
@@ -670,7 +678,8 @@ type funcGen struct {
 	body bytes.Buffer // the instructions of the body
 
 	succs  [][]int
-	live   [][]uint64 // the live registers before each instruction (liveTemps)
+	ranges [][]regRange // what is known of the ints that each instruction reads (rangeOf)
+	live   [][]uint64   // the live registers before each instruction (liveTemps)
 	reach  []bool
 	dirty  [][]bool // per instruction: the locals whose variables may differ from the frame
 	ways   []int    // per instruction: how many ways lead to it
@@ -1368,6 +1377,7 @@ func (fg *funcGen) generate() error {
 	if err := analyze(); err != nil {
 		return err
 	}
+	fg.findRanges()
 	fg.findRuns()
 	for i := range fn.Params {
 		fg.params[fg.localName(i)] = true
@@ -1434,6 +1444,9 @@ func (fg *funcGen) generate() error {
 		}
 		if ti.rule == nil || ti.rule.emit == nil {
 			return fmt.Errorf("instruction %d (%s) has no rule", pc, fg.co.Instrs[pc].Op)
+		}
+		if fg.g.opts.ForceStops {
+			fg.checkRanges(pc)
 		}
 		if err := ti.rule.emit(fg, pc, fg.co.Instrs[pc], ti.info); err != nil {
 			return fmt.Errorf("instruction %d (%s): %v", pc, fg.co.Instrs[pc].Op, err)
@@ -2000,6 +2013,10 @@ func (fg *funcGen) reloadLocal(r int, k Kind, v string, pc int, c string) string
 	if k.IsAny() {
 		x := fg.regVar(r, k)
 		return fmt.Sprintf("if %s = %s; %s.IsNULL() {\n%s\n}\n", x, v, x, stop)
+	}
+	if k == KindInt {
+		// The code goes on with no other int, of which it knows less (ranges.go).
+		return fmt.Sprintf("if !aotrt.Is(%s, aotrt.Int(%s)) {\n%s\n}\n", v, fg.regVar(r, k), stop)
 	}
 	as := layouts[k].as
 	if as == "" {
