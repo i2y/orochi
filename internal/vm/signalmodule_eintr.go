@@ -948,6 +948,8 @@ func ppoll_intr(ts *ThreadState, e eintr, fds []unix.PollFd, timeout PyTime_t) i
 		// the hub may trip only after the call returned. The check at the
 		// top of the loop says whether a trip since the wait started
 		// interrupts it; else the wait goes on with the time that remains.
+		// A result that the wait returns now must not come with the EINTR.
+		ts.errno = 0
 		if timeout > 0 {
 			left := _PyDeadline_Get(deadline)
 			if left <= 0 {
@@ -1059,8 +1061,9 @@ func libc_select_intr(ts *ThreadState, e eintr, nfds int, readfds, writefds, exc
 			// The byte of a trip before the wait started: wait again.
 			e.intr_drain_stale()
 		}
-		// else EINTR: as in poll_intr, the check at the top of the loop
+		// else EINTR: as in ppoll_intr, the check at the top of the loop
 		// says whether a trip since the wait started interrupts it.
+		ts.errno = 0
 		if timeout != nil {
 			left := _PyDeadline_Get(deadline)
 			if left <= 0 {
