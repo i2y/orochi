@@ -363,7 +363,8 @@ scripts:
   `uv tool`) stop with `Unknown implementation: orochi`, because uv computes
   the wheel tags of CPython, PyPy, GraalPy and Pyston only. The guide has
   the options and limits of `orochi.sync`
-  (<https://i2y.github.io/orochi/guide/packages/>).
+  (<https://i2y.github.io/orochi/guide/packages/>), and a tutorial that
+  develops a project (<https://i2y.github.io/orochi/start/project/>).
 
 - `python -m orochi.install` installs a `pylock.toml` without pip and
   without the network once its cache holds the files (below).

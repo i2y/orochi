@@ -93,6 +93,7 @@ For the size of a Go program that embeds orochi, and for embedding only the stan
 
 ## Next steps
 
+- [Develop a project with uv, from the first file to an executable](project.md)
 - [Embed orochi in a Go program](embed.md)
 - [Compile a program to an executable](../guide/compile.md)
 - [Use venv, pip and pytest](../guide/packages.md)

@@ -18,6 +18,7 @@ nav = [
   { "Home" = "index.md" },
   { "Get started" = [
     { "Install and run" = "start/install.md" },
+    { "Develop a project" = "start/project.md" },
     { "Embed in Go" = "start/embed.md" },
     { "Compile a program" = "guide/compile.md" },
   ] },

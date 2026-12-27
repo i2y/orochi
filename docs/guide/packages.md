@@ -69,7 +69,7 @@ These packages have compiled parts that orochi cannot load. It has the parts bui
 
 ## Projects with uv: `orochi.sync`
 
-[uv](https://docs.astral.sh/uv/) manages the dependencies of a project and locks them, and orochi installs them. In the directory of the project:
+[uv](https://docs.astral.sh/uv/) manages the dependencies of a project and locks them, and orochi installs them. [Develop a project](../start/project.md) shows all steps, from an empty directory to an executable. In the directory of a project:
 
 ```console
 $ uv add --no-sync httpx
