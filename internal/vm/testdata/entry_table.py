@@ -527,6 +527,13 @@ def seen_text(seen):
 QUIET |= {'seen_text'}
 
 
+def settle():
+    """Closes the generators that were dropped before, which only CPython does at
+    once: where the trace function cannot be called any more, a call of it for one
+    of them takes it away, and the recursion ends at another place."""
+    for _ in range(3): gc.collect()
+
+
 def table(mode):
     for calls, ends in (one_calls, one_ends), (two_calls, two_ends), (gen_calls, gen_ends):
         for what, call in calls.items():
@@ -537,6 +544,7 @@ def table(mode):
                 if name in ('profiles', 'watches', 'turns_on', 'genexpr13') and mode == 'trace': continue
                 # The error drops the generator inside, which only CPython closes at once.
                 if name == 'genexpr11' and what == 'dict' and mode != 'plain': continue
+                if name == 'deep' and mode != 'plain': settle()
                 for turn in range(2 if name == 'collects' else 3):
                     text = run(mode, what, (lambda f: consumed(call, f())) if ends is gen_ends else call, f, seen)
                     if turn == 0 or text != last: print(mode, '|', what, '|', name, turn, '|', text)
