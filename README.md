@@ -1,4 +1,9 @@
-# orochi
+<h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img alt="orochi" src="docs/images/logo-light.svg" width="360">
+</picture>
+</h1>
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/i2y/orochi.svg)](https://pkg.go.dev/github.com/i2y/orochi)
 [![Documentation](https://img.shields.io/badge/docs-i2y.github.io%2Forochi-blue)](https://i2y.github.io/orochi/)

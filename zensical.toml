@@ -11,6 +11,7 @@ site_url = "https://i2y.github.io/orochi/"
 repo_url = "https://github.com/i2y/orochi"
 repo_name = "i2y/orochi"
 edit_uri = "edit/main/docs/"
+extra_css = ["stylesheets/logo.css"]
 copyright = "orochi is released under the MIT License. Parts translated from CPython are under the PSF License."
 
 nav = [
@@ -52,6 +53,8 @@ nav = [
 
 [project.theme]
 language = "en"
+custom_dir = "overrides"
+favicon = "images/favicon.ico"
 features = [
   "content.action.edit",
   "content.action.view",
@@ -72,6 +75,11 @@ features = [
   "search.highlight",
   "toc.follow",
 ]
+
+# The logo is an icon, not an image, so that docs/stylesheets/logo.css can give
+# it another color in the dark scheme.
+[project.theme.icon]
+logo = "orochi/mark"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme)"

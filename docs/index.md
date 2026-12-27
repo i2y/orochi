@@ -4,7 +4,7 @@ hide:
   - toc
 ---
 
-# orochi
+# ![orochi](images/logo-light.svg#only-light){ width="264" } ![orochi](images/logo-dark.svg#only-dark){ width="264" } { #orochi data-toc-label="orochi" }
 
 **Python 3.15 in pure Go, with a sandbox for code that you do not trust, a compiler that turns programs into executables, and a Go package that runs Python inside your Go program.** It runs ordinary Python programs, and needs no cgo and no installed Python: the standard library is inside.
 

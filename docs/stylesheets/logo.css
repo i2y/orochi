@@ -1,0 +1,9 @@
+/* The logo in the header: the green of docs/images/logo-light.svg on light
+   pages, the pale tone of docs/images/logo-dark.svg on dark ones. */
+.md-header__button.md-logo {
+  color: #123d30;
+}
+
+[data-md-color-scheme="slate"] .md-header__button.md-logo {
+  color: #eaf1ec;
+}
