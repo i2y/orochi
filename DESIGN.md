@@ -1681,6 +1681,10 @@ written, stays usable, as nothing else can come to use that memory.
   coding cookie that needs a codec, a syntax error) goes to `compile()` with the GIL. The
   state of an installation lives in its call: there are no package-level variables to share
   between interpreters. Sdists are built only with `--allow-sdist`, by the environment's pip.
+  `orochi.sync` syncs the environment of a uv project: uv locks (with a CPython, because it
+  checks a lock file only with an interpreter it knows) and exports a pylock.toml file, the
+  code of `orochi.install` installs it with the environment's interpreter, pip installs the
+  project, and `RemoveOthers` removes what the lock file does not have.
 - Built-in modules are Go functions in the table of built-in modules (`PyImport_Inittab`). There
   are no C extensions and no dynamic loading: `_imp.extension_suffixes()` is empty.
 - `_pickle` (`internal/vm/picklemodule.go`) translates `Modules/_pickle.c`: the bytes a Pickler

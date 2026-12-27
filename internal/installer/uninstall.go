@@ -28,6 +28,11 @@ func FindInstalled(dirs []string, names []string) (map[string]InstalledDist, err
 	for _, n := range names {
 		want[canonicalizeName(n)] = true
 	}
+	return findInstalledIf(dirs, func(name string) bool { return want[name] })
+}
+
+// findInstalledIf is FindInstalled for the canonical names that want accepts.
+func findInstalledIf(dirs []string, want func(name string) bool) (map[string]InstalledDist, error) {
 	found := map[string]InstalledDist{}
 	seenDir := map[string]bool{}
 	for _, dir := range dirs {
@@ -56,7 +61,7 @@ func FindInstalled(dirs []string, names []string) (map[string]InstalledDist, err
 			}
 			name, _, _ := strings.Cut(stem, "-")
 			canon := canonicalizeName(name)
-			if !want[canon] {
+			if !want(canon) {
 				continue
 			}
 			if _, ok := found[canon]; ok {
@@ -172,16 +177,37 @@ func realpath(p string) (string, error) {
 // scripts of its entry points. Paths outside prefix are not removed, as
 // pip removes nothing outside sys.prefix in a virtual environment.
 func (r *Request) uninstallPaths(d InstalledDist, scriptsDir, prefix string) ([]string, error) {
+	paths, err := r.recordPaths(d, scriptsDir, prefix)
+	if err != nil {
+		return nil, fmt.Errorf("cannot replace %v", err)
+	}
+	return compact(compressForRename(paths, r.schemeDirs())), nil
+}
+
+// schemeDirs returns the directories of the scheme and the prefix, which
+// stay when a distribution goes that had the last file in them.
+func (r *Request) schemeDirs() []string {
+	var dirs []string
+	for _, d := range []string{r.Prefix, r.Scheme.Purelib, r.Scheme.Platlib, r.Scheme.Scripts, r.Scheme.Data, r.Scheme.Headers} {
+		if d != "" {
+			dirs = append(dirs, normalizePath(d))
+		}
+	}
+	return dirs
+}
+
+// recordPaths returns the files of uninstallPaths one by one.
+func (r *Request) recordPaths(d InstalledDist, scriptsDir, prefix string) ([]string, error) {
 	if d.Legacy {
-		return nil, fmt.Errorf("cannot replace %s %s: it was installed by setuptools (%s), so it has no RECORD; uninstall it with pip first", d.Name, d.Version, filepath.Base(d.InfoDir))
+		return nil, fmt.Errorf("%s %s: it was installed by setuptools (%s), so it has no RECORD; uninstall it with pip first", d.Name, d.Version, filepath.Base(d.InfoDir))
 	}
 	data, err := os.ReadFile(filepath.Join(d.InfoDir, "RECORD"))
 	if err != nil {
-		return nil, fmt.Errorf("cannot replace %s %s: its RECORD file was not found", d.Name, d.Version)
+		return nil, fmt.Errorf("%s %s: its RECORD file was not found", d.Name, d.Version)
 	}
 	rows, err := readCSV(string(data))
 	if err != nil {
-		return nil, fmt.Errorf("cannot replace %s %s: its RECORD does not parse: %v", d.Name, d.Version, err)
+		return nil, fmt.Errorf("%s %s: its RECORD does not parse: %v", d.Name, d.Version, err)
 	}
 	set := map[string]bool{}
 	normPrefix := normalizePath(prefix)
@@ -198,7 +224,10 @@ func (r *Request) uninstallPaths(d InstalledDist, scriptsDir, prefix string) ([]
 		if _, err := os.Stat(p); err != nil {
 			return
 		}
-		if prefix == "" || strings.HasPrefix(p, normPrefix) {
+		if st, err := os.Lstat(p); err != nil || st.IsDir() {
+			return // a RECORD names files
+		}
+		if prefix == "" || inside(p, normPrefix) {
 			set[p] = true
 		}
 		if filepath.Ext(p) == ".py" {
@@ -231,7 +260,13 @@ func (r *Request) uninstallPaths(d InstalledDist, scriptsDir, prefix string) ([]
 	for p := range set {
 		paths = append(paths, p)
 	}
-	return compact(compressForRename(paths)), nil
+	return paths, nil
+}
+
+// inside says whether p is below the directory dir.
+func inside(p, dir string) bool {
+	sep := string(filepath.Separator)
+	return strings.HasPrefix(p, strings.TrimSuffix(dir, sep)+sep)
 }
 
 // pathlibNormalize is str(pathlib.Path(p)): repeated and trailing slashes
@@ -256,8 +291,9 @@ func pathlibNormalize(p string) string {
 }
 
 // compressForRename is pip's compress_for_rename: a directory all of whose
-// files are removed is removed as a whole.
-func compressForRename(paths []string) []string {
+// files are removed is removed as a whole, unless one of the directories
+// stay is in it.
+func compressForRename(paths, stay []string) []string {
 	remaining := map[string]bool{}
 	dirSet := map[string]bool{}
 	for _, p := range paths {
@@ -283,12 +319,17 @@ func compressForRename(paths []string) []string {
 				break
 			}
 		}
+		for _, d := range stay {
+			skip = skip || d == root || inside(d, root)
+		}
 		if skip {
 			continue
 		}
 		var all []string
+		covered := true
 		filepath.WalkDir(root, func(p string, e fs.DirEntry, err error) error {
 			if err != nil {
+				covered = false // what is in it is not known
 				return nil
 			}
 			if !e.IsDir() {
@@ -298,7 +339,6 @@ func compressForRename(paths []string) []string {
 			}
 			return nil
 		})
-		covered := true
 		for _, f := range all {
 			if !remaining[f] {
 				covered = false

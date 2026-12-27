@@ -113,7 +113,7 @@ func TestCompressForRename(t *testing.T) {
 	for _, f := range []string{"pkg/a.py", "pkg/sub/b.py", "pkg/__pycache__/a.pyc", "mixed/x.py"} {
 		paths = append(paths, filepath.Join(dir, f))
 	}
-	got := fmt.Sprint(compressForRename(paths))
+	got := fmt.Sprint(compressForRename(paths, nil))
 	want := fmt.Sprint([]string{filepath.Join(dir, "mixed/x.py"), filepath.Join(dir, "pkg") + string(filepath.Separator)})
 	if got != want {
 		t.Errorf("compress_for_rename = %s, want %s", got, want)

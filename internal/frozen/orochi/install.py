@@ -93,6 +93,9 @@ def _parse_args(argv):
     args = parser.parse_args(argv)
     if args.offline and args.no_cache:
         parser.error("--offline needs the cache: it cannot go with --no-cache")
+    # orochi.sync, which installs with this module, sets its own.
+    args.prog = _PROG
+    args.pip_env = None
     return args
 
 
@@ -241,6 +244,14 @@ def _plan(lock, lock_path, args, tags):
     for package, dist in selected:
         if isinstance(dist, (pylock.PackageVcs, pylock.PackageDirectory)):
             kind = "vcs" if isinstance(dist, pylock.PackageVcs) else "directory"
+            if args.prog != _PROG:
+                where = getattr(dist, "url", None) or getattr(dist, "path", None)
+                raise _Error(
+                    f"{package.name}: the lock file has it from "
+                    f"{_redact(where) if kind == 'vcs' else where} ({kind}): "
+                    f"{args.prog} installs no members of a workspace, local "
+                    f"directories or repositories"
+                )
             raise _Error(
                 f"{package.name}: orochi.install does not install {kind} "
                 f"sources; install it with pip"
@@ -251,10 +262,14 @@ def _plan(lock, lock_path, args, tags):
             p = {"name": package.name, "version": there, "kind": "built-in"}
             if package.version and not _same_version(there, str(package.version)):
                 if name not in _ANY_VERSION:
+                    pin = f"{package.name}=={there}"
+                    if args.prog != _PROG:
+                        pin += (f', with this line in the table [tool.uv] of '
+                                f'pyproject.toml: constraint-dependencies = ["{pin}"]')
                     raise _Error(
                         f"the lock file has {package.name} {package.version}, but "
                         f"{package.name} {there} is a part of orochi and no other "
-                        f"version runs on it: lock {package.name}=={there}"
+                        f"version runs on it: lock {pin}"
                     )
                 p["locked"] = str(package.version)
             plan.append(p)
@@ -410,7 +425,8 @@ def _build_sdists(sdists, args, out):
             if args.verbose:
                 import shlex
                 print("  " + shlex.join(cmd), flush=True)
-            if subprocess.run(cmd).returncode != 0:
+            env = args.pip_env() if args.pip_env is not None else None
+            if subprocess.run(cmd, env=env).returncode != 0:
                 raise _Error(f"{item['name']}: pip failed to build and "
                              f"install {item['filename']}")
         out.append(item)
@@ -582,7 +598,8 @@ def main(argv=None):
     start = time.perf_counter()
     args = _parse_args(argv)
     try:
-        return _main(args, start)
+        _main(args, start)
+        return 0
     except _Error as e:
         print(f"{_PROG}: error: {e}", file=sys.stderr)
         return 1
@@ -592,6 +609,8 @@ def main(argv=None):
 
 
 def _main(args, start):
+    """Installs the packages of args.lockfile, and returns the names of all
+    that it has for this environment and the number of those installed."""
     import json
     import time
     import tomllib
@@ -625,12 +644,13 @@ def _main(args, start):
     if "error" in found:
         raise _Error(found["error"])
     found = found["found"]
+    names = [p["name"] for p in plan]
     todo, kept = [], [p for p in plan if p["kind"] == "built-in"]
     plan = [p for p in plan if p["kind"] != "built-in"]
     if not args.quiet:
         for p in kept:
             if "locked" in p:
-                print(f"{_PROG}: the lock file has {p['name']} {p['locked']}; "
+                print(f"{args.prog}: the lock file has {p['name']} {p['locked']}; "
                       f"{p['name']} {p['version']}, which is a part of orochi, "
                       f"takes its place", file=sys.stderr)
     from orochi._packaging.utils import canonicalize_name
@@ -667,10 +687,10 @@ def _main(args, start):
                     print(f"  + {p['name']} {p['version']} ({how})")
             print(f"Would install {len(todo)} packages; "
                   f"{len(kept)} already installed")
-        return 0
+        return names, len(todo)
 
     sdists = [p for p in todo if p["kind"] == "sdist"]
-    if sdists:
+    if sdists and args.pip_env is None:
         import importlib.util
         if importlib.util.find_spec("pip") is None:
             raise _Error(
@@ -709,9 +729,9 @@ def _main(args, start):
         "fail_after": int(environ.get("_OROCHI_INSTALL_FAIL_AFTER", "-1")),
     }
     if not todo:
-        if not args.quiet:
+        if not args.quiet and args.prog == _PROG:
             print(f"Nothing to install: {len(kept)} packages are already installed")
-        return 0
+        return names, 0
     tmp_downloads = None
     try:
         if not args.offline:
@@ -734,11 +754,11 @@ def _main(args, start):
     for r in done:
         for w in r.get("warnings") or []:
             if not args.quiet:
-                print(f"{_PROG}: warning: {r['name']}: {w}", file=sys.stderr)
+                print(f"{args.prog}: warning: {r['name']}: {w}", file=sys.stderr)
     if result.get("error"):
         installed = [r for r in done if r.get("status") == "installed"]
         if installed:
-            print(f"{_PROG}: installed before the error: "
+            print(f"{args.prog}: installed before the error: "
                   + ", ".join(f"{r['name']} {r['version']}" for r in installed),
                   file=sys.stderr)
         raise _Error(result["error"])
@@ -782,7 +802,7 @@ def _main(args, start):
         if kept:
             line += f"; {len(kept)} already installed"
         print(line)
-    return 0
+    return names, len(todo)
 
 
 if __name__ == "__main__":

@@ -472,6 +472,7 @@ var sandboxClassTable = map[string]sbEntry{
 	"_orochi_install.run":            {class: sbProcess, call: "_orochi_install.run('{}')"},
 	"_orochi_install.plan_downloads": {class: sbProcess, call: "_orochi_install.plan_downloads('{}')"},
 	"_orochi_install.find_installed": {class: sbProcess, call: "_orochi_install.find_installed('{}')"},
+	"_orochi_install.remove_others":  {class: sbProcess, call: "_orochi_install.remove_others('{}')"},
 	// Its web server listens and reads files itself, too.
 	"_orochi_serve.listen": {class: sbProcess, call: "_orochi_serve.listen('{}', None, [], [], [])"},
 }

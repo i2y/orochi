@@ -109,7 +109,8 @@ var (
 
 // orochi_modules is the package orochi (internal/frozen/orochi), which
 // exists only frozen: orochi.install, the installer of pylock.toml files,
-// and the copy of packaging it uses. orochi is an application of the runtime
+// orochi.sync, which syncs the environment of a uv project with it, and the
+// copy of packaging it uses. orochi is an application of the runtime
 // that declares its own frozen modules, so they are PyImport_FrozenModules
 // (below), which CPython looks up before the frozen modules of the standard
 // library and whatever -X frozen_modules says, and lists in
@@ -123,6 +124,7 @@ var orochi_modules = []_frozen{
 	{"orochi._wsgi", "orochi/_wsgi.py", "orochi._wsgi", false},
 	{"orochi.install", "orochi/install.py", "orochi.install", false},
 	{"orochi.serve", "orochi/serve.py", "orochi.serve", false},
+	{"orochi.sync", "orochi/sync.py", "orochi.sync", false},
 	{"orochi._packaging", "orochi/_packaging/__init__.py", "orochi._packaging", true},
 	{"orochi._packaging._elffile", "orochi/_packaging/_elffile.py", "orochi._packaging._elffile", false},
 	{"orochi._packaging._manylinux", "orochi/_packaging/_manylinux.py", "orochi._packaging._manylinux", false},
@@ -153,6 +155,7 @@ var aliases = []_module_alias{
 	{"orochi._wsgi", nil},
 	{"orochi.install", nil},
 	{"orochi.serve", nil},
+	{"orochi.sync", nil},
 	{"orochi._packaging", nil},
 	{"orochi._packaging._elffile", nil},
 	{"orochi._packaging._manylinux", nil},

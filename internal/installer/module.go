@@ -8,7 +8,8 @@ import (
 	"github.com/i2y/orochi/internal/vm"
 )
 
-// The built-in module _orochi_install is the Go half of orochi.install. The
+// The built-in module _orochi_install is the Go half of orochi.install and
+// orochi.sync. The
 // orochi command imports this package, which adds the module to the table
 // of built-in modules; an embedding of the Go API, which does not import
 // it, has no installer.
@@ -31,6 +32,8 @@ func initModule(ts *vm.ThreadState) vm.Value {
 				MlDoc: "plan_downloads(request_json, /)\n--\n\nCheck the cache for the archives of the request; return, as JSON, the directory of each download to make."},
 			{MlName: "find_installed", MlMeth: findInstalled, MlFlags: vm.METH_O,
 				MlDoc: "find_installed(request_json, /)\n--\n\nReturn, as JSON, the distributions of the given directories with the given names."},
+			{MlName: "remove_others", MlMeth: removeOthers, MlFlags: vm.METH_O,
+				MlDoc: "remove_others(request_json, /)\n--\n\nRemove the distributions of the environment whose names are not in the request's keep; return those removed as JSON."},
 		},
 		// The module has no state, and its functions share none: it
 		// supports interpreters with a GIL of their own.
@@ -83,6 +86,30 @@ func findInstalled(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
 		return jsonResult(ts, map[string]any{"error": err.Error()})
 	}
 	return jsonResult(ts, map[string]any{"found": found})
+}
+
+func removeOthers(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
+	if vm.SandboxRefuses(ts) {
+		// The installer reads and writes files and the network itself.
+		return vm.NULL
+	}
+	s, ok := jsonArg(ts, arg)
+	if !ok {
+		return vm.NULL
+	}
+	var req struct {
+		Request
+		Keep   []string `json:"keep"`
+		DryRun bool     `json:"dry_run"`
+	}
+	if err := json.Unmarshal([]byte(s), &req); err != nil {
+		vm.PyErr_SetString(ts, vm.PyExc_ValueError, err.Error())
+		return vm.NULL
+	}
+	save := vm.PyEval_SaveThread(ts)
+	res := RemoveOthers(&req.Request, req.Keep, req.DryRun)
+	vm.PyEval_RestoreThread(save)
+	return jsonResult(ts, res)
 }
 
 func planDownloads(ts *vm.ThreadState, self, arg vm.Value) vm.Value {
