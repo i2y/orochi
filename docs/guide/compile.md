@@ -75,11 +75,11 @@ Functions, methods and the loops of a module compile, with or without annotation
 - **Numbers**: all operators of `int`, `float` and `bool`, `abs`, `divmod`, `round`, `pow`, `min`, `max`, `sum`, conversions such as `int(s)` and `float(n)`, and 33 functions of `math`, such as `sqrt`, `sin`, `exp` and `floor`.
 - **Strings**: all operators, indexing and slices, f-strings, `%`, `format`, `ord`, `chr`, and all methods except `format_map` and `maketrans`. Of `bytes` and `bytearray`, the operators and the methods that search, split, strip, replace, join and decode.
 - **Containers**: lists, tuples, dicts and sets with items of any type: displays, comprehensions, items, slices, unpacking without a star, `in`, `+`, `*`, comparisons of lists and of tuples, the methods, `len`, `sorted`, `any` and `all`, and loops over them, also with `enumerate`, `zip`, `reversed`, `keys()`, `values()` and `items()`. Not yet: `popitem`, comparisons of dicts and of sets, and the operators and methods that combine two sets.
-- **Classes of the program**: making instances, attributes, methods, the arithmetic and comparison operators that a class defines, `super()` and `isinstance`. Of data classes, those whose fields have at most a default value.
+- **Classes of the program**: making instances, attributes, methods, properties made with `@property`, the arithmetic and comparison operators that a class defines, `super()` and `isinstance`. Classes derived from `abc.ABC` count too. Of data classes, those whose fields have at most a default value.
 - **Functions**: calls across the program's modules, defaults and keyword arguments, recursion, nested functions, lambdas, and closures that read and change the variables around them.
 - **Control flow**: `if`, `while`, `for`, `break`, `continue`, `raise`, `assert`, and `try` with `except`, `else` and `finally`.
 
-An operation that is not in this list, such as an `import`, a property or a call of a function of the standard library, runs in the interpreter, in the middle of the compiled function. Where such operations are most of a function, the whole function runs in the interpreter, because that is faster.
+An operation that is not in this list, such as an `import`, an assignment to a property or a call of a function of the standard library, runs in the interpreter, in the middle of the compiled function. Where such operations are most of a function or a loop, the whole function or loop runs in the interpreter, because that is faster.
 
 These always run in the interpreter: generators and `async` functions, class bodies, code that `exec` or `eval` makes, and the packages that `-path` adds.
 
@@ -109,18 +109,19 @@ Give a number one type everywhere. A `Vector(0, 1, 0)` in a program whose other 
 ```console
 $ orochi-compile -report balls.py
 balls.py: 3 functions, 3 accepted
-balls.py:2: Ball.__init__: accepted, frameless (self: __main__:Ball, height: float) -> None; stops: attribute for the interpreter 2
+balls.py:2: Ball.__init__: accepted, frameless (self: __main__:Ball, height: float) -> None; stops: attribute for the interpreter 2; small: only compiled code calls it
 balls.py:6: Ball.step: accepted, frameless (self: __main__:Ball, dt: float) -> None; stops: NaN 3, attribute for the interpreter 10, attribute of another type 6
 balls.py:14: simulate: accepted, frameless (balls: list[__main__:Ball], steps: int, dt: float) -> None; reads range; stops: range beyond the int64 iterator 1, method for the interpreter 1, recursion limit or pending work at a call 1, callee stopped 1, pending work at a back edge 2
-balls.py:15: simulate: loop compiled: 11 instructions typed, 0 generic
-balls.py:16: simulate: loop compiled: 6 instructions typed, 0 generic
-balls.py:20: <module>: loop compiled: 11 instructions typed, 0 generic
+balls.py:15: simulate: loop compiled: 9 instructions typed, 0 generic
+balls.py:16: simulate: loop compiled: 5 instructions typed, 0 generic
+balls.py:20: <module>: loop compiled: 10 instructions typed, 0 generic
 balls.py:22: <module>: loop compiled: 10 instructions typed, 2 generic
 ```
 
 - **The types** in parentheses are those that the compiler found. `object` means that it found none. An annotation or a recorded run can give it one.
 - **`frameless`** functions run without a frame of the interpreter, so their calls are the fastest.
 - **`stops`** counts the tests in the code that can hand over to the interpreter ([below](#the-interpreters-results-always)). They are places, not events: most of them never fail in a run.
+- **`small`** functions do so little that entering their compiled code from the interpreter would take longer than interpreting them. Compiled code calls the compiled form, and the interpreter runs the function itself.
 - **Of a loop**, `typed` instructions work on known types. `generic` ones look at each value first.
 
 Two more kinds of lines name what stands in the way:
@@ -145,9 +146,9 @@ Compiled code computes what the interpreter computes. When it meets a case that 
 - An object whose class defines `__eq__`, `__getattr__` or another special method in the way of the operation.
 - A signal handler, `sys.settrace`, `sys.monitoring` or another thread that wants to run. The interpreter does this work where it always does it, with the frame and the line that belong to it.
 
-Python's rules hold in compiled code: `//` and `%` round toward negative infinity, floats keep NaN, the infinities and the sign of zero, dicts keep their order, and a recursive function raises `RecursionError` at the depth at which the interpreter raises it.
+Python's rules hold in compiled code: `//` and `%` round toward negative infinity, floats keep NaN, the infinities and the sign of zero, dicts keep their order, and a recursive function raises `RecursionError` at the depth at which the interpreter raises it. Only a property that calls itself can go deeper than in the interpreter, when `sys.setrecursionlimit` allows many thousands of levels.
 
-A function or a loop whose compiled form stops at nearly every call is taken out of use after some time, and runs in the interpreter from then on.
+A function or a loop whose compiled form turns out slower than the interpreter, for example because it stops at nearly every call, is taken out of use after some time and runs in the interpreter from then on.
 
 ## Speed
 
