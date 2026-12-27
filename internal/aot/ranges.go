@@ -38,6 +38,9 @@ var (
 // the memory that a program can address.
 const maxLen = 1 << 48
 
+// exactInts are the ints that a float has exactly, all of them.
+var exactInts = intRange{-1 << 53, 1 << 53}
+
 func exactly(x int64) intRange { return intRange{x, x} }
 
 // constant reports whether the range has only one int.
@@ -607,6 +610,10 @@ func (a *rangeFinder) step(pc int, st *rangeState, jumped, both bool) bool {
 		}
 	case op == bytecode.OpLoadInt || op == bytecode.OpLoadConst || op == bytecode.OpLoadCommonConstant:
 		if c, ok := loadedConst(fg.co, in); ok && c.Kind == bytecode.ConstInt && c.Big == nil {
+			x, known = exactly(c.Int), true
+		}
+	case (op == bytecode.OpLoadGlobal || op == bytecode.OpLoadAttr) && res == KindInt:
+		if c := fg.knownVariable(pc); c != nil {
 			x, known = exactly(c.Int), true
 		}
 	case op == bytecode.OpNot:

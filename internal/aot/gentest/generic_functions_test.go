@@ -9,6 +9,83 @@ import (
 // genericPrograms are programs of functions in whose compiled code the
 // interpreter's own code does some of the instructions.
 var genericPrograms = map[string]string{
+	// The variables of the module that get a number once are constants of the
+	// compiled code, as long as no other code writes them.
+	"constants": `
+import math, sys, traceback
+W, H = 80, 40
+N = 10
+M = N * N + 1
+NEG = -5
+FAR = 1 << 40
+RATE = 0.1
+STEP = RATE * 3
+ON = False
+MOST = 2**63 - 1
+SIZE = W * H
+
+def place(x: int, y: int) -> int:
+    return (y % H) * W + x % W
+def numbers(x: int) -> int:
+    return x * N + M - x % N + x // N + (x ^ M)
+def negative(x: int) -> int:
+    return x // NEG * 100 + x % NEG
+def wide(x: int) -> int:
+    return x + MOST
+def far(x: int) -> int:
+    return x * FAR + (x << N) - (FAR >> N)
+def floats(x: float) -> float:
+    return x * RATE + STEP - math.pi * N + N / 4
+def switched(x: int) -> int:
+    if ON:
+        return -x
+    return x
+def divided(x: int) -> int:
+    return x % N + x // N
+def compared(x: int) -> int:
+    return (x < N) + (x == N) * 2 + (N <= x < M) * 4
+def looped(n: int) -> int:
+    s = N
+    for i in range(n):
+        for j in range(12):
+            s += place(i, j) % M
+    return s
+def shown(f, *args):
+    try:
+        return f(*args)
+    except Exception as e:
+        return type(e).__name__, str(e), [(x.name, x.lineno) for x in traceback.extract_tb(e.__traceback__)]
+def every():
+    for i in range(3):
+        print(shown(place, i * 37, i * 91), shown(numbers, i - 1), shown(negative, i * 7 - 6), shown(wide, i - 1), shown(far, i - 1),
+              shown(floats, i / 2), shown(switched, i), shown(divided, i * 9 - 5), shown(compared, i * 10), shown(looped, i))
+every()
+here = globals()
+for name in "W", "H", "N", "M", "NEG", "FAR", "RATE", "STEP", "ON", "MOST", "SIZE":
+    old = here[name]
+    for value in (0, 1, -3, 7, 2.5, True, "s", None, 2**64, [1]):
+        here[name] = value
+        print(name, value)
+        every()
+    del here[name]
+    every()
+    here[name] = old
+    every()
+setattr(sys.modules[__name__], "N", 3)
+every()
+exec("N = 10; global RATE; RATE = 2", here)
+every()
+pi, math.pi = math.pi, 3
+every()
+del math.pi
+every()
+math.pi = pi
+every()
+# The functions of the code with other globals.
+import types
+other = types.FunctionType(place.__code__, {"W": 7, "H": 3, "__builtins__": __builtins__})
+print([other(i, i) for i in range(5)], [place(i, i) for i in range(5)])
+`,
 	// What no rule compiles, between code that is typed.
 	"instructions": `
 import sys

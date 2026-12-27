@@ -64,8 +64,8 @@ type loopReg struct {
 }
 
 // nameReg is a variable of a module that has a register in the analysis of a
-// loop: its index in the names of the code, and an instruction that reads or
-// writes it.
+// loop: its index in the names of the code, and an instruction of the loop that
+// writes it or, where none does, that reads it (aotrt.NameRef).
 type nameReg struct {
 	index int32
 	pc    int
@@ -349,14 +349,18 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 	// What the Go reads, without what only the code after a leave does.
 	reads = readFirst(code, header, a.nregs, func(pc int) []int { return f.successors(pc) },
 		func(pc int) bool { return f.Instrs[pc].info.Class == opGeneric && !f.quick(pc) })
-	used := make([]bool, len(names))
+	used, stored := make([]bool, len(names)), make([]bool, len(names))
 	for pc := range f.Instrs {
 		if ti := f.Instrs[pc]; ti.Reachable && ti.info.Class != opLeave {
-			r, w := bytecode.RegEffects(code, code.Instrs[pc])
-			for _, r := range append(r, w...) {
+			reads, writes := bytecode.RegEffects(code, code.Instrs[pc])
+			for _, r := range reads {
+				if i := int(r) - a.firstName; i >= 0 && !stored[i] {
+					used[i], names[i].pc = true, pc
+				}
+			}
+			for _, r := range writes {
 				if i := int(r) - a.firstName; i >= 0 {
-					used[i] = true
-					names[i].pc = pc
+					used[i], stored[i], names[i].pc = true, true, pc
 				}
 			}
 		}

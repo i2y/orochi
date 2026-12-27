@@ -193,6 +193,58 @@ f(3)
 	}
 }
 
+// TestNamesOfLoops checks by which instruction the Go of a loop looks a variable
+// of the module up: one that stores it, where the loop has one.
+func TestNamesOfLoops(t *testing.T) {
+	m := genModule(t, "m", "m.py", `
+LIMIT = 10
+STEP = 2
+n = total = 0
+def f(k: int) -> int:
+    global n
+    s = 0
+    while n < LIMIT:
+        n += k
+        s += n
+    return s
+def g(k: int) -> int:
+    s = 0
+    while s < LIMIT * k:
+        s += STEP + n
+    return s
+while total < LIMIT:
+    total += STEP * n
+f(1), g(1)
+`)
+	want := map[string]map[string]bool{
+		"f":        {"n": true, "LIMIT": false},
+		"g":        {"n": false, "LIMIT": false, "STEP": false},
+		"<module>": {"total": true, "LIMIT": false, "STEP": false, "n": false},
+	}
+	for _, l := range m.Report.Loops {
+		stores := want[l.Key.QualName]
+		delete(want, l.Key.QualName)
+		names := 0
+		for i, name := range l.names {
+			if name.index < 0 {
+				continue
+			}
+			names++
+			r, in := int32(l.firstName+i), l.Func.Code.Instrs[name.pc]
+			stored, ok := stores[l.Func.Code.Names[name.index]]
+			if !ok || in.Op != bytecode.OpMove || stored && in.A != r || !stored && in.B != r {
+				t.Errorf("%s: %s is looked up by instruction %d, %v", l.Key.QualName, l.Func.Code.Names[name.index], name.pc, in)
+			}
+		}
+		if names != len(stores) {
+			t.Errorf("%s has %d names, want %d", l.Key.QualName, names, len(stores))
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("no loop of %v", want)
+	}
+}
+
 // TestImportsUsed checks that the generated code uses each package that it
 // imports, also where the only code that needs one is that of a loop left out.
 func TestImportsUsed(t *testing.T) {

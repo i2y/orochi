@@ -206,8 +206,9 @@ func (p *picker) run() {
 // variable is a global variable of a module, the type of whose values is the
 // join of those that the module's code gives it.
 type variable struct {
-	name string
-	typ  Type
+	name     string
+	typ      Type
+	constant *bytecode.Const // the number that it always has, or nil
 }
 
 func (v *variable) holds() Type { return v.typ }
@@ -230,7 +231,7 @@ func (mi *moduleInfo) variable(name string) *variable {
 	if len(mi.writes[name]) == 0 && !mi.otherWrites[name] && (!mi.starImport || builtinNames[name]) {
 		return nil
 	}
-	v := &variable{name: name}
+	v := &variable{name: name, constant: mi.constant(name)}
 	if mi.starImport {
 		v.typ = TypeObject
 	}

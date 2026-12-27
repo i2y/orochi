@@ -146,6 +146,91 @@ func aotReprForTest(ts *ThreadState, v Value) string {
 	return asStr(s).goString()
 }
 
+// TestAOTNameRef checks that a loop can read a variable on whose value other
+// compiled code depends and cannot write it, whatever ran the instructions
+// before.
+func TestAOTNameRef(t *testing.T) {
+	limit := &AOTGlobal{Kind: AOTGlobalInt, Path: "m.py", Name: "LIMIT", Int: 7}
+	k := &AOTClosure{Path: "m.py", Globals: []*AOTGlobal{limit}}
+	AOTRegisterClosure(k)
+	for _, runs := range []int{0, 1, 100} {
+		ts := newInitializedThreadState(t)
+		globals := PyModule_GetDict(ts, PyImport_AddModuleRef(ts, "__main__"))
+		run := func(src string) {
+			t.Helper()
+			if PyRun_StringFlags(ts, []byte(src), Py_file_input, globals, globals, nil).IsNULL() {
+				t.Fatal(formatExceptionForPanic(ts))
+			}
+		}
+		run(fmt.Sprintf(`
+LIMIT = 7
+other = 1
+def load():
+    return LIMIT
+def store(n):
+    global LIMIT
+    LIMIT = n
+def load_other():
+    return other
+def store_other(n):
+    global other
+    other = n
+def missing():
+    return len
+for i in range(%d):
+    load(), load_other(), missing(), store(7), store_other(1)
+`, runs))
+		function := func(name string) *PyFunctionObject {
+			t.Helper()
+			var v Value
+			if PyDict_GetItemStringRef(ts, globals, name, &v) <= 0 {
+				t.Fatal(name)
+			}
+			return asFunction(v)
+		}
+		// check looks for the place of the variable that the function name uses,
+		// which has to hold want, or be none where that is NULL.
+		check := func(when, name string, want Value) *Value {
+			t.Helper()
+			co := function(name).funcCode
+			codeReady(ts, co)
+			for pc, in := range genericInstructions(co) {
+				if in.Op != bytecode.OpLoadGlobal && in.Op != bytecode.OpStoreGlobal {
+					continue
+				}
+				got := AOTNameRef(ts, &AOTFrame{fExecutable: co.value().O, fGlobals: asDict(globals)}, pc)
+				if (got == nil) != want.IsNULL() || got != nil && !Is(*got, want) {
+					t.Fatalf("%d runs, %s: %s has %v, want %s", runs, when, name, got, aotReprForTest(ts, want))
+				}
+				return got
+			}
+			t.Fatalf("%s uses no global", name)
+			return nil
+		}
+		check("first", "load", MakeInt(7))
+		check("first", "store", MakeInt(7))
+		if !AOTCheck(ts, function("load"), k) {
+			t.Fatal("the closure does not hold")
+		}
+		for _, when := range []string{"depended on", "again"} {
+			check(when, "load", MakeInt(7))
+			check(when, "store", NULL)
+			check(when, "load_other", MakeInt(1))
+			*check(when, "store_other", MakeInt(1)) = MakeInt(1)
+			check(when, "missing", NULL)
+		}
+		run("store(8)")
+		if AOTCheck(ts, function("load"), k) {
+			t.Fatal("the closure holds after the store")
+		}
+		check("stored", "load", MakeInt(8))
+		check("stored", "store", NULL)
+		run("del LIMIT")
+		check("deleted", "load", NULL)
+		check("deleted", "store", NULL)
+	}
+}
+
 // TestAOTStoreKeepsEpoch checks that the writes of a variable that closures
 // list as such, by compiled code and by the interpreter, start no new epoch: a
 // function that counts in a global must not make the other compiled code of

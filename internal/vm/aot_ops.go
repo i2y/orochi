@@ -360,17 +360,19 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 		return nil
 	}
 	name := code.nameAt(int(in.B))
+	loads := in.Op.Base() == bytecode.OpLoadName || in.Op.Base() == bytecode.OpLoadGlobal
 	// The cache of the instruction has the entry. Where this function has
-	// filled it, code may also write the entry: a name whose value compiled code
-	// comes to depend on moves the table of the dict (aotEnv.watch).
+	// filled that of a store, code may also write the entry: a name whose value
+	// compiled code comes to depend on moves the table of the dict
+	// (aotEnv.watch).
 	c := cacheAt(code, pc)
-	if c.kind == cacheGlobal && c.auxVersion == cacheGlobalStores && cacheGlobalsIs(c, mp) {
+	if c.kind == cacheGlobal && (loads || c.auxVersion == cacheGlobalStores) && cacheGlobalsIs(c, mp) {
 		if v, ok := dictEntryCacheHit(mp, c.shapeOrBuiltins, cacheDictEntry(c), name); ok && !Py_IS_TYPE(v, &PyLazyImport_Type) {
 			return &cacheDictEntry(c).meValue
 		}
 	}
 	entry, ok := dictEntryForStr(ts, mp, name)
-	if !ok || entry.meValue.IsNULL() || PyLazyImport_CheckExact(entry.meValue) || mp.maOwner != nil && !mp.maOwner.mayCacheStore(name) {
+	if !ok || entry.meValue.IsNULL() || PyLazyImport_CheckExact(entry.meValue) || !loads && mp.maOwner != nil && !mp.maOwner.mayCacheStore(name) {
 		return nil
 	}
 	if c.kind == cacheEmpty || c.kind == cacheGlobal {
@@ -381,7 +383,10 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 		c.publishStrong(unsafe.Pointer(mp), unsafe.Pointer(entry), name)
 		c.shapeOrBuiltins = unsafe.Pointer(mp.maKeys)
 		c.version = 0
-		c.auxVersion = cacheGlobalStores
+		c.auxVersion = 0
+		if !loads {
+			c.auxVersion = cacheGlobalStores
+		}
 		c.index = 0
 		c.kind = cacheGlobal
 	}
@@ -389,7 +394,7 @@ func AOTNameRef(ts *ThreadState, frame *AOTFrame, pc int) *Value {
 }
 
 // cacheGlobalStores is the auxVersion of a cacheGlobal entry that AOTNameRef
-// has filled.
+// has filled for a store.
 const cacheGlobalStores = 1
 
 // AOTCellValue is the contents of the cell in register reg.

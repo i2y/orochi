@@ -471,6 +471,95 @@ def shadowed(n):
 emit(shadowed(90))
 emit(shadowed(90))
 `, ran: []string{"call", "prop", "lookup", "generator", "executed", "through", "many", "nested", "frames"}},
+	// The functions depend on the values of variables that the loops read.
+	"constants": {src: `
+from rt import emit
+WIDTH, LIMIT, NAME = 7, 40, "n"
+here = globals()
+steps = 0
+def place(x: int, y: int) -> int:
+    return y * WIDTH + x % LIMIT
+def placed(n: int) -> int:
+    s = 0
+    for i in range(n):
+        s += place(i, s)
+    return s
+def nothing(n):
+    pass
+def change(n):
+    here["WIDTH"] = 7 + n % 3
+def back(n):
+    here["WIDTH"] = 7
+def reads(n, act):
+    total = 0
+    for y in range(n):
+        for x in range(60):
+            total += x * WIDTH + y
+            if total > LIMIT * 1000:
+                total -= LIMIT
+        yield total, place(y, total)
+        act(y)
+def counts(n, act):
+    global steps
+    for y in range(n):
+        for x in range(60):
+            steps += x % LIMIT + WIDTH
+        yield steps, place(y, steps)
+        act(y)
+def within(n, act):
+    total = 0
+    for y in range(n):
+        total = total * 3 % 100003 + place(y, 2) * WIDTH
+        act(y)
+        total += WIDTH
+    yield total
+emit(placed(9)) # from here on compiled code depends on the values
+FUNCTIONS = reads, counts, within
+for n in 5, 40:
+    for act in nothing, change, back:
+        for f in FUNCTIONS:
+            emit((f.__name__, n, act.__name__, list(f(n, act)), WIDTH, steps))
+total = 0
+for i in range(300):
+    total += i * WIDTH % LIMIT + place(i, total)
+    if i == 200:
+        change(i)
+        WORD = NAME * 3
+emit((total, WIDTH, WORD))
+`, ran: []string{"reads", "counts", "within", "<module>"}},
+	// Nothing changes the values, so the compiled code goes on depending on them.
+	"kept constants": {src: `
+from rt import emit
+WIDTH, LIMIT = 7, 40
+steps = 0
+def place(x: int, y: int) -> int:
+    return y * WIDTH + x % LIMIT
+def placed(n: int) -> int:
+    s = 0
+    for i in range(n):
+        s += place(i, s) % 1009
+    return s
+emit(placed(9))
+def reads(n):
+    total = 0
+    for y in range(n):
+        for x in range(60):
+            total += (x * WIDTH + y) % LIMIT
+        yield total, place(y, total)
+def counts(n):
+    global steps
+    for y in range(n):
+        for x in range(60):
+            steps += x % LIMIT + WIDTH
+        yield steps, place(y, steps)
+for n in 5, 40:
+    for f in reads, counts:
+        emit((f.__name__, n, list(f(n)), placed(n), steps))
+total = 0
+for i in range(300):
+    total += i * WIDTH % LIMIT + place(i, total) % 1009
+emit((total, placed(9)))
+`, ran: []string{"reads", "counts", "<module>"}, always: []string{"reads", "counts", "<module>"}},
 }
 
 // TestHeldNames runs heldNamePrograms as TestCapturedLoops runs its programs.

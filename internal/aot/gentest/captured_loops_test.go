@@ -12,9 +12,10 @@ import (
 // function inside it has them too.
 type capturedProgram struct {
 	src string
-	// ran are the functions of which the code of a loop has to run, and never
-	// those of which no loop has code.
-	ran, never []string
+	// ran are the functions of which the code of a loop has to run, always
+	// those of which it has to run also where the functions have code, and
+	// never those of which no loop has code.
+	ran, always, never []string
 }
 
 var capturedPrograms = map[string]capturedProgram{
@@ -408,6 +409,11 @@ func checkCaptured(t *testing.T, set map[string]capturedProgram, programs []prog
 			for _, name := range p.ran {
 				// What disturbs a run can keep the interpreter from the loops.
 				if only && run.Env == nil && loops[name] == 0 {
+					t.Errorf("%s (%v %s): no compiled loop of %s ran", r.Name, run.Env, run.Embed, name)
+				}
+			}
+			for _, name := range p.always {
+				if run.Env == nil && loops[name] == 0 {
 					t.Errorf("%s (%v %s): no compiled loop of %s ran", r.Name, run.Env, run.Embed, name)
 				}
 			}

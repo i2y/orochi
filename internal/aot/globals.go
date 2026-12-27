@@ -13,8 +13,8 @@ import (
 // The type of a variable is the join of what the code of the module stores in
 // it (variable.typ). Any code can store something else, through another
 // module, globals() or exec, so each read tests the value, and the code stops
-// where it is of another type. That holds for constants too: the test costs
-// less than a second way to know that nobody writes them.
+// where it is of another type. Of the variables that get a number once frameless
+// code has the number itself (consts.go).
 
 // globalRules are the rules of the variables. They come after those of the
 // functions, the modules and the builtins.
@@ -89,6 +89,9 @@ func (st *state) loadVariable(in bytecode.Instr, v *variable, t Type) opInfo {
 		t, info.Learns = st.a.items.shared(st.pc, v, t)
 	}
 	info.Writes = []regType{{in.A, t}}
+	if v != nil && v.constant != nil {
+		info.Data = v.constant
+	}
 	return info
 }
 
@@ -108,6 +111,9 @@ func inferLoadVariable(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 }
 
 func emitLoadVariable(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	if c := fg.knownVariable(pc); c != nil {
+		return fg.loadKnown(int(in.A), nil, fg.co.Names[in.B], c)
+	}
 	if !fg.framed() {
 		fg.line("%s = %s", fg.scratch("v"), fg.variable(nil, fg.co.Names[in.B]).value())
 		return fg.assignVariable(pc, int(in.A), info)
@@ -176,7 +182,11 @@ func inferLoadModuleVariable(st *state, pc int, in bytecode.Instr) (opInfo, bool
 		if !mathConstants[attr] {
 			return st.refuse(ReasonMathAttr, "math.%s, which is not called", attr)
 		}
-		return st.loadVariable(in, nil, TypeFloat), true
+		info := st.loadVariable(in, nil, TypeFloat)
+		if c := constantOfMath(attr); c != nil {
+			info.Data = c
+		}
+		return info, true
 	case KindModule:
 		mref := st.a.mod.moduleRefs[owner.Name]
 		if mref == nil || mref.file == nil || mref.file.unit == nil || st.a.mod.prog.byName[mref.key+"."+attr] != nil {
@@ -201,6 +211,9 @@ func emitLoadModuleVariable(fg *funcGen, pc int, in bytecode.Instr, info opInfo)
 		of, err := fg.g.staticVar(fg.gf, owner)
 		if err != nil {
 			return err
+		}
+		if c := fg.knownVariable(pc); c != nil {
+			return fg.loadKnown(int(in.A), fg.gf.need(of), fg.co.Names[in.C], c)
 		}
 		fg.line("%s = %s", fg.scratch("v"), fg.variable(fg.gf.need(of), fg.co.Names[in.C]).value())
 		return fg.assignVariable(pc, int(in.A), info)

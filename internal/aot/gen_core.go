@@ -353,11 +353,10 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			a, b := fg.intOf(pc, B), fg.intOf(pc, C)
 			fg.zeroDivisor(pc, C)
 			var wide []string
-			exact := intRange{-1 << 53, 1 << 53}
-			if !fg.rangeOf(pc, B).within(exact) {
+			if !fg.rangeOf(pc, B).within(exactInts) {
 				wide = append(wide, "!aotrt.Exact53("+a+")")
 			}
-			if !fg.rangeOf(pc, C).within(exact) {
+			if !fg.rangeOf(pc, C).within(exactInts) {
 				wide = append(wide, "!aotrt.Exact53("+b+")")
 			}
 			if len(wide) > 0 {

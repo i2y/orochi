@@ -125,6 +125,8 @@ type programPick struct {
 	files  []*programFile
 	byName map[string]*programFile
 	units  []*pickUnit
+	// attrWrites are the names of the attributes that writesAttr reports.
+	attrWrites map[string]bool
 }
 
 // pickUnit is one module's parsed input and the picker's work on it.
@@ -189,6 +191,10 @@ type moduleInfo struct {
 	// vars are the variables of the module that its code assigns, as far as
 	// an analysis asked for them (variable).
 	vars map[string]*variable
+	// constants are the numbers of those that constant was asked for, and
+	// targets what jumpTargets returns.
+	constants map[string]*bytecode.Const
+	targets   map[int]bool
 	// cells are the variables in cells of the functions of the module, as far
 	// as an analysis asked for them (cellVar), and outer is the code object
 	// that has each other one among its constants.

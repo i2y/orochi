@@ -208,10 +208,11 @@ func StoreName(ts *Thread, f *Frame, pc int, v Value) bool { return vm.AOTStoreN
 // NameRef is the place, in the dict of the globals or of the module's locals,
 // of the value of the name of the LoadName, StoreName, LoadGlobal or
 // StoreGlobal at pc, or nil when code cannot use one: the name has no value
-// there yet, or it is a builtin, or a closure depends on what it holds. The
-// code reads and writes the variable through it. So a loop of a module can
-// hold its variables in Go variables, as it holds the locals of a function,
-// and write them where it writes the frame.
+// there yet, or it is a builtin, or pc is a store and a closure depends on what
+// the name holds. The code reads the variable through it, and where pc is a
+// store it also writes it. So a loop of a module can hold its variables in Go
+// variables, as it holds the locals of a function, and write them where it
+// writes the frame.
 //
 // It is good until Python code can have run, a new name can have come into
 // the dict (StoreName, StoreGlobal), or a closure was checked (CheckFrame,
