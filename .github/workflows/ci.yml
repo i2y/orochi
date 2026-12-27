@@ -1,9 +1,24 @@
 name: CI
 
+# No test reads the documentation, its site or the other workflows.
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - docs/**
+      - overrides/**
+      - zensical.toml
+      - '*.md'
+      - .github/workflows/docs.yml
+      - .github/workflows/release.yml
   pull_request:
+    paths-ignore:
+      - docs/**
+      - overrides/**
+      - zensical.toml
+      - '*.md'
+      - .github/workflows/docs.yml
+      - .github/workflows/release.yml
   workflow_dispatch:
 
 permissions:
