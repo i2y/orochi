@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+
+{#- The card that X, Slack and others show for a link to a page of the site. -#}
+{% block extrahead %}
+  {% set description = page.meta.description if page.meta and page.meta.description else config.site_description %}
+  {% set home = not page.canonical_url or page.canonical_url == config.site_url %}
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="{{ config.site_name }}">
+  <meta property="og:title" content="{% if not home %}{{ page.title }} - {% endif %}{{ config.site_name }}">
+  <meta property="og:description" content="{{ description }}">
+  {% if page.canonical_url %}
+    <meta property="og:url" content="{{ page.canonical_url }}">
+  {% endif %}
+  <meta property="og:image" content="{{ config.site_url }}images/social-preview.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="640">
+  <meta property="og:image:alt" content="orochi: Python 3.15 in pure Go">
+  <meta name="twitter:card" content="summary_large_image">
+{% endblock %}
