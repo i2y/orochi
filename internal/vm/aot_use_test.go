@@ -266,7 +266,7 @@ func TestAOTUseSeldom(t *testing.T) {
 	refuse := func(ts *ThreadState, frame *AOTFrame) int { return AOTLoopRefused }
 	t.Run("seldom", func(t *testing.T) {
 		u := newUseTest(t, "turns", &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{7}, Enter: refuse}}})
-		u.tick = time.Duration(aotUseCount)*aotEnterCost*aotUseShare + 1
+		u.tick = time.Duration(aotUseCount)*aotTripCost*aotUseShare + 1
 		if n := u.call("turns(100000)", "100000"); n != 100000 {
 			t.Fatalf("%d entries, want 100000", n)
 		}
@@ -420,5 +420,17 @@ func TestAOTLoopAfterRefusedFirstCall(t *testing.T) {
 	u.call("turns(10.0)", "10")
 	if loops != 10 {
 		t.Errorf("the compiled loop was entered %d times, want 10", loops)
+	}
+}
+
+// TestAOTUseSteps checks that a loop goes out of use whose compiled code does
+// next to nothing, with a clock that goes on in steps larger than an entry takes.
+func TestAOTUseSteps(t *testing.T) {
+	u := newUseTest(t, "turns", &AOTFunc{Loops: []AOTLoop{{Header: 3, Back: []int{7}, Enter: func(ts *ThreadState, frame *AOTFrame) int { return 3 }}}})
+	fine := time.Duration(0)
+	aotClock = func() time.Duration { fine += 7; return fine / 45 * 45 }
+	aotClockCost = func() time.Duration { return 5 }
+	if u.call("turns(1000)", "1000"); u.code("turns").code[7].Op == opJumpBackwardAOT {
+		t.Error("the loop is still on")
 	}
 }

@@ -127,13 +127,15 @@ type aotOuter struct {
 // aotSaved is what compiled code saves that works for the time spent and then
 // stops at the given cost, or does not when that is 0. The interpreter is taken
 // to need two and a half times as long: ten times for sums of ints, less than
-// two for the items of objects of unknown types.
+// two for the items of objects of unknown types. spent can be negative: a clock
+// that goes on in large steps says 0 of most short entries and a step of the
+// others, and only the sum of all is right.
 func aotSaved(spent, cost time.Duration) time.Duration {
 	saved := spent + spent/2 - cost
-	if cost != 0 {
-		saved = min(saved, aotUseMost*cost)
+	if cost == 0 {
+		return max(saved, 0)
 	}
-	return saved
+	return min(saved, aotUseMost*cost)
 }
 
 // begin starts the watch at an entry.
@@ -165,7 +167,7 @@ func (w *aotMeter) stop(now time.Duration) {
 	if w.since == 0 {
 		return
 	}
-	worked := max(now-w.since-aotClockCost(), 0)
+	worked := now - w.since - aotClockCost()
 	w.work += worked
 	w.total += worked
 	w.since = 0
@@ -240,10 +242,12 @@ func AOTKeep(keep bool) (before bool) { return aotKeep.Swap(keep) }
 // AOTUseClock has clock say what pays, first after so many entries and then for
 // as many, for tests, until the returned function is called.
 func AOTUseClock(clock func() time.Duration, entries int32) (stop func()) {
-	before, cost, count, samples := aotClock, aotClockCost, aotUseCount, aotUseSamples
+	before, cost, count, samples, turns := aotClock, aotClockCost, aotUseCount, aotUseSamples, aotTrialTurns
 	aotClock, aotClockCost = clock, func() time.Duration { return 0 }
-	aotUseCount, aotUseSamples = entries, entries
-	return func() { aotClock, aotClockCost, aotUseCount, aotUseSamples = before, cost, count, samples }
+	aotUseCount, aotUseSamples, aotTrialTurns = entries, entries, int64(entries)
+	return func() {
+		aotClock, aotClockCost, aotUseCount, aotUseSamples, aotTrialTurns = before, cost, count, samples, turns
+	}
 }
 
 // aotClock is the time since the start of the program, and aotClockCost the
@@ -301,22 +305,41 @@ func (u *aotUse) add(saved time.Duration) (lost bool) {
 	if u.samples++; u.samples < aotUseSamples {
 		return false
 	}
-	u.timing, u.count, u.since, u.running = false, 0, 0, false
 	if u.saved < 0 {
+		u.timing, u.count, u.since, u.running = false, 0, 0, false
 		return true
 	}
-	u.limit, u.wait = min(2*u.limit, aotUseMaxCount), 0
+	u.pays()
 	return false
 }
 
+// pays ends the timing of a way that has not lost: it is counted for twice as
+// long before the next one.
+func (u *aotUse) pays() {
+	u.timing, u.count, u.since, u.running = false, 0, 0, false
+	u.limit, u.wait = min(2*u.limit, aotUseMaxCount), 0
+}
+
 // aotRunCounted runs the compiled code of l, a loop or the start of code, whose
-// count has reached its limit.
+// count has reached its limit, from the instruction pc.
 //
 //go:noinline
-func aotRunCounted(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, l *aotLoopState, way int) int {
+func aotRunCounted(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject, pc int, l *aotLoopState, way int) int {
 	u := &l.use
-	if !u.timing && !u.look(aotEnterCost) {
+	header, cost := -1, aotEnterCost
+	if way >= 0 {
+		header, cost = int(code.code[pc].A), aotTripCost
+	}
+	if !u.timing && !u.look(cost) {
 		return aotRunLoop(ts, frame, l)
+	}
+	if l.trial == nil && header >= 0 && u.samples == 0 {
+		if _, _, ok := aotIterAt(aotLoopIter(frame, code, header)); ok {
+			l.trial = &aotTrial{}
+		}
+	}
+	if l.trial != nil {
+		return aotTry(ts, frame, code, l, way, header)
 	}
 	var at int
 	spent, lost := aotEnvOf(ts).time(func() { at = l.enter(ts, frame) })

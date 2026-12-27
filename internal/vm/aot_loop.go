@@ -59,6 +59,9 @@ type aotLoopState struct {
 	enter func(ts *ThreadState, frame *AOTFrame) int
 	back  []int
 	use   aotUse
+	// trial compares the loop with the interpreter (aot_trial.go); nil when
+	// none runs.
+	trial *aotTrial
 }
 
 // uninstall puts the instructions back for which those of l stand in instrs.
@@ -176,7 +179,7 @@ func aotRunFrame(ts *ThreadState, frame *_PyInterpreterFrame, code *PyCodeObject
 	if l.use.count++; l.use.count < l.use.limit {
 		at = aotRunLoop(ts, frame, l)
 	} else {
-		at = aotRunCounted(ts, frame, code, l, way)
+		at = aotRunCounted(ts, frame, code, pc, l, way)
 	}
 	ts.cRecursionRemaining--
 	switch at {
