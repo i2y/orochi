@@ -37,16 +37,7 @@ func emitOperator(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	v, k := fg.member(pc, self, fmt.Sprintf("{Kind: aotrt.Member%s, Name: %q, Funcs: %s}", kind, o.method.name, funcList(fns)))
 	fg.gf.asks = true
 	m := methodChoice{fns: fns, op: op, regs: []int{self, int(o.other)}}
-	if fg.framed() {
-		m.value = fg.temp("aotrt.Value")
-		fg.line("%s = %s.Method(%d)", m.value, v.view(), k)
-		fg.stopIf(StopMethod, m.value+".IsNULL()", pc)
-	} else {
-		if len(fns) > 1 {
-			m.index = fg.scratch("which")
-		}
-		fg.stopUnless(m.index, fmt.Sprintf("%s.Which(%d)", v.view(), k), len(fns), pc)
-	}
+	fg.choose(pc, v, k, &m)
 	if o.other >= 0 && fg.kind(pc, int(o.other)).IsAny() {
 		fg.stopIf(StopOperator, fmt.Sprintf("!aotrt.PlainRight(%s, %s)", op.left, op.right), pc)
 	}
@@ -60,4 +51,19 @@ func emitOperator(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func emitNotImplemented(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	fg.stopNow(StopRaise, pc)
 	return nil
+}
+
+// choose writes the test that the member k of the view v is one of the functions
+// that m chooses between, and where m finds which.
+func (fg *funcGen) choose(pc int, v *objectView, k int, m *methodChoice) {
+	if fg.framed() {
+		m.value = fg.temp("aotrt.Value")
+		fg.line("%s = %s.Method(%d)", m.value, v.view(), k)
+		fg.stopIf(StopMethod, m.value+".IsNULL()", pc)
+		return
+	}
+	if len(m.fns) > 1 {
+		m.index = fg.scratch("which")
+	}
+	fg.stopUnless(m.index, fmt.Sprintf("%s.Which(%d)", v.view(), k), len(m.fns), pc)
 }

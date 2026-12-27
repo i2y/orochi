@@ -99,6 +99,9 @@ const (
 	// TestOperators.
 	OperatorsModule = "opers"
 
+	// GettersModule is the module of the properties, for TestGetters.
+	GettersModule = "getters"
+
 	// DataModule is the module of the calls of data classes, for
 	// TestDataClasses.
 	DataModule = "datas"

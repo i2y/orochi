@@ -12,6 +12,12 @@ class C:
     @property
     def p(self):
         return self.v
+    @property
+    def q(self):
+        return self.v
+    @q.setter
+    def q(self, v):
+        self.v = v
     @classmethod
     def make(cls, v):
         return cls(v)
@@ -36,7 +42,8 @@ func TestCosts(t *testing.T) {
 		{"builtin", "    for i in range(n):\n        s += len(str(i)) & 7\n", true},
 		{"function", "    for i in range(n):\n        s += i\n        rejected(i)\n", false},
 		{"function-in-much", "    for i in range(n):\n        s = ((s + i) * 3 & 1023) + (i ^ s) - (i | 3) + (s << 1 & 255)\n        rejected(i)\n", true},
-		{"property", "    c = C(1)\n    for i in range(n):\n        c.p\n", false},
+		{"property", "    c = C(1)\n    for i in range(n):\n        c.q\n", false},
+		{"compiled-property", "    c = C(1)\n    for i in range(n):\n        c.p\n", true},
 		{"class-method", "    for i in range(n):\n        s += i\n        C.make(i)\n", false},
 		{"generator", "    for i in gen(n):\n        s += 1\n", false},
 		{"generator-expression", "    for i in range(n):\n        if any(x == i for x in xs):\n            s += 1\n", false},

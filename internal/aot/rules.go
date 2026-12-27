@@ -299,6 +299,7 @@ func init() {
 		ordRules,      // ord.go
 		builtinRules,  // builtins.go
 		callRules,     // infer_call.go
+		getterRules,   // infer_getter.go
 		attrRules,     // infer_attr.go
 		objectRules,   // infer_object.go
 		operatorRules, // infer_operator.go

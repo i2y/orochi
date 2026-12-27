@@ -30,7 +30,7 @@ var attributeForms = []formTest{
 	{"method-as-a-value", "class C:\n    def g(self): pass\n    def f(self):\n        return self.g\n", "C.f",
 		[]string{"LoadAttr(C) -> object generic"}, "object"},
 	{"property", "class C:\n    @property\n    def g(self): return 1\n    def f(self):\n        self.g = 1\n        return self.g\n", "C.f",
-		[]string{"StoreAttr(C, int) generic", "LoadAttr(C) -> object generic"}, "object"},
+		[]string{"StoreAttr(C, int) generic", "LoadAttr(C) -> int"}, "int"},
 	{"property-by-a-call", "class C:\n    def __init__(self):\n        self._n = 1\n    def get(self): return self._n\n    def put(self, n): self._n = n\n    n = property(get, put)\ndef f(c: C):\n    c.n = 1\n    return c.n, c._n\n", "f",
 		[]string{"StoreAttr(C, int) generic", "LoadAttr(C) -> object generic", "LoadAttr(C) -> object"}, "tuple[object, object]"},
 	{"property-of-a-derived-class", "class A:\n    def __init__(self):\n        self.n = 1\n        self.m = 2\nclass B(A):\n    def get(self): return 'b'\n    def put(self, n): pass\n    n = property(get, put)\ndef f(a: A):\n    return a.n, a.m\n", "f",

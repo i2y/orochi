@@ -473,7 +473,10 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 			}
 		case AOTMemberGetter:
 			if getattr && data && Py_IS_TYPE(descr, &PyProperty_Type) {
-				v.index[i] = aotEnvOf(ts).which(m.Funcs, cast[propertyobject](descr.O).propGet)
+				if get := cast[propertyobject](descr.O).propGet; !get.IsNULL() && Py_IS_TYPE(get, &PyFunction_Type) {
+					more.class[i] = cacheValueOf(get)
+					v.index[i] = aotEnvOf(ts).which(m.Funcs, get)
+				}
 			}
 		case AOTMemberSuper:
 			if cell := aotEnvOf(ts).superCell(m.In); cell != nil {
