@@ -52,6 +52,16 @@ Building needs the `go` command on `PATH`: `orochi-compile` writes a Go module w
 
 It runs the script as `orochi app.py` would. Its command line is `sys.argv`, and it does not read options from it. The exit status, the signals and the tracebacks are the interpreter's. The program's files appear as the files of a zipapp do in CPython (`python app.pyz`): the root is a read-only directory at the executable's path, which is `sys.path[0]`, so the module `pkg.mod` is `<executable>/pkg/mod.py`.
 
+## Another system
+
+`GOOS` and `GOARCH` choose the system that the executable is for, as for any Go program. Nothing else has to be installed:
+
+```
+GOOS=linux GOARCH=amd64 orochi-compile -o app app.py
+```
+
+The packages that `-path` puts in are those of the environment on your computer. A package that only the other system needs, such as one with the marker `sys_platform == "win32"`, is not among them unless you add it.
+
 ## Packages and data files
 
 `-path` puts installed packages into the executable, and `-data` the program's own files that are not Python, such as templates:
