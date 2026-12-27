@@ -77,9 +77,24 @@ func analyzeLinked(units []*pickUnit, classes *classTable) {
 	for work := 0; ; {
 		p := fixedPoint(units, classes)
 		judge(units)
-		if work += p.analyses; work > maxAnalyses && !p.trial || !changeGuesses(units) {
+		work += p.analyses
+		for banFolds(units) {
+			work += fixedPoint(units, classes).analyses
+			judge(units)
+		}
+		if work > maxAnalyses && !p.trial || !changeGuesses(units) {
 			return
 		}
+		allowFolds(units)
+	}
+}
+
+// analyzeAgain is analyzeLinked with the types of the parameters that it has
+// come to, after some generator expressions were banned.
+func analyzeAgain(units []*pickUnit, classes *classTable) {
+	for again := true; again; again = banFolds(units) {
+		fixedPoint(units, classes)
+		judge(units)
 	}
 }
 
@@ -92,17 +107,21 @@ const maxAnalyses = 100_000
 // that they share.
 func fixedPoint(units []*pickUnit, classes *classTable) *picker {
 	classes.reset()
+	startFolds(units)
 	p := &picker{units: units, users: map[any][]*candidate{}, assumed: map[place]bool{}}
 	for _, unit := range units {
 		unit.mi.picker, unit.mi.vars, unit.mi.cells = p, map[string]*variable{}, map[cellKey]*cellVar{}
 		for _, c := range unit.cands {
 			c.ret, c.handled, c.retHandled, c.facts = Type{}, Type{}, false, nil
 			c.begin()
+			if c.within {
+				continue
+			}
 			p.trial = p.trial || c.trial
 			p.push(c)
 		}
 	}
-	for p.run(); p.settle(true) || p.settleCells() || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleItems() || p.settleReturns(); {
+	for p.run(); p.settle(true) || p.settleCells() || p.settleVariables() || p.unknownFields(classes) || p.settle(false) || p.settleItems() || p.settleReturns() || p.settleFolds(); {
 		p.run()
 	}
 	return p
@@ -180,7 +199,7 @@ func (p *picker) run() {
 		c := p.queue[0]
 		p.queue = p.queue[1:]
 		c.queued = false
-		if !c.ready() {
+		if !c.ready() || c.within {
 			continue
 		}
 		a := newAnalysis(c.unit.mi, c)

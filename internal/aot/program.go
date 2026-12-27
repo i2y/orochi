@@ -601,8 +601,7 @@ func (d *programDiscovery) pick() (*Program, error) {
 		}
 	}
 	analyzeLinked(units, classes)
-	acceptMixed(units, d.opts.Every)
-	finishPickUnits(units)
+	choose(units, classes, func(units []*pickUnit) { acceptMixed(units, d.opts.Every) })
 	for _, f := range d.order {
 		f.module.Report = f.unit.rep
 	}

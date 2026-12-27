@@ -30,6 +30,12 @@ func AOTAsFunction(v Value) *PyFunctionObject { return asFunction(v) }
 // AOTNewCell returns a new cell with v in it, or an empty one for NULL.
 func AOTNewCell(v Value) *AOTCell { return asCell(PyCell_New(v)) }
 
+// AOTPutCell puts c into register i of frame, that of a cell variable.
+func AOTPutCell(frame *AOTFrame, i int, c *AOTCell) { frame.localsplus[i] = valueOf(c) }
+
+// AOTCellOf returns the cell v.
+func AOTCellOf(v Value) *AOTCell { return asCell(v) }
+
 // AOTCellObject returns c as an object.
 func AOTCellObject(c *AOTCell) Value { return valueOf(c) }
 

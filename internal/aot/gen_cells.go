@@ -9,8 +9,8 @@ import (
 
 // This file writes the operations on the variables that are in cells
 // (infer_cells.go). The cells of the variables that the code reads or writes
-// are in Go variables, which the start of the function sets: the register of a
-// variable holds the same cell as long as the code runs.
+// are in Go variables, which the start of the function sets, and a
+// comprehension that has another cell for one of them (emitSwapCell).
 
 // nfree is the number of the free variables of the code: those of the
 // functions around it, whose cells its function object has. They are the last
@@ -29,7 +29,7 @@ func (gf *genFunc) nfree() int {
 func (fg *funcGen) cell(r int) string {
 	name := fmt.Sprintf("c%d", r)
 	if _, ok := fg.vars[name]; !ok {
-		if fg.framed() {
+		if !fg.gf.fast {
 			fmt.Fprintf(&fg.head, "%s = aotrt.CellAt(f, %d)\n", name, r)
 		} else {
 			fmt.Fprintf(&fg.head, "%s = aotrt.FreeCell(fn, %d)\n", name, r-fg.nloc+fg.gf.nfree())
@@ -66,6 +66,25 @@ func emitDeleteDeref(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 	c := fg.cell(int(in.A))
 	fg.stopIf(StopCell, "aotrt.CellGet("+c+").IsNULL()", pc)
 	fg.line("aotrt.CellSet(%s, aotrt.Value{})", c)
+	return nil
+}
+
+// emitSwapCell writes a new cell of a comprehension's variable in place of the
+// function's own, and that one back (swapsCell).
+func emitSwapCell(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
+	r := int(in.A)
+	x := "aotrt.NewCell(aotrt.Value{})"
+	switch in.Op {
+	case bytecode.OpLoadNull:
+		return nil // the next instruction makes the cell
+	case bytecode.OpMove:
+		x = "aotrt.CellOf(" + fg.data(pc, int(in.B)) + ")"
+	}
+	c := fg.cell(r)
+	fg.line("%s = %s", c, x)
+	if fg.framed() {
+		fg.line("aotrt.PutCell(f, %d, %s)", r, c)
+	}
 	return nil
 }
 

@@ -87,3 +87,9 @@ def scaled(k: int, x: int) -> int:
         k += 1
         return y * k
     return scale(x)
+
+
+# A generator expression that a builtin reads to its end: its code stands in place
+# of the calls, and where it stops, the interpreter begins it again.
+def weighted(xs: list[int], k: int) -> int:
+    return sum(x * k for x in xs if x > 0)

@@ -70,9 +70,15 @@ type defInfo struct {
 // candidate is a code object of the program: that of a def, or one that no def
 // makes (otherCode), whose def then has no node.
 type candidate struct {
-	unit    *pickUnit
-	def     *defInfo
-	code    *bytecode.Code
+	unit *pickUnit
+	def  *defInfo
+	code *bytecode.Code
+	// folds are the generator expressions of code that can stand in place of
+	// their calls, and folded is the code with those that do (fold.go), nil for
+	// none. within says that code is such a one itself, and is not analyzed.
+	folds   []*fold
+	folded  *foldedCode
+	within  bool
 	key     string // its name in the types of function values (setKeys), or ""
 	storePC int    // the instruction of the module's code that binds the def's name to the function, or -1
 	params  []Type // the types of the parameters, in the order of def.sig
@@ -216,13 +222,33 @@ type moduleInfo struct {
 // pick picks the functions of one module; accept, if any, accepts some of those
 // that have no typed form throughout.
 func pick(filename string, m *ast.Module, code *bytecode.Code, accept func([]*pickUnit)) *Report {
-	unit := preparePickUnit(filename, m, code, nil, nil)
-	analyzePickUnits([]*pickUnit{unit})
-	if accept != nil {
-		accept([]*pickUnit{unit})
+	units := []*pickUnit{preparePickUnit(filename, m, code, nil, nil)}
+	classes := linkClasses(units)
+	analyzeLinked(units, classes)
+	if accept == nil {
+		accept = func([]*pickUnit) {}
 	}
-	finishPickUnits([]*pickUnit{unit})
-	return unit.rep
+	choose(units, classes, accept)
+	return units[0].rep
+}
+
+// choose makes the typed forms of the functions that compile, after accept has
+// accepted some of the others. Where a generator expression calls a function
+// that has a frame, it is the interpreter's, and the analyses start again.
+func choose(units []*pickUnit, classes *classTable, accept func([]*pickUnit)) {
+	for {
+		accept(units)
+		finishPickUnits(units)
+		if !banFramed(units) {
+			break
+		}
+		analyzeAgain(units, classes)
+	}
+	for _, unit := range units {
+		for _, c := range unit.cands {
+			c.explain()
+		}
+	}
 }
 
 // preparePickUnit judges the structure of one module's defs. Its candidates
@@ -275,6 +301,9 @@ func preparePickUnit(filename string, m *ast.Module, code *bytecode.Code, pp *pr
 	unit.setKeys()
 	for _, c := range unit.cands {
 		mi.byCode[c.code] = c
+		if c.code == code || c.code.Flags&coOptimized != 0 {
+			c.folds = findFolds(c.code)
+		}
 	}
 	return unit
 }
@@ -284,6 +313,7 @@ func judge(units []*pickUnit) {
 	for _, unit := range units {
 		for _, c := range unit.cands {
 			c.res, c.byCallee, c.other = nil, false, nil
+			c.mixed, c.fn = nil, nil
 		}
 	}
 	for _, unit := range units {
@@ -293,6 +323,7 @@ func judge(units []*pickUnit) {
 			}
 			v := c.def.verdict
 			v.Reason, v.Message, v.At = "", "", c.def.line
+			v.Accepted, v.Func = false, nil
 			err := c.refused
 			if err == nil {
 				a := newAnalysis(unit.mi, c)
@@ -318,9 +349,17 @@ func finishPickUnits(units []*pickUnit) {
 			}
 			c.fn = &Function{
 				Name: c.def.name, QualName: c.def.qualname, Filename: unit.rep.Filename,
-				FirstLineNo: c.code.FirstLineNo, Code: c.code,
+				FirstLineNo: c.code.FirstLineNo, Code: c.analyzed(), folded: c.folded,
 				Params: c.params, Return: c.ret, Locals: c.res.locals,
 				Instrs: c.res.instrs, Globals: c.res.globals, Callees: c.res.callees, mod: unit.mi,
+			}
+			if c.mixed == nil {
+				c.fn.plain = c.plainForm(c.fn)
+			} else {
+				c.fn.Code, c.fn.folded = c.code, c.mixed.folded
+				if c.fn.folded != nil {
+					c.fn.Code = c.fn.folded.code
+				}
 			}
 			c.def.verdict.Accepted = true
 			c.def.verdict.Func = c.fn
@@ -332,6 +371,9 @@ func finishPickUnits(units []*pickUnit) {
 		for _, c := range unit.cands {
 			if c.fn != nil {
 				c.fn.link()
+				if c.fn.plain != nil {
+					c.fn.plain.link()
+				}
 				fns = append(fns, c.fn)
 			}
 		}
@@ -352,11 +394,6 @@ func finishPickUnits(units []*pickUnit) {
 		}
 	}
 	chooseFrameless(fns)
-	for _, unit := range units {
-		for _, c := range unit.cands {
-			c.explain()
-		}
-	}
 }
 
 // link sets the typed forms of the functions that f names, which are all made.
@@ -730,7 +767,7 @@ func judgeCode(c *candidate) *rejection {
 			return rej(ReasonComp, d.line, "the hidden local %s of an inlined comprehension", code.LocalsPlusNames[r])
 		}
 	}
-	if pc, r := cellWrite(code, nil); pc >= 0 {
+	if pc, r := cellWrite(code, nil, func(pc int) bool { return swapsCell(code, pc) }); pc >= 0 {
 		return rej(ReasonComp, lineAt(code, pc), "the variable %s of a comprehension has the name of one that is in a cell", code.LocalsPlusNames[r])
 	}
 	return nil
@@ -741,13 +778,13 @@ func judgeCode(c *candidate) *rejection {
 // such a register when a variable in a cell has its name: the comprehension
 // puts the cell away, gives the register the values of its own variable or
 // another cell, and puts the cell back. Only the instructions in inside count,
-// unless that is nil.
-func cellWrite(code *bytecode.Code, inside []bool) (pc, r int) {
+// unless that is nil, and not those for which but is true.
+func cellWrite(code *bytecode.Code, inside []bool, but func(pc int) bool) (pc, r int) {
 	if !slices.ContainsFunc(code.LocalsPlusKinds, func(k byte) bool { return k&(coFastCell|coFastFree) != 0 }) {
 		return -1, -1
 	}
 	for pc, in := range code.Instrs {
-		if inside != nil && !inside[pc] {
+		if inside != nil && !inside[pc] || but(pc) {
 			continue
 		}
 		_, writes := bytecode.RegEffects(code, in)

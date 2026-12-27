@@ -126,7 +126,7 @@ func (a *analysis) newCodeFlow() *codeFlow {
 	}
 	a.quiet = quiet
 	if n > 0 {
-		g.findTemps(co, a.nlocal, a.nregs)
+		g.findTemps(co, a.folded, a.nlocal, a.nregs)
 		g.findLive(co, a.nregs)
 		g.findRegs(a)
 		g.findOrder(co)
@@ -136,9 +136,9 @@ func (a *analysis) newCodeFlow() *codeFlow {
 }
 
 // findTemps finds temps.
-func (g *codeFlow) findTemps(co *bytecode.Code, nlocal, nregs int) {
+func (g *codeFlow) findTemps(co *bytecode.Code, folded *foldedCode, nlocal, nregs int) {
 	g.tempsAt = make([]int32, len(co.Instrs)+1)
-	for pc, live := range bytecode.LiveInFrame(co, nlocal) {
+	for pc, live := range folded.liveInFrame(co, nlocal) {
 		for r := nlocal; r < nregs; r++ {
 			switch word := live[r/64] >> (uint(r) % 64); {
 			case word == 0:

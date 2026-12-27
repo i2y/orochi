@@ -130,6 +130,11 @@ func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
 		if other != "" {
 			fg.stopIf(StopCallee, other, pc)
 		}
+		if fg.inPlace(pc) {
+			// The code around it has made the test (foldRoom), and pending work
+			// waits as at the jumps back (foldTurns).
+			return
+		}
 		full := "!aotrt.MayCall(ts, room)"
 		if callee.op != nil {
 			full += " || !aotrt.MayOperate(ts, room)"

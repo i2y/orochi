@@ -25,6 +25,7 @@ var (
 	aotFunc_forms_Smoved                           aotrt.Func // forms.moved
 	aotFunc_forms_Sscaled                          aotrt.Func // forms.scaled
 	aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale aotrt.Func // forms.scaled.<locals>.scale
+	aotFunc_forms_Sweighted                        aotrt.Func // forms.weighted
 )
 
 // The objects whose attributes the compiled code looks at, a site for each
@@ -68,6 +69,9 @@ var (
 	aotN_0 = aotrt.NewSite{Class: &aotG_8, Init: &aotFunc_forms_SMoved_0____init____, Values: 3}
 )
 
+// The generator expressions in place.
+var aotF_0 aotrt.Fold
+
 // The names that frameless code depends on, and for each function that enters
 // such code the names that it needs.
 var (
@@ -80,6 +84,7 @@ var (
 	aotG_6 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "super", Builtin: aotrt.BuiltinSuper}
 	aotG_7 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "isinstance", Builtin: aotrt.BuiltinIsinstance}
 	aotG_8 = aotrt.Global{Kind: aotrt.GlobalClass, Path: "forms.py", Name: "Moved"}
+	aotG_9 = aotrt.Global{Kind: aotrt.GlobalBuiltin, Path: "forms.py", Name: "sum", Builtin: aotrt.BuiltinSum}
 
 	aotK_forms_SPoint_0norm         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_0, &aotG_1}}
 	aotK_forms_Striangle            = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_2}}
@@ -90,6 +95,7 @@ var (
 	aotK_forms_SMoved_0norm         = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_6}}
 	aotK_forms_Sfar                 = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_7, &aotG_8}}
 	aotK_forms_Smoved               = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_8}}
+	aotK_forms_Sweighted            = aotrt.Closure{Path: "forms.py", Globals: []*aotrt.Global{&aotG_9}}
 )
 
 func init() {
@@ -254,6 +260,16 @@ func init() {
 		Entry:       aotEntry_forms_Sscaled_0_u3c_locals_u3e__0scale,
 	}
 	aotrt.Register(&aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale)
+	aotFunc_forms_Sweighted = aotrt.Func{
+		Path:        "forms.py",
+		Qualname:    "weighted",
+		Firstlineno: 94,
+		Hash:        [32]byte{0x75, 0x99, 0x3b, 0xa0, 0xf5, 0x36, 0x48, 0x40, 0x8c, 0x41, 0xc9, 0x73, 0xcb, 0xd0, 0x2a, 0x24, 0x03, 0x33, 0x14, 0x79, 0x95, 0x5b, 0x02, 0xd5, 0x39, 0xb0, 0xc1, 0x24, 0x14, 0x90, 0x58, 0xf9},
+		Args:        []aotrt.Arg{aotrt.ArgList, aotrt.ArgInt},
+		Closure:     &aotK_forms_Sweighted,
+		Entry:       aotEntry_forms_Sweighted,
+	}
+	aotrt.Register(&aotFunc_forms_Sweighted)
 	aotrt.RegisterClosure(&aotK_forms_SPoint_0norm)
 	aotrt.RegisterClosure(&aotK_forms_Striangle)
 	aotrt.RegisterClosure(&aotK_forms_Sfib)
@@ -263,6 +279,7 @@ func init() {
 	aotrt.RegisterClosure(&aotK_forms_SMoved_0norm)
 	aotrt.RegisterClosure(&aotK_forms_Sfar)
 	aotrt.RegisterClosure(&aotK_forms_Smoved)
+	aotrt.RegisterClosure(&aotK_forms_Sweighted)
 	aotrt.RegisterSite(&aotSite_forms_SPoint_0____init_____0)
 	aotrt.RegisterSite(&aotSite_forms_SPoint_0norm_0)
 	aotrt.RegisterSite(&aotSite_forms_Smove_0)
@@ -273,6 +290,7 @@ func init() {
 	aotrt.RegisterSite(&aotSite_forms_Sfar_0)
 	aotrt.RegisterSite(&aotSite_forms_Sfar_1)
 	aotrt.RegisterNew(&aotN_0)
+	aotrt.RegisterFold(&aotF_0)
 }
 
 // forms.Point.__init__ (forms.py, line 7): (self: Point, x: float, y: float) -> None
@@ -2296,6 +2314,170 @@ func aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s7(ts *aotrt.Thread, fn *aot
 	rec.Int(0, l0_y)
 	rec.Int(2, t2i)
 	rec.Int(3, t3i)
+	return aotrt.Deopt
+}
+
+// forms.weighted (forms.py, line 94): (xs: list[int], k: int) -> int
+//
+//	  0 Nop A=0 B=0 C=0
+//	  1 LoadGlobal A=2 B=0 C=0
+//	  2 LoadNull A=3 B=0 C=0
+//	  3 Nop A=0 B=0 C=0
+//	  4 Nop A=0 B=0 C=0
+//	  5 Nop A=0 B=0 C=0
+//	  6 MakeFunction A=4 B=0 C=-1
+//	  7 Move A=4 B=4 C=0
+//	  8 LoadNull A=5 B=0 C=0
+//	  9 Move A=6 B=0 C=0
+//	 10 Jump A=13 B=0 C=0
+//	 11 Call A=2 B=2 C=1 (not compiled)
+//	 12 Return A=2 B=0 C=0
+//	 13 LoadDeref A=9 B=1 C=0
+//	 14 GetIter A=10 B=6 C=0
+//	 15 LoadNull A=13 B=0 C=0
+//	 16 Nop A=0 B=0 C=0
+//	 17 ForIter A=8 B=10 C=27
+//	 18 LoadInt A=11 B=0 C=0
+//	 19 Gt A=11 B=8 C=11
+//	 20 JumpIfTrue A=11 B=22 C=0
+//	 21 JumpBackward A=17 B=0 C=0
+//	 22 Move A=12 B=8 C=0
+//	 23 Move A=11 B=9 C=0
+//	 24 Multiply A=11 B=12 C=11
+//	 25 Yield A=13 B=11 C=-1
+//	 26 JumpBackward A=17 B=0 C=0
+//	 27 Yield A=2 B=13 C=-1
+//	 28 Jump A=12 B=0 C=0
+
+func aotEntry_forms_Sweighted(ts *aotrt.Thread, fn *aotrt.Function, args []aotrt.Value) aotrt.Value {
+	a0 := args[0]
+	a1, _ := aotrt.AsInt(args[1])
+	if aotrt.Breaker(ts) || !aotrt.Check(ts, fn, &aotK_forms_Sweighted) || !aotrt.StrRoom(ts) {
+		return aotrt.Refused()
+	}
+	r, st := aotFast_forms_Sweighted(ts, aotrt.Room(ts)-1, fn, a0, a1)
+	if st != aotrt.Returned {
+		return aotrt.Materialize(ts, fn)
+	}
+	return aotrt.Int(r)
+}
+
+func aotFast_forms_Sweighted(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_xs aotrt.Value, l1_k int64) (int64, aotrt.Status) {
+	var (
+		t2i   int64
+		t6v   aotrt.Value
+		t8i   int64
+		t9i   int64
+		t10ix int64
+		t10sq aotrt.Value
+		t11b  bool
+		t11i  int64
+		t12i  int64
+		t13i  int64
+		ok    bool
+		turns int
+		x0i   int64
+		x0l   []aotrt.Value
+		x0v   aotrt.Value
+		xi    int64
+	)
+	_ = t2i
+	_ = t6v
+	_ = t8i
+	_ = t9i
+	_ = t10ix
+	_ = t10sq
+	_ = t11b
+	_ = t11i
+	_ = t12i
+	_ = t13i
+	_ = ok
+	_ = turns
+	_ = x0i
+	_ = x0l
+	_ = x0v
+	_ = xi
+	t6v = l0_xs
+	if aotrt.FoldWatched(&aotF_0) && !aotrt.FoldEnter(ts, &aotF_0) {
+		goto s10
+	}
+	if room < 1 {
+		goto s10
+	}
+	goto L13
+L12:
+	return t2i, aotrt.Returned
+L13:
+	t9i = l1_k
+	t10sq, t10ix = t6v, 0
+	t13i = 0
+L17:
+	x0l = aotrt.ListItems(t10sq)
+	if uint64(t10ix) >= uint64(len(x0l)) {
+		t10ix = -1
+		goto L27
+	}
+	x0v = x0l[t10ix]
+	x0i, ok = aotrt.AsInt(x0v)
+	if !ok {
+		goto r10
+	}
+	t10ix++
+	t8i = x0i
+	t11i = 0
+	t11b = t8i > t11i
+	if t11b {
+		goto L22
+	}
+	if aotrt.Breaker(ts) {
+		turns++
+		if turns > 65536 && aotrt.Urgent(ts) {
+			turns = 0
+			goto r10
+		}
+	}
+	goto L17
+L22:
+	t12i = t8i
+	t11i = t9i
+	xi, ok = aotrt.MulInt(t12i, t11i)
+	if !ok {
+		goto r10
+	}
+	t11i = xi
+	xi, ok = aotrt.AddInt(t13i, t11i)
+	if !ok {
+		goto r10
+	}
+	t13i = xi
+	if aotrt.Breaker(ts) {
+		turns++
+		if turns > 65536 && aotrt.Urgent(ts) {
+			turns = 0
+			goto r10
+		}
+	}
+	goto L17
+L27:
+	t2i = t13i
+	goto L12
+r10:
+	aotrt.FoldStopped(ts, &aotF_0)
+	goto s10
+s10:
+	return 0, aotStop_forms_Sweighted_s10(ts, l1_k, fn, l0_xs, t6v)
+}
+
+//go:noinline
+func aotStop_forms_Sweighted_s10(ts *aotrt.Thread, l1_k int64, fn *aotrt.Function, l0_xs aotrt.Value, t6v aotrt.Value) aotrt.Status {
+	cell1 := aotrt.NewCell(aotrt.Int(l1_k))
+	made4 := aotrt.Genexp(ts, fn, aotrt.ConstOf(fn, 0), cell1)
+	rec := aotrt.Before(ts, &aotFunc_forms_Sweighted, 10).Of(fn)
+	rec.Value(0, l0_xs)
+	rec.Cell(1, cell1)
+	rec.Value(2, aotrt.GlobalValue(ts, &aotG_9))
+	rec.Value(4, made4)
+	rec.Value(6, t6v)
 	return aotrt.Deopt
 }
 

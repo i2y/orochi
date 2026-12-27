@@ -37,8 +37,14 @@ func AsFunction(v Value) *Function { return vm.AOTAsFunction(v) }
 // variable of frameless code, whose record gets it (Rec.Cell).
 func NewCell(v Value) *Cell { return vm.AOTNewCell(v) }
 
-// CellObject returns c as an object, for the tuple of a closure.
+// CellObject returns c as an object, for the tuple of a closure, and for a
+// register in which a comprehension puts a cell away. CellOf is the cell again.
 func CellObject(c *Cell) Value { return vm.AOTCellObject(c) }
+func CellOf(v Value) *Cell     { return vm.AOTCellOf(v) }
+
+// PutCell puts c into register i of f, that of a variable that is in a cell: the
+// variable of a comprehension has a cell of its own.
+func PutCell(f *Frame, i int, c *Cell) { vm.AOTPutCell(f, i, c) }
 
 // NewFunction makes the function of the code object code as a MAKE_FUNCTION in
 // the function fn does, or returns nil when it has done nothing and only the

@@ -225,7 +225,8 @@ type GenOptions struct {
 	// tests.
 	Counters bool
 	// Framed gives every function a frame, also those that need none
-	// (Function.Frameless). For the tests of framed code.
+	// (Function.Frameless), but not the ones that a generator expression in
+	// place calls. For the tests of framed code.
 	Framed bool
 	// NoLoops leaves out the loops that are compiled on their own, and
 	// AllLoops has also those where the interpreter is as fast (Loop.Worth).
@@ -251,6 +252,15 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	}
 	g := &generator{opts: opts, byFunc: make(map[*Function]*genFunc), globals: make(map[string]*globalVar)}
 	names, paths := make(map[string]bool), make(map[string]bool)
+	if opts.Framed {
+		var program []*Report
+		for _, m := range mods {
+			if m.Report != nil {
+				program = append(program, m.Report)
+			}
+		}
+		g.inPlace = CalledInPlace(program...)
+	}
 	for mi := range mods {
 		m := &mods[mi]
 		if m.Name == "" || m.Path == "" || m.Report == nil {
@@ -281,7 +291,10 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 				// the line.
 				id += "_L" + strconv.Itoa(fn.FirstLineNo)
 			}
-			gf := &genFunc{mod: m, fn: fn, id: id, index: len(g.funcs), hash: hash, fast: fn.Frameless && !opts.Framed}
+			gf := &genFunc{mod: m, fn: fn, id: id, index: len(g.funcs), hash: hash, fast: fn.Frameless && (!opts.Framed || g.inPlace[fn])}
+			if gf.fast && fn.plain != nil {
+				gf.fn = fn.plain
+			}
 			g.funcs = append(g.funcs, gf)
 			g.byFunc[fn] = gf
 		}
@@ -351,6 +364,7 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	}
 	g.writeSites()
 	g.writeNews()
+	g.writeFolds()
 	src := g.file(bodies.Bytes(), mods)
 	bodies = bytes.Buffer{}
 	out, err := formatGo(src)
@@ -395,6 +409,10 @@ type generator struct {
 	useMath      bool
 	sites        []*siteGen
 	news         []string // the fields of the aotrt.NewSites
+	folds        int      // the number of the aotrt.Folds
+	// inPlace are the functions that the generator expressions in place call, and
+	// those that these call, with GenOptions.Framed.
+	inPlace map[*Function]bool
 	// decls are declarations of the package that stand before the functions,
 	// and inits lines of init, after the registrations of the functions.
 	decls, inits bytes.Buffer
@@ -696,6 +714,9 @@ type funcGen struct {
 	names, callsFast, compares bool
 	// asked says that the instruction has had the closure checked.
 	asked bool
+	// folding says that the instruction is one of a generator expression in
+	// place.
+	folding bool
 	// waits says that the result of the instruction, waiting, is not assigned
 	// yet (resultWaits).
 	waits   bool
@@ -723,6 +744,9 @@ type funcGen struct {
 	nreloads int             // the instructions that use them
 	sites    map[[2]int]bool // the stops by instruction and kind
 	tail     bytes.Buffer    // the blocks after the code: stops, after-call and pending
+	made     bytes.Buffer    // the objects that a record needs, made before it (record)
+	foldVars map[int]string  // the variables of the generator expressions in place (foldOf)
+	restarts map[int]bool    // those with a stop in them (jumpToStop)
 	exits    bytes.Buffer    // the functions of the stops of frameless code (exit)
 }
 
@@ -749,6 +773,9 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 			continue
 		}
 		fg.names = fg.names || g.asksNames(ti)
+		// The interpreter runs a generator in a call of its loop from C code. The
+		// room for it, and for the comparisons there, is tested before.
+		fg.compares = fg.compares || gf.fn.folded.inPlace(pc)
 		for _, f := range ti.Call.Callees() {
 			if g.isFast(f) {
 				fg.callsFast = true
@@ -767,7 +794,7 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 // read.
 func (g *generator) asksNames(ti *Instr) bool {
 	switch x := ti.info.Data.(type) {
-	case *newObject, *classFunc:
+	case *newObject, *classFunc, *foldSite:
 		return true
 	case *boundMethod:
 		if x.super {
@@ -1102,11 +1129,27 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 	if l.set == "" {
 		panic(fmt.Sprintf("aot: write back r%d of %s", r, t))
 	}
+	if fg.fn.folded.fills(pc, r) {
+		// It has the items that the generator expression has given so far.
+		empty := "aotrt.BuildList()"
+		if t.Kind == KindSet {
+			empty = "aotrt.EmptySet(ts)"
+		}
+		if fg.framed() {
+			fmt.Fprintf(w, "aotrt.SetValue(f, %d, %s)\n", r, empty)
+		} else {
+			fg.madeValue(w, r, empty)
+		}
+		return
+	}
 	vars := func() []string {
 		switch len(l.vars) {
 		case 0:
-			if t.Kind == KindMethod {
+			switch t.Kind {
+			case KindMethod:
 				return []string{fg.typeMethod(t)}
+			case KindGenexp:
+				return []string{fg.genexp(t)}
 			}
 			return nil
 		case 1:
@@ -1143,6 +1186,10 @@ func (fg *funcGen) writeLocals(w *bytes.Buffer, q int, dirty []bool) {
 		return
 	}
 	for r := 0; r < fg.nloc; r++ {
+		if !fg.framed() && fg.fn.folded.inCell(r) {
+			fg.newCell(w, q, r)
+			continue
+		}
 		if !fg.framed() && fg.co.LocalsPlusKinds[r]&coFastCell != 0 {
 			fmt.Fprintf(w, "rec.Cell(%d, %s)\n", r, fg.cell(r))
 		}
@@ -1288,13 +1335,14 @@ func (fg *funcGen) forcedStop(kind StopKind, q int) {
 // something, which the code has taken back, or nothing: no other stop may come
 // in its place.
 func (fg *funcGen) stopWhere(kind StopKind, cond string, q int) {
-	fg.stops[q] = true
-	fg.line("if %s {\n%s\n}", cond, fg.gotoStop(kind, q, fmt.Sprintf("s%d", q)))
+	fg.line("if %s {\n%s\n}", cond, fg.jumpToStop(kind, q))
 }
 
 // framed reports whether the code that is generated has a frame of the
-// interpreter, the variable f.
-func (fg *funcGen) framed() bool { return !fg.gf.fast }
+// interpreter, the variable f. That of a generator expression in place is
+// written as if it had none (folding): no instruction of the frame is its, and
+// it does what frameless code does.
+func (fg *funcGen) framed() bool { return !fg.gf.fast && !fg.folding }
 
 // goTo returns the statement that jumps from the instruction pc to the
 // instruction target, which is one of its successors.
@@ -1350,8 +1398,7 @@ func (fg *funcGen) moves(pc, s int) string {
 
 // stopNow writes an unconditional stop of kind before instruction q.
 func (fg *funcGen) stopNow(kind StopKind, q int) {
-	fg.stops[q] = true
-	fg.line("%s", fg.gotoStop(kind, q, fmt.Sprintf("s%d", q)))
+	fg.line("%s", fg.jumpToStop(kind, q))
 }
 
 // generate generates the function.
@@ -1412,7 +1459,7 @@ func (fg *funcGen) generate() error {
 			fg.dropViews()
 		}
 		clear(fg.ntemps)
-		fg.asked = false
+		fg.asked, fg.folding = false, fg.inPlace(pc)
 		ti := fn.Instrs[pc]
 		if fg.loop != nil && ti.info.Class == opLeave {
 			fg.emitLeave(pc)
@@ -1465,6 +1512,7 @@ func (fg *funcGen) generate() error {
 			fg.loopMoves(pc)
 		}
 	}
+	fg.folding = false
 	fg.writeReloads()
 	// The stop blocks.
 	states := make([]int, 0, len(fg.stops))
@@ -1904,7 +1952,7 @@ func (fg *funcGen) generic(pc int, op genericOp) {
 // in increasing order.
 func (fg *funcGen) liveTemps(pc int) []int {
 	if fg.live == nil {
-		fg.live = bytecode.LiveInFrame(fg.co, fg.nloc)
+		fg.live = fg.fn.folded.liveInFrame(fg.co, fg.nloc)
 	}
 	var out []int
 	for r := fg.nloc; pc < len(fg.live) && r < fg.nreg; r++ {

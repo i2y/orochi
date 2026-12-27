@@ -34,20 +34,28 @@ func chooseFrameless(fns []*Function) {
 			}
 		}
 	}
+	for _, f := range fns {
+		if p := f.plain; f.Frameless && p != nil {
+			if p.Loops, p.Frameless = f.Loops, true; !p.framelessCode() || p.callsFramed() {
+				f.plain = nil
+			}
+		}
+	}
 }
 
 // framelessCode reports whether the code of f itself can do without a frame:
 // all of it is typed, and each loop is compiled on its own as well. The eval
 // breaker ends a frameless loop, whatever is left of it: at the first signal,
 // collection or switch of threads the interpreter goes on with it, and would
-// stay in it.
+// stay in it. The loops of a generator expression in place are none of these:
+// the interpreter does all of it then, and goes on after it.
 func (f *Function) framelessCode() bool {
 	for pc := range f.Instrs {
 		ti := f.Instrs[pc]
 		if !ti.Reachable {
 			continue
 		}
-		if in := f.Code.Instrs[pc]; ti.info.Class == opGeneric || in.Op == bytecode.OpJumpBackward && !slices.Contains(f.Loops, int(in.A)) {
+		if in := f.Code.Instrs[pc]; ti.info.Class == opGeneric || in.Op == bytecode.OpJumpBackward && !f.folded.inPlace(pc) && !slices.Contains(f.Loops, int(in.A)) {
 			return false
 		}
 	}
@@ -74,7 +82,7 @@ func FramelessLoops(reports ...*Report) {
 func (f *Function) headers() []int {
 	var out []int
 	for pc, in := range f.Code.Instrs {
-		if f.Instrs[pc].Reachable && in.Op == bytecode.OpJumpBackward && !slices.Contains(out, int(in.A)) {
+		if f.Instrs[pc].Reachable && in.Op == bytecode.OpJumpBackward && !f.folded.inPlace(pc) && !slices.Contains(out, int(in.A)) {
 			out = append(out, int(in.A))
 		}
 	}

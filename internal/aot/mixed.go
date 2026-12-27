@@ -67,9 +67,9 @@ func (s *mixedScope) adapt(a *analysis, pc int, in []aval, f *form) {
 	case ins.Op == bytecode.OpLoadDeref && slices.ContainsFunc(f.Writes, func(w regType) bool { return w.Type.Kind == KindClass }):
 		typed = typed && !s.plainSuper
 	case ins.Op == bytecode.OpMakeFunction:
-		typed = typed && a.checkMakeFunction(pc) == nil
+		typed = typed && a.checkOp(pc) == nil
 	case ins.Op == bytecode.OpGetIter || ins.Op == bytecode.OpForIter:
-		typed = typed && !overUnknown(ins, in[ins.B].typ)
+		typed = typed && (a.folded.inPlace(pc) || !overUnknown(ins, in[ins.B].typ))
 	}
 	if typed {
 		return
@@ -142,6 +142,8 @@ func returns(code *bytecode.Code) bool {
 // mixedForm is the typed form of a function that has generic instructions.
 type mixedForm struct {
 	res *result
+	// folded is the code of the form, nil for that of the interpreter.
+	folded *foldedCode
 	// generic is the number of the instructions that the interpreter's code
 	// does, or from which on the interpreter does all, and why says why the
 	// function has no other form.
@@ -214,12 +216,22 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 	s := &mixedScope{compiles: compiles}
 	var a *analysis
 	var res *result
+	folded := c.folded
 	for again := true; again; {
 		plain := s.plainSuper
-		a = newAnalysis(c.unit.mi, c)
+		a = newAnalysisOf(c.unit.mi, c, folded)
 		a.mixed = s
 		a.quiet = true
-		a.run()
+		if folded != nil {
+			if bad, _ := a.badFolds(); len(bad) > 0 {
+				// The interpreter's code does them here.
+				folded = folded.without(bad)
+				a.release()
+				continue
+			}
+		} else {
+			a.run()
+		}
 		res = a.check()
 		if again = s.plainSuper != plain; again {
 			a.release()
@@ -229,7 +241,7 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 	if res.err != nil {
 		return nil
 	}
-	form, rare := &mixedForm{res: res}, a.rareInstrs()
+	form, rare := &mixedForm{res: res, folded: folded}, a.rareInstrs()
 	for pc := range res.instrs {
 		ti := res.instrs[pc]
 		if !ti.Reachable {
@@ -240,7 +252,7 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 		}
 	}
 	if form.generic > 0 && !all {
-		if f := (&Function{Code: c.code, Instrs: res.instrs, mod: c.unit.mi}); f.gain(rare, f.ownLoops()) < leastGain {
+		if f := (&Function{Code: a.co, folded: folded, Instrs: res.instrs, mod: c.unit.mi}); f.gain(rare, f.ownLoops()) < leastGain {
 			return nil
 		}
 	}
@@ -252,6 +264,9 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 func (f *Function) ownLoops() map[int]bool {
 	own := map[int]bool{}
 	for h, back := range f.loopsBack() {
+		if f.folded.inPlace(h) {
+			continue
+		}
 		of := *f
 		l := &Loop{Func: &of, Header: h, Back: back}
 		of.loop = l
@@ -295,6 +310,7 @@ const (
 	gainCall     = 12  // a call of a compiled function
 	gainBuiltin  = 8   // a call of a builtin or of a method of a builtin type
 	gainQuick    = 0   // one that aotrt does without the frame (quickMixed)
+	gainItem     = 50  // a turn of a generator expression in place: the generator goes on and comes back
 	gainGeneric  = -3  // an instruction that the interpreter's code does
 	gainStep     = -4  // the step of an iterator of anything: the interpreter has ways of its own for those of enumerate, zip and dicts
 	gainAnyCall  = -6  // a call in it
@@ -313,7 +329,9 @@ func (f *Function) gain(rare []bool, own map[int]bool) float64 {
 	for pc, times := range f.times(rare, own) {
 		if times > 0 { // reachable, too
 			gain, ti := gainQuick, f.Instrs[pc]
-			if in := f.Code.Instrs[pc]; in.Op == bytecode.OpForIter || !f.quickMixed(pc) {
+			if in := f.Code.Instrs[pc]; in.Op == bytecode.OpJumpBackward && f.folded.inPlace(pc) {
+				gain = gainItem
+			} else if in.Op == bytecode.OpForIter || !f.quickMixed(pc) {
 				gain = ti.gain(in)
 				if ti.info.Class == opGeneric && ti.rule == nil {
 					gain = cmp.Or(f.knownCost(pc), gain)
@@ -344,7 +362,11 @@ func (f *Function) times(rare []bool, own map[int]bool) []float64 {
 	}
 	times := make([]float64, len(f.Instrs))
 	times[0] = 1
-	for pc := range f.Instrs {
+	order, place := f.folded.order(len(f.Instrs)), make([]int, len(f.Instrs))
+	for i, pc := range order {
+		place[pc] = i
+	}
+	for _, pc := range order {
 		if l, ok := loops[pc]; ok {
 			times[pc] = min(times[pc]*l.turns, maxLoopTurns)
 		}
@@ -353,7 +375,7 @@ func (f *Function) times(rare []bool, own map[int]bool) []float64 {
 		}
 		var stays []int
 		for _, s := range f.successors(pc) {
-			if s <= pc || rare[s] {
+			if place[s] <= place[pc] || rare[s] {
 				continue
 			}
 			leaves, turns := false, 1.0

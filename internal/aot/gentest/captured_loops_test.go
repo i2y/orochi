@@ -307,7 +307,7 @@ emit(long(60000))
 
 	// A comprehension puts something else into the register of the variable of
 	// the function that has the name of its own: such loops have no code, nor those
-	// after it.
+	// after it. That of kept puts another cell there.
 	"comprehensions": {src: `
 import sys
 from rt import emit
@@ -353,7 +353,7 @@ def after(x, n):
     return first[-1], s, x, g(), [x for x in "ab"], x
 for n in 4, 60:
     emit((around(5, n), within(5, n), deeper(5, n), kept(5, n), fails(5, n), before(5, n), after(5, n)))
-`, ran: []string{"before"}, never: []string{"around", "within", "deeper", "kept", "fails", "after"}},
+`, ran: []string{"before"}, never: []string{"around", "within", "deeper", "fails", "after"}},
 }
 
 // TestCapturedLoops runs capturedPrograms with only their loops compiled, and

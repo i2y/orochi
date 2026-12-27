@@ -9,12 +9,14 @@ import (
 
 // This file is about the variables of a function that the functions in it use
 // too. Such a variable is in a cell. The register that the variable has in
-// the function, and in each one that uses it, holds the cell (KindCell) from
+// the function, and in each one that uses it, holds a cell (KindCell) from
 // the start of the code to its end, and LoadDeref, StoreDeref and DeleteDeref
-// read and write what is in the cell. A function with a comprehension that
-// uses the register for a variable of the same name is not compiled
-// (cellWrite), but its loops are: the Go of a loop takes the cells at its
-// entry, and leaves before an instruction that makes another one.
+// read and write what is in the cell. A comprehension whose variable is in a
+// cell has the register for a cell of its own, and puts the one of the function
+// back (swapsCell). A function with a comprehension that uses the register for
+// a variable that is in no cell is not compiled (cellWrite). The loops of a
+// function that is not compiled are, unless they write such a register: the Go
+// of a loop takes the cells at its entry.
 //
 // The type of the variable is the join of the types that all the code that
 // names it gives it (cellVar). It is a guess, which each read tests: other
@@ -41,6 +43,40 @@ var cellRules = []rule{
 	{ops(bytecode.OpLoadDeref), inferLoadDeref, emitLoadDeref},
 	{ops(bytecode.OpStoreDeref), inferStoreDeref, emitStoreDeref},
 	{ops(bytecode.OpDeleteDeref), inferDeleteDeref, emitDeleteDeref},
+	{ops(bytecode.OpMove, bytecode.OpLoadNull, bytecode.OpMakeCell), inferSwapCell, emitSwapCell},
+}
+
+// savesCell reports whether the instruction pc of code is the first of those
+// that a comprehension has for a variable that is in a cell of its own, while
+// one of the function that is in a cell has its name,
+//
+//	Move save, r; LoadNull r; MakeCell r
+//
+// where Move r, save puts the cell of the function back.
+func savesCell(code *bytecode.Code, pc int) bool {
+	if pc+2 >= len(code.Instrs) {
+		return false
+	}
+	save, clear, made := code.Instrs[pc], code.Instrs[pc+1], code.Instrs[pc+2]
+	r := save.B
+	return save.Op == bytecode.OpMove && clear.Op == bytecode.OpLoadNull && made.Op == bytecode.OpMakeCell && clear.A == r && made.A == r &&
+		int(r) < len(code.LocalsPlusKinds) && code.LocalsPlusKinds[r]&coFastCell != 0 && int(save.A) >= len(code.LocalsPlusKinds)
+}
+
+// swapsCell reports whether the instruction pc of code gives the register of a
+// variable of the function that is in a cell the cell of a comprehension's
+// variable, or can be one that puts its own cell back: only savesCell and the
+// type of the register from which it comes say that (inferSwapCell).
+func swapsCell(code *bytecode.Code, pc int) bool {
+	switch in := code.Instrs[pc]; in.Op {
+	case bytecode.OpLoadNull:
+		return pc >= 1 && savesCell(code, pc-1)
+	case bytecode.OpMakeCell:
+		return pc >= 2 && savesCell(code, pc-2)
+	case bytecode.OpMove:
+		return int(in.A) < len(code.LocalsPlusKinds) && code.LocalsPlusKinds[in.A]&coFastCell != 0 && int(in.B) >= len(code.LocalsPlusKinds)
+	}
+	return false
 }
 
 // isCell reports whether the local r is in a cell, one of this code or of one
@@ -160,6 +196,18 @@ func inferStoreDeref(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	_, ok := st.data(in.A)
 	return opInfo{}, ok
+}
+
+// inferSwapCell is the rule of the instructions of swapsCell: the register holds
+// a cell before them and after them.
+func inferSwapCell(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
+	if int(in.A) >= len(st.a.co.LocalsPlusKinds) || !st.a.isCell(int(in.A)) {
+		return opInfo{}, false
+	}
+	if !swapsCell(st.a.co, pc) || in.Op == bytecode.OpMove && st.in[in.B].typ.Kind != KindCell {
+		return st.refuse(ReasonComp, "the register of %s, which is in a cell, gets something else", st.a.regName(in.A))
+	}
+	return opInfo{}, true
 }
 
 func inferDeleteDeref(st *state, pc int, in bytecode.Instr) (opInfo, bool) {

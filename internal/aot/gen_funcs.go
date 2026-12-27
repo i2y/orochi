@@ -34,7 +34,7 @@ func (g *generator) setTakesFunc(all []*genFunc) {
 			}
 			switch gf.fn.Code.Instrs[pc].Op {
 			case bytecode.OpMakeFunction, bytecode.OpStoreDeref, bytecode.OpDeleteDeref:
-				gf.takesFunc = true
+				gf.takesFunc = true // for a generator expression in place too (genexp)
 			case bytecode.OpLoadDeref:
 				if ti.Result.Kind != KindSelf { // of super()
 					gf.takesFunc = true

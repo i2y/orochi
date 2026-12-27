@@ -60,6 +60,9 @@ var layouts = [lastKind + 1]layout{
 	// A method of a builtin type is known from the type of its object: its
 	// Value is made where a register gets it (funcGen.methodValue).
 	KindMethod: {nil, "", "", "aotrt.SetValue(f", "Value", ""},
+	// The function of a generator expression in place is made there too
+	// (funcGen.genexp).
+	KindGenexp: {nil, "", "", "aotrt.SetValue(f", "Value", ""},
 
 	KindList:      valueLayout("%s", "AsList", "ArgList"),
 	KindTuple:     valueLayout("%s", "AsTuple", "ArgTuple"),

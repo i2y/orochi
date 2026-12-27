@@ -85,7 +85,7 @@ func makeLoops(c *candidate) []*Loop {
 	mi := c.unit.mi
 	code, names := nameRegisters(mi, c)
 	// The types in the whole code object, with the names in registers.
-	whole := newAnalysis(mi, c)
+	whole := newAnalysisOf(mi, c, nil)
 	whole.setCode(code, len(names))
 	whole.quiet, whole.ofLoops = true, true
 	flow := whole.newCodeFlow()
@@ -155,7 +155,7 @@ func nameRegisters(mi *moduleInfo, c *candidate) (*bytecode.Code, []nameReg) {
 	module := co == mi.code
 	code := *co
 	code.Instrs = slices.Clone(co.Instrs)
-	quiet := newAnalysis(mi, c)
+	quiet := newAnalysisOf(mi, c, nil)
 	quiet.quiet = true
 	first := int32(len(co.LocalsPlusNames) + co.NRegs)
 	var names []nameReg
@@ -288,7 +288,7 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 	// their registers to the frame: a comprehension that puts something else
 	// into one is left to the interpreter (cellWrite), as are the loops inside
 	// it, below.
-	if pc, _ := cellWrite(code, inside); pc >= 0 {
+	if pc, _ := cellWrite(code, inside, func(int) bool { return false }); pc >= 0 {
 		return nil
 	}
 	// The registers that the loop reads before it writes them have to hold
@@ -322,7 +322,7 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 			}
 		}
 	}
-	a := newAnalysis(whole.mod, whole.cand)
+	a := newAnalysisOf(whole.mod, whole.cand, nil)
 	a.setCode(code, len(names))
 	a.loop, a.ofLoops = &loopScope{inside: inside}, true
 	a.quiet = true

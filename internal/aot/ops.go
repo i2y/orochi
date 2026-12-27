@@ -51,6 +51,7 @@ var AcceptedOps = []OpInfo{
 	{bytecode.OpLoadSuperAttr, "super().f in a call super().f(...)", "instance -> method, object (it stops at the LoadGlobal of super)"},
 	{bytecode.OpStoreDeref, "a = b with nonlocal a", "any data type"},
 	{bytecode.OpDeleteDeref, "del a with nonlocal a", "stop if unbound (StopCell)"},
+	{bytecode.OpMakeCell, "a comprehension's variable that a function in the comprehension uses", "a new cell"},
 	{bytecode.OpMakeFunction, "a def or lambda in a function", "-> a function of the def, which a call calls directly (StopFunction, StopCallee)"},
 	{bytecode.OpLoadAttr, "a.x of an instance of a class of the program", "instance -> the type that the program stores there (StopAttr, StopAttrType)"},
 	{bytecode.OpStoreAttr, "a.x = y of an instance of a class of the program", "instance, any data type (StopAttr)"},
@@ -137,6 +138,9 @@ var acceptedOp = func() map[bytecode.Op]bool {
 // intrinsicUnaryPositive is CPython's INTRINSIC_UNARY_POSITIVE, the only
 // OpIntrinsic1 the picker accepts.
 const intrinsicUnaryPositive = 5
+
+// intrinsicListToTuple is CPython's INTRINSIC_LIST_TO_TUPLE.
+const intrinsicListToTuple = 6
 
 // MathFunc is a function of the module math that the picker accepts in a
 // call math.f(...) with the arguments converted to double (int and bool

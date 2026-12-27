@@ -200,10 +200,15 @@ const (
 	// value comes from: a call tests the callable's code. Generated code
 	// holds its Value.
 	KindDef
+	// KindGenexp is the function of a generator expression whose code stands in
+	// place of its call (fold.go): Type.Name is the index of the MakeFunction.
+	// Only that call reads it. Generated code holds nothing, and makes the
+	// function where the interpreter goes on.
+	KindGenexp
 )
 
 // lastKind is the last of the kinds.
-const lastKind = KindDef
+const lastKind = KindGenexp
 
 var kindNames = [...]string{
 	KindNever:      "never",
@@ -246,6 +251,7 @@ var kindNames = [...]string{
 	KindEnum:       "enumerate of a sequence",
 	KindZip:        "zip of sequences",
 	KindDef:        "function value",
+	KindGenexp:     "generator expression",
 }
 
 func (k Kind) String() string {
@@ -979,6 +985,12 @@ const (
 	// is one that the interpreter does (int64 overflow, a zero divisor, two
 	// NaNs). The stop is before the instruction, of which nothing is done.
 	StopOperand
+	// StopFold (an instruction of a generator expression that stands in place of
+	// its call, fold.go): there is no item for min or max, or no float for sum,
+	// which returns an int then, or the sum is a NaN; or the callee of a call in
+	// it stopped. As with every stop there, the interpreter makes the call of the
+	// generator function and all that follows it.
+	StopFold
 	// endStopKinds is one more than the last kind.
 	endStopKinds
 )
@@ -1031,6 +1043,7 @@ var stopNames = [...]string{
 	StopKey:              "key missing or not a plain one",
 	StopContainer:        "container operation of the interpreter",
 	StopOperand:          "operand of another type",
+	StopFold:             "generator expression for the interpreter",
 }
 
 func (k StopKind) String() string {
@@ -1375,6 +1388,14 @@ type Function struct {
 	// generic instructions, before the specialization that the loader
 	// applies in place (which keeps the instruction indexes).
 	Code *bytecode.Code
+	// folded says which instructions of Code are none of the function, but those
+	// of a generator expression that stands in place of its call. It is nil where
+	// there are none.
+	folded *foldedCode
+	// plain is the form of the function without a frame where that has variables
+	// in registers that the one with a frame has in cells (foldedCode.plain), or
+	// nil.
+	plain *Function
 	// Params is the specialization: the type of each parameter, in the order
 	// of their registers, from its annotation, or any object (KindObject)
 	// where that gives none. The runtime enters the compiled code only when
@@ -1411,8 +1432,12 @@ type Function struct {
 // Stops returns the conditions that the compiled code of f tests at the
 // instruction pc.
 func (f *Function) Stops(pc int) []StopKind {
+	frameless := f.Frameless
+	if frameless && f.plain != nil {
+		f = f.plain
+	}
 	ti := f.Instrs[pc]
-	if !f.Frameless {
+	if !frameless && !f.folded.inPlace(pc) {
 		return ti.Stops
 	}
 	var out []StopKind
@@ -1422,7 +1447,10 @@ func (f *Function) Stops(pc int) []StopKind {
 		}
 	}
 	if len(ti.Call.Callees()) != 0 {
-		out = append(out, StopCallRoom, StopCallLeft)
+		if !f.folded.inPlace(pc) { // see beforeCall
+			out = append(out, StopCallRoom)
+		}
+		out = append(out, StopCallLeft)
 	}
 	if ti.Reachable && f.Code.Instrs[pc].Op == bytecode.OpJumpBackward {
 		out = append(out, StopLoopPending)

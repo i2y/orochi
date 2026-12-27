@@ -81,7 +81,11 @@ func emitIterOf(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			fg.move(pc, A, B)
 		}
 	case KindObject:
-		fg.assign(A, KindIter, fg.get(StopContainer, pc, "aotrt.IterOfAny(ts, %s)", fg.regVar(B, k)))
+		of := "IterOfAny"
+		if fg.inPlace(pc) {
+			of = "NewIterOfAny" // an iterator would give the interpreter only what is left
+		}
+		fg.assign(A, KindIter, fg.get(StopContainer, pc, "aotrt."+of+"(ts, %s)", fg.regVar(B, k)))
 	default:
 		fg.assign(A, KindIter, fg.get(StopContainer, pc, "aotrt.IterOf(ts, %s)", fg.regVar(B, k)))
 	}

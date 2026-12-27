@@ -65,7 +65,7 @@ func (fg *funcGen) keepNames() {
 	}
 	for pc := range fg.fn.Instrs {
 		ti := fg.fn.Instrs[pc]
-		if !ti.Reachable {
+		if !ti.Reachable || fg.inPlace(pc) { // the way back does not need its registers
 			continue
 		}
 		keep := func(r int32, held bool) {
@@ -138,11 +138,11 @@ func (fg *funcGen) namesChanged() string {
 // frameless functions and the Go condition that they have none, both "" when
 // the code makes no such calls.
 func (fg *funcGen) roomTest() (room, none string) {
-	if !fg.callsFast {
-		return "", ""
-	}
 	if fg.compares {
 		none = "!aotrt.StrRoom(ts)"
+	}
+	if !fg.callsFast {
+		return "", none
 	}
 	return fg.scratch("room") + " = aotrt.Room(ts)\n", anyOf("room <= 0", none)
 }

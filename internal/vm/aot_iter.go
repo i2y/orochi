@@ -74,6 +74,14 @@ func aotIter(ts *ThreadState, v Value) (Value, bool) {
 // is false for all but the iterables of this file.
 func AOTIterOfAny(ts *ThreadState, v Value) (Value, bool) { return aotIter(ts, v) }
 
+// AOTNewIterOfAny is AOTIterOfAny but for an iterator, for which ok is false.
+func AOTNewIterOfAny(ts *ThreadState, v Value) (Value, bool) {
+	if v.O != nil && aotIsIter(v) {
+		return NULL, false
+	}
+	return aotIter(ts, v)
+}
+
 // AOTEnumerate is enumerate(v, start) of an iterable.
 func AOTEnumerate(ts *ThreadState, v Value, start int64) (Value, bool) {
 	it, ok := aotIter(ts, v)

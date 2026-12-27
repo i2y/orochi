@@ -53,6 +53,10 @@ func emitLoadNull(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 // setTemp writes the code that writes the temporary r, as it is before the
 // instruction pc, to the frame.
 func (fg *funcGen) setTemp(w *bytes.Buffer, pc, r int) {
+	if !fg.framed() && fg.fn.folded.savedCell(pc, r) {
+		fmt.Fprintf(w, "rec.Value(%d, aotrt.CellObject(%s))\n", r, fg.makeCell(pc, r))
+		return
+	}
 	null := ""
 	if fg.framed() { // a record has NULL where nothing is written
 		null = fmt.Sprintf("aotrt.SetNull(f, %d)\n", r)

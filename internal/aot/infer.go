@@ -170,6 +170,7 @@ type analysis struct {
 	mod    *moduleInfo
 	cand   *candidate
 	co     *bytecode.Code
+	folded *foldedCode // of co, nil where it has no generator expression in place
 	nlocal int
 	nregs  int
 	graph  *graph
@@ -226,8 +227,15 @@ type result struct {
 // that a program has written can have thousands of locals.
 const maxSlots = 2_000_000
 
-func newAnalysis(mi *moduleInfo, c *candidate) *analysis {
-	a := &analysis{mod: mi, cand: c, co: c.code, nlocal: len(c.code.LocalsPlusNames)}
+func newAnalysis(mi *moduleInfo, c *candidate) *analysis { return newAnalysisOf(mi, c, c.folded) }
+
+// newAnalysisOf is newAnalysis for the code of c with the generator expressions
+// in place that folded has.
+func newAnalysisOf(mi *moduleInfo, c *candidate, folded *foldedCode) *analysis {
+	a := &analysis{mod: mi, cand: c, co: c.code, folded: folded, nlocal: len(c.code.LocalsPlusNames)}
+	if folded != nil {
+		a.co = folded.code
+	}
 	a.nregs = a.nlocal + a.co.NRegs
 	a.firstName = a.nregs
 	return a
@@ -320,6 +328,9 @@ type rejectedOp struct {
 func (a *analysis) checkOp(pc int) *rejection {
 	co := a.co
 	ins := co.Instrs[pc]
+	if role, _ := a.folded.roleOf(pc); role != foldNone {
+		return nil
+	}
 	if ins.Op == bytecode.OpLoadAttr {
 		// The rejection of a LoadAttr that no rule compiles is made by its
 		// rule, where a module owner can be distinguished: a.b.f without an
@@ -332,7 +343,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 	if ins.Op == bytecode.OpMakeFunction {
 		return a.checkMakeFunction(pc)
 	}
-	if len(rulesOf[ins.Op]) == 0 {
+	if len(rulesOf[ins.Op]) == 0 || ins.Op == bytecode.OpYield {
 		switch ins.Op {
 		case bytecode.OpStoreGlobal:
 			return a.reject(pc, ReasonGlobalWrite, "writes the global %s", co.Names[ins.B])
@@ -366,7 +377,7 @@ func (a *analysis) checkOp(pc int) *rejection {
 	if flags != 0 {
 		return a.reject(pc, ReasonUnsupportedOp, "%s with flags %#x", ins.Op, ins.Flags)
 	}
-	if ins.Op == bytecode.OpIntrinsic1 && ins.C != intrinsicUnaryPositive {
+	if ins.Op == bytecode.OpIntrinsic1 && ins.C != intrinsicUnaryPositive && ins.C != intrinsicListToTuple {
 		return a.reject(pc, ReasonUnsupportedOp, "the intrinsic %d", ins.C)
 	}
 	return nil
@@ -448,10 +459,14 @@ func (a *analysis) run() { a.runAnd(func(int, []aval, *form) {}) }
 
 // runAnd is run, which calls visit as each does.
 func (a *analysis) runAnd(visit func(pc int, in []aval, f *form)) {
-	if a.cand.flow == nil {
-		a.cand.flow = a.newCodeFlow()
+	flow := a.cand.flow
+	if own := a.folded == a.cand.folded; flow == nil || !own {
+		flow = a.newCodeFlow()
+		if own {
+			a.cand.flow = flow
+		}
 	}
-	a.start(a.cand.flow)
+	a.start(flow)
 	if len(a.co.Instrs) == 0 {
 		return
 	}
@@ -663,7 +678,10 @@ func (a *analysis) check() *result {
 		// A stop writes the live temporaries back from their types here
 		// (after a call: those live after it, with the result as it is), and
 		// an exception those of its handler.
-		if len(info.Stops) > 0 || len(ti.LiveRaised) > 0 || a.mixed != nil && generic {
+		//
+		// Not in a generator expression in place: a stop there goes on at the
+		// call of its function. Nothing stops where that is made.
+		if (len(info.Stops) > 0 || len(ti.LiveRaised) > 0 || a.mixed != nil && generic) && !a.folded.inPlace(pc) && !a.folded.skips(pc) {
 			for _, regs := range [][]int32{ti.Live, ti.LiveAfter} {
 				for _, r := range regs {
 					if s := slotOf(in[r]); s.Binding == Unset && !in[r].null() {

@@ -211,6 +211,9 @@ func TestFixedPoint(t *testing.T) {
 			}
 			unit := analyzed(t, name+".py", src)
 			for _, c := range unit.cands {
+				if c.within {
+					continue // the code around it has it in place
+				}
 				a := newAnalysis(unit.mi, c)
 				a.run()
 				if ret := Join(c.ret, a.ret); !ret.Equal(c.ret) {

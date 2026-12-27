@@ -138,10 +138,15 @@ type aotEnv struct {
 	// off are the ways into compiled code that are off, and timed is the number
 	// of ways whose entries are timed now, for which meter runs; direct are those
 	// of them that are calls by compiled code (aot_use.go).
-	off    []aotOff
-	timed  int
-	direct []*aotUse
-	meter  aotMeter
+	off []aotOff
+	// folds are the generator expressions in place where the code stopped, by
+	// AOTFold.slot, and foldsOff is the number of those that are off
+	// (aot_fold.go).
+	folds    []aotFoldState
+	foldsOff int
+	timed    int
+	direct   []*aotUse
+	meter    aotMeter
 }
 
 // aotClosureState is the last check of a closure: of the globals and builtins
@@ -194,6 +199,9 @@ func (env *aotEnv) drop() {
 	clear(env.files)
 	clear(env.news)
 	env.dropViews(true)
+	if env.foldsOff != 0 {
+		env.retryFolds()
+	}
 	if len(env.off) != 0 {
 		env.retry()
 	}

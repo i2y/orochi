@@ -296,6 +296,7 @@ func init() {
 		// The rules of the features come first, a line for each. A rule here
 		// goes before the ones below it: it can compile an instruction that
 		// they compile otherwise.
+		foldRules,     // infer_fold.go
 		ordRules,      // ord.go
 		builtinRules,  // builtins.go
 		callRules,     // infer_call.go

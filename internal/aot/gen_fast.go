@@ -47,7 +47,8 @@ func (g *generator) compares(gf *genFunc) bool {
 		}
 		seen[f] = true
 		return slices.ContainsFunc(f.Instrs, func(ti *Instr) bool {
-			return ti.Reachable && (slices.Contains(ti.Stops, StopCRecursion) || slices.ContainsFunc(ti.Call.Callees(), compares))
+			_, fold := ti.info.Data.(*foldSite) // the generator runs in a call from C code
+			return ti.Reachable && (fold || slices.Contains(ti.Stops, StopCRecursion) || slices.ContainsFunc(ti.Call.Callees(), compares))
 		})
 	}
 	return compares(gf.fn)
@@ -55,11 +56,20 @@ func (g *generator) compares(gf *genFunc) bool {
 
 // constant returns the Go of the constant i of the code, an object.
 func (fg *funcGen) constant(i int) string {
+	if fc := fg.fn.folded; fc != nil && i >= len(fc.own.Consts) {
+		// It is one of a code object that is a constant.
+		path := fc.paths[i-len(fc.own.Consts)]
+		x := fg.constant(int(path[0]))
+		for _, k := range path[1:] {
+			x = fmt.Sprintf("aotrt.CodeConst(%s, %d)", x, k)
+		}
+		return x
+	}
 	switch {
 	case fg.framed():
 		return fmt.Sprintf("aotrt.Const(f, %d)", i)
-	case fg.gf.takesFunc:
-		return fmt.Sprintf("aotrt.ConstOf(fn, %d)", i)
+	case fg.gf.takesFunc || fg.folding:
+		return fmt.Sprintf("aotrt.ConstOf(%s, %d)", fg.runs(), i)
 	}
 	return fg.gf.need(fg.g.constantVar(fg.gf, i)).value()
 }
@@ -69,7 +79,7 @@ func (fg *funcGen) constant(i int) string {
 // several names: then it is one of them, and the code tests whether the
 // register holds what that name does.
 func (fg *funcGen) nameOf(pc, r int, callee *genFunc) (*globalVar, error) {
-	x := fg.staticOf(pc, r, func(s static) bool { return s.fn() == callee.fn })
+	x := fg.staticOf(pc, r, func(s static) bool { return fg.g.byFunc[s.fn()] == callee })
 	if x == nil {
 		return nil, fmt.Errorf("no name says which function r%d holds", r)
 	}
@@ -145,6 +155,8 @@ func (fg *funcGen) record(w *bytes.Buffer, method, at string, pc int, temps []in
 	for _, r := range temps {
 		fg.setTemp(&regs, pc, int(r))
 	}
+	code.Write(fg.made.Bytes())
+	fg.made.Reset()
 	rec := fmt.Sprintf("aotrt.%s(ts, &%s, %d)", method, fg.gf.funcVar(), pc)
 	if fg.gf.takesFunc {
 		rec += ".Of(fn)"
@@ -235,6 +247,8 @@ func (fg *funcGen) recordReg(w *bytes.Buffer, pc, r int, t Type, vars func() []s
 		panic(fmt.Sprintf("aot: r%d holds %s that no name says, at %d", r, t, pc))
 	case t.Kind == KindNull:
 		// A register that is not written is NULL.
+	case t.Kind == KindGenexp:
+		fg.madeValue(w, r, fg.genexp(t))
 	case t.Kind == KindRange:
 		fmt.Fprintf(w, "rec.Range(ts, %d, %s)\n", r, strings.Join(vars(), ", "))
 	default:
@@ -275,6 +289,10 @@ func resultScratch(k Kind) string {
 // callInFast writes the call of the frameless function callee in frameless
 // code.
 func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
+	if fg.inPlace(pc) {
+		fg.callInPlace(pc, A, callee, args)
+		return
+	}
 	x := fg.fastCall(callee, "room-1", args)
 	left := fg.gotoStop(StopCallLeft, pc, callee.at("c", pc))
 	fmt.Fprintf(&fg.tail, "%s:\n", callee.at("c", pc))
