@@ -353,9 +353,9 @@ func bytesLikeContents(ts *ThreadState, obj Value) (string, bool) {
 	if getSimpleBuffer(ts, obj, &view) != 0 {
 		return "", false
 	}
-	s := string(view.Buf[:view.Len])
+	s, ok := copiedString(ts, view.Buf[:view.Len])
 	releaseSimpleBuffer(ts, &view)
-	return s, true
+	return s, ok
 }
 
 // Py_hexdigits are the hexadecimal digits.

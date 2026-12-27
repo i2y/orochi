@@ -59,12 +59,14 @@ package vm
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math"
 	"math/bits"
 	"slices"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/i2y/orochi/internal/bytecode"
 )
@@ -569,7 +571,10 @@ func r_code_validate(ts *ThreadState, con *marshalCodeConstructor, static bool) 
 		return -1
 	}
 
-	if err := marshal_check_code(ts, con, kinds, static); err != nil {
+	if err := marshal_check_code(ts, con, kinds, static); err == errCodeMemory {
+		PyErr_NoMemory(ts)
+		return -1
+	} else if err != nil {
 		PyErr_SetString(ts, PyExc_ValueError, "bad marshal data ("+err.Error()+")")
 		return -1
 	}
@@ -635,7 +640,11 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	defer v.release()
 	var instrs []bytecode.Instr
 	var err error
-	code := PyBytes_AS_STRING(con.code)
+	code, linetable := PyBytes_AS_STRING(con.code), PyBytes_AS_STRING(con.linetable)
+	// An instruction takes 5 bytes at least, a position 4.
+	if marshalRefused(v.instrsMem, len(code)/5) || marshalRefused(v.positionsMem, len(linetable)/4) {
+		return errCodeMemory
+	}
 	if static {
 		instrs, err = marshal_append_code(v.instrsMem, code, math.MaxInt)
 		v.instrsMem = instrs[:0]
@@ -645,7 +654,6 @@ func marshal_check_code(ts *ThreadState, con *marshalCodeConstructor, kinds []by
 	if err != nil {
 		return err
 	}
-	linetable := PyBytes_AS_STRING(con.linetable)
 	// The positions are decoded for bytecode.Validate only: the code
 	// object keeps their encoding (PyCodeObject.linetableData()).
 	positions, err := marshal_append_linetable(v.positionsMem, linetable, len(instrs)+bytecode.CountStores(instrs, len(kinds)), con.firstlineno)
@@ -992,6 +1000,17 @@ func marshalZeroed[T any](s []T, n int) []T {
 	s = s[:n]
 	clear(s)
 	return s
+}
+
+// errCodeMemory is the error of the verification of a code object that needs more
+// memory than there is: r_code_validate raises MemoryError for it.
+var errCodeMemory = errors.New("code: not enough memory to verify")
+
+// marshalRefused asks for the memory that marshalResize and marshalZeroed take to
+// give s the length n, and reports whether there is not enough.
+func marshalRefused[T any](s []T, n int) bool {
+	var item T
+	return cap(s) < n && allocTooLarge(n*int(unsafe.Sizeof(item)))
 }
 
 // The modes of marshalVerifier.step.
@@ -2544,6 +2563,9 @@ func (v *marshalVerifier) liveness() error {
 	for i, r := range v.gRegs {
 		v.gIndex[r] = int32(i)
 	}
+	if n := nblocks * words; marshalRefused(v.live, n) || marshalRefused(v.useBits, n) || marshalRefused(v.defBits, n) {
+		return errCodeMemory
+	}
 	v.live = marshalZeroed(v.live, nblocks*words)
 	if words == 0 {
 		return nil
@@ -2647,6 +2669,9 @@ func (v *marshalVerifier) layOut() (int, error) {
 	}
 	if total > marshal_MAX_STATES {
 		return 0, fmt.Errorf("code: %d blocks with %d live registers", nblocks, total)
+	}
+	if marshalRefused(v.liveRegs, total) || marshalRefused(v.states, total) {
+		return 0, errCodeMemory
 	}
 	v.liveRegs = marshalResize(v.liveRegs, total)
 	v.states = marshalResize(v.states, total)

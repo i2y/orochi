@@ -191,9 +191,18 @@ func (r *marshalRefs) joinNames() {
 	if r.names == nil {
 		return
 	}
-	var strs []*StrObject
+	longest := 0
+	for _, list := range r.names {
+		for _, e := range list {
+			longest = max(longest, len(e.strs))
+		}
+	}
+	strs := make([]*StrObject, 0, longest)
 tuples:
 	for _, t := range r.tuples {
+		if len(t.ObItem) > longest {
+			continue
+		}
 		strs = strs[:0]
 		for _, v := range t.ObItem {
 			s := exactStr(v)
@@ -229,10 +238,19 @@ func w_names(ts *ThreadState, strs []*StrObject, p *WFILE) {
 
 // w_byte writes the byte c.
 func w_byte(c byte, p *WFILE) {
-	if p.fp != nil && len(p.buf) == cap(p.buf) {
-		w_flush(p)
+	if len(p.buf) == cap(p.buf) {
+		w_full(p)
 	}
 	p.buf = append(p.buf, c)
+}
+
+// w_full makes room for a byte in the buffer, which is full.
+func w_full(p *WFILE) {
+	if p.fp != nil {
+		w_flush(p)
+	} else {
+		w_reserve(1, p)
+	}
 }
 
 // w_flush writes the buffer to p.fp. orochi: fwrite's errors are left
@@ -243,8 +261,24 @@ func w_flush(p *WFILE) {
 	p.buf = p.buf[:0]
 }
 
-// orochi: C's w_reserve, which grows the bytes object written to, is
-// append's growth here (see w_byte and w_string).
+// w_reserve asks for the memory that the buffer of a write to bytes takes with n
+// more bytes. It returns false when there is not enough: then it has dropped what
+// was written and set WFERR_NOMEMORY, unless there was an error before, and nothing
+// more is written. orochi: C's grows the bytes object, here append grows the
+// buffer, a large one by a quarter.
+func w_reserve(n int, p *WFILE) bool {
+	if n <= cap(p.buf)-len(p.buf) {
+		return true
+	}
+	if p.error == WFERR_OK {
+		if !allocTooLarge(max(len(p.buf)+n, cap(p.buf)+cap(p.buf)/4)) {
+			return true
+		}
+		p.error = WFERR_NOMEMORY
+	}
+	p.buf = p.buf[:0]
+	return false
+}
 
 // w_string writes the bytes of s.
 func w_string(s string, p *WFILE) {
@@ -260,9 +294,29 @@ func w_string(s string, p *WFILE) {
 			w_flush(p)
 			_, _ = io.WriteString(p.fp, s)
 		}
-	} else {
+	} else if n <= cap(p.buf)-len(p.buf) || w_reserve(n, p) {
 		p.buf = append(p.buf, s...)
 	}
+}
+
+// w_look checks the bounds of ts for 1024 items of a container that is written:
+// the loops over the items call it at each 1024th. It returns false when the
+// writing ends, with p.error set. The loops go on until then, as nothing is written
+// after an error.
+func w_look(ts *ThreadState, p *WFILE) bool {
+	if p.error == WFERR_OK && _PyIter_CheckBounds(ts, 1024) != 0 {
+		p.error = WFERR_INTERRUPTED
+	}
+	return p.error == WFERR_OK
+}
+
+// w_count_visit is _Py_CheckVisit for a container whose items w_count_refs
+// counts: it returns false when the writing ends, with p.error set.
+func w_count_visit(ts *ThreadState, p *WFILE) bool {
+	if p.error == WFERR_OK && _Py_CheckVisit(ts) {
+		p.error = WFERR_INTERRUPTED
+	}
+	return p.error == WFERR_OK
 }
 
 // w_short writes the low 16 bits of x, little-endian.
@@ -341,6 +395,9 @@ func _r_digits32(digits []uint32, n int, negative bool, marshal_ratio int, p *WF
 		p.error = WFERR_UNMARSHALLABLE
 		return
 	}
+	if p.fp == nil && !w_reserve(4+2*l, p) {
+		return
+	}
 	if negative {
 		w_long(int64(-l), p)
 	} else {
@@ -413,6 +470,10 @@ func w_PyLong(ob Value, flag byte, p *WFILE) {
 	// CPython's (PyLong_GetNativeLayout: 30-bit digits, least significant
 	// first).
 	_, x := longValue(ob)
+	if allocTooLarge(4 * (x.BitLen()/PyLong_SHIFT + 1)) {
+		p.error = WFERR_NOMEMORY
+		return
+	}
 	digits := marshalLongDigits(x)
 	marshal_ratio := PyLong_SHIFT / PyLong_MARSHAL_SHIFT
 	_r_digits32(digits, len(digits), x.Sign() < 0, marshal_ratio, p)
@@ -515,7 +576,7 @@ func marshalImmortal(v Value) bool {
 // orochi: see w_uniquely_referenced; the elements of a set count twice,
 // for the reference of the list of pairs. depth bounds the recursion as
 // w_object's does.
-func w_count_refs(v Value, p *WFILE, depth int) {
+func w_count_refs(ts *ThreadState, v Value, p *WFILE, depth int) {
 	if v.IsNULL() || depth > MAX_MARSHAL_STACK_DEPTH ||
 		Is(v, Py_None) || Is(v, typeValue(PyExc_StopIteration)) ||
 		Is(v, Py_Ellipsis) || Is(v, Py_False) || Is(v, Py_True) ||
@@ -529,46 +590,68 @@ func w_count_refs(v Value, p *WFILE, depth int) {
 	}
 	switch {
 	case PyTuple_CheckExact(v):
+		if !w_count_visit(ts, p) {
+			return
+		}
+		if n := len(p.refs.tuples); n == cap(p.refs.tuples) && allocTooLarge(2*n*sizeofPyObjectPtr) {
+			p.error = WFERR_NOMEMORY
+			return
+		}
 		p.refs.tuples = append(p.refs.tuples, asTuple(v))
-		for _, item := range asTuple(v).ObItem {
-			w_count_refs(item, p, depth+1)
+		for i, item := range asTuple(v).ObItem {
+			if i&1023 == 1023 && !w_look(ts, p) {
+				return
+			}
+			w_count_refs(ts, item, p, depth+1)
 		}
 	case PyList_CheckExact(v):
-		for _, item := range asList(v).ObItem {
-			w_count_refs(item, p, depth+1)
+		if !w_count_visit(ts, p) {
+			return
+		}
+		for i, item := range asList(v).ObItem {
+			if i&1023 == 1023 && !w_look(ts, p) {
+				return
+			}
+			w_count_refs(ts, item, p, depth+1)
 		}
 	case PyAnyDict_CheckExact(v):
+		if !w_count_visit(ts, p) {
+			return
+		}
 		pos := 0
 		var key, value Value
-		for PyDict_Next(v, &pos, &key, &value) {
-			w_count_refs(key, p, depth+1)
-			w_count_refs(value, p, depth+1)
+		for i := 0; (i&1023 != 1023 || w_look(ts, p)) && PyDict_Next(v, &pos, &key, &value); i++ {
+			w_count_refs(ts, key, p, depth+1)
+			w_count_refs(ts, value, p, depth+1)
 		}
 	case PyAnySet_CheckExact(v):
+		if !w_count_visit(ts, p) {
+			return
+		}
 		pos := 0
 		var value Value
 		var hash Py_hash_t
-		for _PySet_NextEntryRef(v, &pos, &value, &hash) {
-			w_count_refs(value, p, depth+1)
+		for i := 0; (i&1023 != 1023 || w_look(ts, p)) && _PySet_NextEntryRef(v, &pos, &value, &hash); i++ {
+			w_count_refs(ts, value, p, depth+1)
 			if !marshalImmortal(value) {
 				p.refs.counts[marshalKey(value)]++
 			}
 		}
 	case PyCode_Check(v):
 		co := asCode(v)
-		w_count_refs(co.coConsts.value(), p, depth+1)
+		w_count_refs(ts, co.coConsts.value(), p, depth+1)
 		// The names are interned: how often they are referenced does not matter
 		// (w_ref).
 		p.refs.countNames(co.names())
 		p.refs.countNames(co.localsplusnames())
-		w_count_refs(co.coFilename.value(), p, depth+1)
-		w_count_refs(co.coName.value(), p, depth+1)
-		w_count_refs(co.coQualname.value(), p, depth+1)
+		w_count_refs(ts, co.coFilename.value(), p, depth+1)
+		w_count_refs(ts, co.coName.value(), p, depth+1)
+		w_count_refs(ts, co.coQualname.value(), p, depth+1)
 	case PySlice_Check(v):
 		slice := asSlice(v)
-		w_count_refs(slice.start, p, depth+1)
-		w_count_refs(slice.stop, p, depth+1)
-		w_count_refs(slice.step, p, depth+1)
+		w_count_refs(ts, slice.start, p, depth+1)
+		w_count_refs(ts, slice.stop, p, depth+1)
+		w_count_refs(ts, slice.step, p, depth+1)
 	}
 }
 
@@ -671,6 +754,15 @@ func w_object(ts *ThreadState, v Value, p *WFILE) {
 	p.depth--
 }
 
+// w_error_of returns the error for the exception that is set in ts.
+// orochi: the interrupt and the MemoryError of the memory limit stay.
+func w_error_of(ts *ThreadState) int {
+	if exc := ts.currentException; Is(exc, ts.cancelExc) || Py_IS_TYPE(exc, PyExc_MemoryError) {
+		return WFERR_INTERRUPTED
+	}
+	return WFERR_UNMARSHALLABLE
+}
+
 // w_complex_object writes v, which is not a singleton, with the flag flag.
 func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 	var i, n int
@@ -734,7 +826,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			utf8 := PyUnicode_AsEncodedString(ts, v, cstr("utf8"), cstr("surrogatepass"))
 			if utf8.IsNULL() {
 				p.depth--
-				p.error = WFERR_UNMARSHALLABLE
+				p.error = w_error_of(ts)
 				return
 			}
 			if p.version >= 3 && interned {
@@ -760,7 +852,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 				return
 			}
 		}
-		for i = 0; i < n; i++ {
+		for i = 0; i < n && (i&1023 != 1023 || w_look(ts, p)); i++ {
 			w_object(ts, items[i], p)
 		}
 	} else if PyList_CheckExact(v) {
@@ -777,7 +869,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		// orochi: C reads the size once, and past the list's end when the
 		// list became shorter. Another thread can run at the look of an item
 		// (_Py_CheckVisit).
-		for i = 0; i < n; i++ {
+		for i = 0; i < n && (i&1023 != 1023 || w_look(ts, p)); i++ {
 			if i >= PyList_GET_SIZE(l) {
 				if p.error == WFERR_OK {
 					p.error = WFERR_LIST_CHANGED_SIZE
@@ -804,7 +896,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		}
 		/* This one is NULL object terminated! */
 		pos := 0
-		for PyDict_Next(v, &pos, &key, &value) {
+		for ; (i&1023 != 1023 || w_look(ts, p)) && PyDict_Next(v, &pos, &key, &value); i++ {
 			w_object(ts, key, p)
 			w_object(ts, value, p)
 		}
@@ -838,6 +930,10 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		// The indexes are all different, so that sorting never compares
 		// two elements: elements with the same dump (NaNs which are
 		// distinct objects) may not be orderable.
+		if largeRefused(ts, n*sizeofValue) {
+			p.error = WFERR_INTERRUPTED
+			return
+		}
 		items := PyList_New(n)
 		// Marshalling an element can run arbitrary code (an audit hook, or
 		// the __buffer__() method of the element), which can add elements
@@ -845,19 +941,14 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		// of the set.
 		i := 0
 		changed := false
-		for _PySet_NextEntryRef(v, &pos, &value, &hash) {
+		for (i&1023 != 1023 || w_look(ts, p)) && _PySet_NextEntryRef(v, &pos, &value, &hash) {
 			if i == n {
 				changed = true
 				break
 			}
 			dump := _PyMarshal_WriteObjectToString(ts, value, p.version, p.allow_code, p.refs)
 			if dump.IsNULL() {
-				p.error = WFERR_UNMARSHALLABLE
-				// orochi: the interrupt and the MemoryError of
-				// _Py_CheckVisit stay.
-				if exc := ts.currentException; Is(exc, ts.cancelExc) || Py_IS_TYPE(exc, PyExc_MemoryError) {
-					p.error = WFERR_INTERRUPTED
-				}
+				p.error = w_error_of(ts)
 				break
 			}
 			item := PyTuple_Pack(dump, PyLong_FromLong(int64(i)), value)
@@ -872,10 +963,11 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 			return
 		}
 		if PyList_Sort(ts, items.value()) != 0 {
-			p.error = WFERR_NOMEMORY
+			// orochi: the interrupt or the MemoryError that it raised stays.
+			p.error = WFERR_INTERRUPTED
 			return
 		}
-		for i := 0; i < n; i++ {
+		for i := 0; i < n && (i&1023 != 1023 || w_look(ts, p)); i++ {
 			item := PyList_GET_ITEM(items, i)
 			value = asTuple(item).ObItem[2]
 			w_object(ts, value, p)
@@ -914,7 +1006,7 @@ func w_complex_object(ts *ThreadState, v Value, flag byte, p *WFILE) {
 		if !ok {
 			w_byte(TYPE_UNKNOWN, p)
 			p.depth--
-			p.error = WFERR_UNMARSHALLABLE
+			p.error = w_error_of(ts)
 			return
 		}
 		w_byte(TYPE_STRING|flag, p)
@@ -985,7 +1077,7 @@ func PyMarshal_WriteObjectToFile(ts *ThreadState, x Value, fp io.Writer, version
 	if w_init_refs(&wf, version) != 0 {
 		return /* caller must check PyErr_Occurred() */
 	}
-	w_count_root(x, &wf, nil)
+	w_count_root(ts, x, &wf, nil)
 	w_object(ts, x, &wf)
 	w_clear_refs(&wf)
 	w_flush(&wf)
@@ -994,15 +1086,17 @@ func PyMarshal_WriteObjectToFile(ts *ThreadState, x Value, fp io.Writer, version
 // w_count_root sets wf.refs for writing x: refs, the counts of the
 // write that makes a sort key of one of its elements, else the counts of
 // x. orochi: see w_uniquely_referenced.
-func w_count_root(x Value, wf *WFILE, refs *marshalRefs) {
+func w_count_root(ts *ThreadState, x Value, wf *WFILE, refs *marshalRefs) {
 	if wf.hashtable == nil {
 		return
 	}
 	wf.refs = refs
 	if refs == nil {
 		wf.refs = &marshalRefs{counts: make(map[marshalRefKey]int)}
-		w_count_refs(x, wf, 1)
-		wf.refs.joinNames()
+		w_count_refs(ts, x, wf, 1)
+		if wf.error == WFERR_OK {
+			wf.refs.joinNames()
+		}
 	}
 }
 
@@ -1039,6 +1133,9 @@ type RFILE struct {
 	// borrow is set while r_code_object reads a field that it only decodes:
 	// a bytes object may then refer to data.
 	borrow bool
+	// claimed is the number of items of the tuples being read that
+	// r_read_long_tuple made room for before they were read.
+	claimed int
 }
 
 // r_string reads n bytes. orochi: it returns them, and false where C
@@ -1094,7 +1191,10 @@ func r_string_file(ts *ThreadState, n int, p *RFILE) (string, bool) {
 		if !res.IsNULL() {
 			read = PyNumber_AsSsize_t(ts, res, PyExc_ValueError)
 			if read == n {
-				buf = string(p.buf[:n])
+				var ok bool
+				if buf, ok = copiedString(ts, p.buf[:n]); !ok {
+					return "", false
+				}
 			}
 		}
 	}
@@ -1249,6 +1349,9 @@ func _w_digits32(ts *ThreadState, digits *[]uint32, size int, marshal_ratio int,
 			}
 			d += uint32(md) << (j * PyLong_MARSHAL_SHIFT)
 		}
+		if n := len(*digits); n == cap(*digits) && largeRefused(ts, 2*4*n) {
+			return -1
+		}
 		*digits = append(*digits, d)
 	}
 
@@ -1307,6 +1410,9 @@ func r_PyLong(ts *ThreadState, p *RFILE) Value {
 
 	ret := _w_digits32(ts, &digits, size, marshal_ratio, shorts_in_top_digit, p)
 	if ret < 0 {
+		return NULL
+	}
+	if largeRefused(ts, 4*len(digits)) {
 		return NULL
 	}
 	return marshalLongFromDigits(digits, n < 0) // PyLongWriter_Finish(writer)
@@ -1403,14 +1509,17 @@ func r_ref(ts *ThreadState, o Value, flag int, p *RFILE) Value {
 	return o
 }
 
-// r_items_cap returns the room to make for n items to read: no more than
-// the data left can hold, each item taking a byte at least, nor than 1024
-// when reading from a file.
-func r_items_cap(n int, p *RFILE) int {
-	if p.ptr >= 0 {
-		return min(n, p.end-p.ptr)
+// r_look checks the bounds of ts for 1024 items of a container that is read: the
+// loops over the items call it after each 1024. It returns false with an exception
+// set.
+func r_look(ts *ThreadState) bool { return _PyIter_CheckBounds(ts, 1024) == 0 }
+
+// r_bytes returns a bytes object with a copy of ptr, or NULL with MemoryError set.
+func r_bytes(ts *ThreadState, ptr string) Value {
+	if largeRefused(ts, len(ptr)) {
+		return NULL
 	}
-	return min(n, 1024)
+	return bytesCopy(ptr)
 }
 
 // r_object reads an object.
@@ -1570,7 +1679,7 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 			} else {
 				// A copy, so that a small object does not keep all the data
 				// alive.
-				retval = bytesCopy(ptr)
+				retval = r_bytes(ts, ptr)
 			}
 			if flag != 0 {
 				retval = r_ref(ts, retval, flag, p)
@@ -1654,7 +1763,7 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 			}
 			break
 		}
-		retval = r_read_tuple(ts, int(n), flag, p)
+		retval = r_read_long_tuple(ts, int(n), flag, p)
 
 	case TYPE_LIST:
 		n = r_long(ts, p)
@@ -1674,10 +1783,10 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 			if flag != 0 {
 				v = r_ref(ts, v, flag, p)
 			}
-			if v.IsNULL() {
+			if v.IsNULL() || _Py_CheckVisit(ts) {
 				break
 			}
-			for i := 0; i < int(n); i++ {
+			for i := int(n); i > 0; i-- {
 				v2 = r_object(ts, p)
 				if v2.IsNULL() {
 					if PyErr_Occurred(ts) == nil {
@@ -1687,7 +1796,7 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 					v = NULL
 					break
 				}
-				if PyList_Append(ts, l.value(), v2) < 0 {
+				if PyList_Append(ts, l.value(), v2) < 0 || i&1023 == 0 && !r_look(ts) {
 					v = NULL
 					break
 				}
@@ -1697,7 +1806,7 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 
 	case TYPE_DICT, TYPE_FROZENDICT:
 		v = PyDict_New()
-		if v.IsNULL() {
+		if v.IsNULL() || _Py_CheckVisit(ts) {
 			break
 		}
 		if typ == TYPE_DICT {
@@ -1713,7 +1822,7 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 				break
 			}
 		}
-		for {
+		for i := 1; ; i++ {
 			var key, val Value
 			key = r_object(ts, p)
 			if key.IsNULL() {
@@ -1723,7 +1832,7 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 			if val.IsNULL() {
 				break
 			}
-			if PyDict_SetItem(ts, v, key, val) < 0 {
+			if PyDict_SetItem(ts, v, key, val) < 0 || i&1023 == 0 && !r_look(ts) {
 				break
 			}
 		}
@@ -1775,11 +1884,11 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 					v = NULL /* signal error */
 				}
 			}
-			if v.IsNULL() {
+			if v.IsNULL() || _Py_CheckVisit(ts) {
 				break
 			}
 
-			for i := 0; i < int(n); i++ {
+			for i := int(n); i > 0; i-- {
 				v2 = r_object(ts, p)
 				if v2.IsNULL() {
 					if PyErr_Occurred(ts) == nil {
@@ -1789,7 +1898,7 @@ func r_object(ts *ThreadState, p *RFILE) Value {
 					v = NULL
 					break
 				}
-				if PySet_Add(ts, v, v2) == -1 {
+				if PySet_Add(ts, v, v2) == -1 || i&1023 == 0 && !r_look(ts) {
 					v = NULL
 					break
 				}
@@ -1877,7 +1986,7 @@ func r_read_ascii(ts *ThreadState, n int, is_interned int, flag int, p *RFILE) V
 			p.parts.addStr(s)
 		}
 		v = s.value()
-	} else {
+	} else if !largeRefused(ts, n) {
 		// Which names are new depends on the interpreter, so they are not among
 		// the parts, which interpreters share.
 		v = PyUnicode_FromKindAndData(ts, PyUnicode_1BYTE_KIND, ucsSlice[uint8](ptr))
@@ -1898,7 +2007,7 @@ func r_read_ascii(ts *ThreadState, n int, is_interned int, flag int, p *RFILE) V
 	return retval
 }
 
-// r_read_tuple reads the n items of a tuple and makes it: r_object's
+// r_read_tuple reads the n items of a tuple, 1024 at most, and makes it: r_object's
 // _read_tuple.
 //
 // orochi: C makes the tuple of n NULLs and sets the items as it reads
@@ -1907,22 +2016,22 @@ func r_read_ascii(ts *ThreadState, n int, is_interned int, flag int, p *RFILE) V
 // read, so that it never holds NULL, a reference to it sees the items read
 // so far, and a hash that the unfinished tuple cached is reset once it is
 // complete; this also allocates no room for a size that the data does not
-// hold.
+// hold, each item taking a byte at least.
 func r_read_tuple(ts *ThreadState, n int, flag int, p *RFILE) Value {
 	var t *TupleObject
 	if n == 0 {
 		t = PyTuple_New(0)
-	} else if room := r_items_cap(n, p); room == n {
+	} else if p.ptr < 0 || n <= p.end-p.ptr {
 		t = newTupleObject(n)
 		t.ObItem = t.ObItem[:0]
 	} else {
-		t = &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, 0, room), obHash: -1}
+		t = &TupleObject{Object: Object{ObType: &PyTuple_Type}, obHash: -1}
 	}
 	v := t.value()
 	if flag != 0 {
 		v = r_ref(ts, v, flag, p)
 	}
-	if v.IsNULL() {
+	if v.IsNULL() || _Py_CheckVisit(ts) {
 		return NULL
 	}
 
@@ -1941,6 +2050,65 @@ func r_read_tuple(ts *ThreadState, n int, flag int, p *RFILE) Value {
 		t.ObItem = t.ObItem[:n:n]
 		_PyTuple_RESET_HASH_CACHE(t)
 	}
+	return v
+}
+
+// r_tuple_items reads n items and appends them to t, as r_read_tuple does. It
+// returns false with an exception set.
+func r_tuple_items(ts *ThreadState, t *TupleObject, n int, p *RFILE) bool {
+	for range n {
+		v := r_object(ts, p)
+		if v.IsNULL() {
+			if PyErr_Occurred(ts) == nil {
+				PyErr_SetString(ts, PyExc_TypeError,
+					"NULL object in marshal data for tuple")
+			}
+			return false
+		}
+		t.ObItem = append(t.ObItem, v)
+	}
+	return true
+}
+
+// r_read_long_tuple is r_read_tuple for any number of items. Of more than 1024 it
+// makes room for all when the data can hold the items of all the tuples that are
+// being read, as many tuples inside each other could claim all of it, and there is
+// memory for them; p.claimed then counts them. Else the tuple grows.
+func r_read_long_tuple(ts *ThreadState, n int, flag int, p *RFILE) Value {
+	if n <= 1024 {
+		return r_read_tuple(ts, n, flag, p)
+	}
+	room, claimed := 1024, p.claimed
+	if p.ptr >= 0 && n <= p.end-p.ptr-claimed && !allocTooLarge(n*sizeofValue) {
+		room = n
+		p.claimed += n
+	}
+	t := &TupleObject{Object: Object{ObType: &PyTuple_Type}, ObItem: make([]Value, 0, room), obHash: -1}
+	v := t.value()
+	if flag != 0 {
+		v = r_ref(ts, v, flag, p)
+	}
+	if v.IsNULL() || _Py_CheckVisit(ts) {
+		return NULL
+	}
+	for done := 0; done < n; done += 1024 {
+		if done != 0 && !r_look(ts) {
+			return NULL
+		}
+		if done == room {
+			room = min(n, 2*room)
+			if largeRefused(ts, room*sizeofValue) {
+				return NULL
+			}
+			t.ObItem = append(make([]Value, 0, room), t.ObItem...)
+		}
+		if !r_tuple_items(ts, t, min(n-done, 1024), p) {
+			return NULL
+		}
+	}
+	p.claimed = claimed
+	t.ObItem = t.ObItem[:n:n]
+	_PyTuple_RESET_HASH_CACHE(t)
 	return v
 }
 
@@ -2408,7 +2576,7 @@ func _PyMarshal_WriteObjectToString(ts *ThreadState, x Value, version int, allow
 	if w_init_refs(&wf, version) != 0 {
 		return NULL
 	}
-	w_count_root(x, &wf, refs)
+	w_count_root(ts, x, &wf, refs)
 	w_object(ts, x, &wf)
 	w_clear_refs(&wf)
 	if wf.error != WFERR_OK {
