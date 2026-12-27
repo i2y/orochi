@@ -35,6 +35,10 @@ code_f, code_g, code_h, code_m, code_s = f.__code__, g.__code__, M.h.__code__, A
 code_init = A.__init__.__code__
 orig_math, orig_len, orig_sqrt = dict(math.__dict__), len, math.sqrt
 def is_f(v, code): return type(v) is types.FunctionType and v.__code__ == code and v.__globals__ is globals()
+def is_class(v):
+    if not isinstance(v, type) or not v.__flags__ >> 9 & 1:
+        return False
+    return all(getattr(type(v), x) == getattr(type, x) for x in ("__call__", "__getattribute__", "__setattr__", "__delattr__"))
 def set_f(v):
     global f
     f = v
@@ -107,6 +111,11 @@ var closureChanges = []string{
 	"B.__bases__ = (Other,)", "B.__bases__ = (Other, A)", "B.__bases__ = (A, Other)", "Other.K = 9",
 	"class Meta(type):\n    K = property(lambda cls: 9)\nclass A(metaclass=Meta):\n    K = 7",
 	"class A:\n    K = 7\n    def m(self): return 1",
+	"class Meta(type):\n    K = property(lambda cls: 9)\nclass A(metaclass=type('M0', (type,), {})):\n    K = 7\n    m, s, __init__ = m0, s0, init0\nB = A\nset_K(A, 7)\nA.__class__ = Meta",
+	"import abc\nclass A(abc.ABC):\n    K = 7\n    m, s, __init__ = m0, s0, init0",
+	"class Meta(type):\n    K = 9\nclass A(metaclass=Meta):\n    K = 7\n    m, s, __init__ = m0, s0, init0\nMeta.K = property(lambda cls: 9)",
+	"class Meta(type): pass\nclass A(metaclass=Meta):\n    K = 7\n    m, s, __init__ = m0, s0, init0\nMeta.__call__ = lambda cls: 1",
+	"class Meta(type): pass\nclass A(metaclass=Meta):\n    K = 7\n    m, s, __init__ = m0, s0, init0\nMeta.__getattribute__ = lambda cls, n: 1",
 	"set_N(11)", "set_N(10)", "set_N(10.0)", "N = True", "N = 10", "del N", "N = 1 << 70", "class I(int): pass\nN = I(10)",
 	"F = -0.0", "F = 0.0", "F = 0", "F = float('nan')", "T = 1", "T = False", "T = True", "S = 'abd'", "S = ''.join(['a', 'bc'])", "S = b'abc'",
 	"class U(str): pass\nS = U('abc')", "S = 'abc\\0'", "O = 0", "O = None", "del O",
@@ -154,7 +163,7 @@ func TestAOTClosureNames(t *testing.T) {
 	}
 	a.run(closureProgram)
 	enter := asFunction(a.eval("enter"))
-	helpers := a.eval("dict(is_f=is_f, types=types, A0=A, codes=(code_f, code_g, code_h, code_m, code_s, code_init), len0=len, sqrt0=math.sqrt)")
+	helpers := a.eval("dict(is_f=is_f, is_class=is_class, types=types, A0=A, codes=(code_f, code_g, code_h, code_m, code_s, code_init), len0=len, sqrt0=math.sqrt)")
 	_ = PyDict_SetItemString(a.ts, helpers, "__builtins__", PyDict_Copy(a.ts, a.eval("builtins.__dict__")))
 
 	// A name of a closure, the expression of its load, and whether v, its
@@ -168,7 +177,7 @@ func TestAOTClosureNames(t *testing.T) {
 	gmath := &AOTGlobal{Kind: AOTGlobalModule, Path: path, Name: "math"}
 	ga := &AOTGlobal{Kind: AOTGlobalClass, Path: path, Name: "A"}
 	gb := &AOTGlobal{Kind: AOTGlobalClass, Path: path, Name: "B"}
-	isModule, isClass := "type(v) is types.ModuleType", "type(v) is type and v.__flags__ >> 9 & 1"
+	isModule, isClass := "type(v) is types.ModuleType", "is_class(v)"
 	closures := map[string][]name{
 		"functions": {
 			{gf, "f", "is_f(v, codes[0])"},
@@ -306,5 +315,49 @@ func TestAOTClosureNames(t *testing.T) {
 		// cleared.
 		general = strings.Contains(change, "globals()[3]") || general && !strings.HasPrefix(change, "M.__dict__.clear") || strings.Contains(change, "M.__dict__[3]")
 		check(change+", put back", !general)
+	}
+}
+
+// TestAOTClosureMetaclass checks that the closures of a class whose metaclass is
+// a class of the program see its changes: those of the metaclass, and another one
+// in its place.
+func TestAOTClosureMetaclass(t *testing.T) {
+	for _, tt := range []struct {
+		change string
+		holds  bool
+	}{
+		{"Plain.extra = 1", true},
+		{"Plain.__call__ = lambda cls: 1", false},
+		{"Plain.__getattribute__ = lambda cls, name: 1", false},
+		{"Plain.__setattr__ = lambda cls, name, v: None", false},
+		{"Plain.K = property(lambda cls: 9)", false},
+		{"A.__class__ = Other", false},
+		{"A.__class__ = Same", true},
+	} {
+		t.Run(tt.change, func(t *testing.T) {
+			a := newAttrTest(t)
+			a.run(`
+class Plain(type): pass
+class Same(type): pass
+class Other(type):
+    K = property(lambda cls: 9)
+    def __call__(cls): return 1
+class A(metaclass=Plain):
+    K = 7
+def enter(): pass
+`)
+			path := asFunction(a.eval("enter")).funcCode.coFilename.goString()
+			class := &AOTGlobal{Kind: AOTGlobalClass, Path: path, Name: "A"}
+			k := &AOTClosure{Path: path, Globals: []*AOTGlobal{class, {Kind: AOTGlobalInt, Of: class, Name: "K", Int: 7}}}
+			AOTRegisterClosure(k)
+			enter := asFunction(a.eval("enter"))
+			if !AOTCheck(a.ts, enter, k) {
+				t.Fatal("the closure does not hold at first")
+			}
+			a.run(tt.change + "\n")
+			if ok := AOTCheck(a.ts, enter, k); ok != tt.holds {
+				t.Errorf("holds: %v, want %v", ok, tt.holds)
+			}
+		})
 	}
 }

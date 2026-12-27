@@ -50,11 +50,14 @@ func (t *classTable) roots(has func(c *class) bool) []*class {
 // unknownField returns the type of the attribute name of the object in register
 // r, of which nothing is known, and the class that has the attribute when only
 // one and those that derive from it do. ok is false when the program has no such
-// attribute.
+// attribute of instances.
 func (st *state) unknownField(name string) (c *class, t Type, ok bool) {
 	st.a.uses(fieldFact{nil, name})
 	cs := st.a.mod.classes.withAttr(name)
 	for _, k := range cs {
+		if k.enum && k.attrs[name].value.Kind != KindNever {
+			return nil, Type{}, false // a member, which code reads from the class
+		}
 		x, ok := st.a.field(k, name)
 		if !ok {
 			return nil, Type{}, false

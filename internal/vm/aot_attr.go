@@ -728,7 +728,7 @@ func (env *aotEnv) findNew(ts *ThreadState, s *AOTNewSite) {
 		return
 	}
 	cls := env.globals[s.Class.slot].value
-	if cls.IsNULL() || !Py_IS_TYPE(cls, &PyType_Type) {
+	if cls.IsNULL() || !PyType_Check(cls) || !env.plainMeta(ts, cls.O.ObType) {
 		return
 	}
 	t := asType(cls)

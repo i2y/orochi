@@ -174,8 +174,10 @@ func inferClassLoad(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	}
 	name := st.name(in.B)
 	c := st.a.mod.classOfName(name)
-	if c == nil {
-		return opInfo{}, false // the next rule says what it is
+	if c == nil || slices.ContainsFunc(c.mro, func(k *class) bool { return k.enum }) {
+		// The next rule says what it is. The metaclass of an enumeration has a
+		// __call__ and attributes of its own: it is any object.
+		return opInfo{}, false
 	}
 	return opInfo{
 		Writes: []regType{{in.A, Type{Kind: KindClass, Name: c.key}}},

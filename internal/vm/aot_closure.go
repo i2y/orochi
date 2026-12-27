@@ -32,7 +32,7 @@ type AOTGlobalKind uint8
 const (
 	AOTGlobalFunc      AOTGlobalKind = iota + 1 // a function whose code is bound to Func
 	AOTGlobalModule                             // a module (not an instance of a subclass)
-	AOTGlobalClass                              // a class made by a class statement, whose metaclass is type
+	AOTGlobalClass                              // a class made by a class statement, whose metaclass changes no call and no attribute (plainMeta)
 	AOTGlobalBuiltin                            // the builtin Builtin
 	AOTGlobalMath                               // the function Math of the math module
 	AOTGlobalInt                                // the int Int
@@ -432,16 +432,16 @@ func (env *aotEnv) entry(ts *ThreadState, mp *DictObject, name *StrObject, how u
 }
 
 // classAttr returns what the load of the attribute name of the class t, whose
-// metaclass is type, gives, and watches t. It returns NULL for a data
-// descriptor of type (__name__), which hides the attribute of the class, and
-// for one whose load can run Python code or makes a new object (__get__).
+// metaclass is a plain one, gives. It returns NULL for a data descriptor of the
+// metaclass (__name__), which hides the attribute of the class, and for one whose
+// load can run Python code or makes a new object (__get__).
 func (env *aotEnv) classAttr(ts *ThreadState, t *TypeObject, name *StrObject) Value {
 	for _, b := range t.TpMro.ObItem {
 		if d := lookup_tp_dict(ts, asType(b)); d == nil || !DK_IS_UNICODE(d.maKeys) {
 			return NULL
 		}
 	}
-	if meta := _PyType_Lookup(ts, &PyType_Type, name); !meta.IsNULL() && Py_TYPE(meta).TpDescrSet != nil {
+	if meta := _PyType_Lookup(ts, t.ObType, name); !meta.IsNULL() && Py_TYPE(meta).TpDescrSet != nil {
 		return NULL
 	}
 	v := _PyType_Lookup(ts, t, name)
@@ -454,6 +454,21 @@ func (env *aotEnv) classAttr(ts *ThreadState, t *TypeObject, name *StrObject) Va
 	return NULL
 }
 
+// plainMeta reports whether the classes whose metaclass is meta are called, and
+// have their attributes looked up, as those of type: ABCMeta is such a one, and
+// the metaclass of the enumerations is not. A change of it starts an epoch.
+func (env *aotEnv) plainMeta(ts *ThreadState, meta *TypeObject) bool {
+	if meta == &PyType_Type {
+		return true
+	}
+	if !isFunc(meta.TpCall, type_tp_call) || !isFunc(meta.TpGetattro, type_getattro) || !isFunc(meta.TpSetattro, type_setattro) ||
+		!aotPlainNames(ts, meta) || !assign_version_tag(ts, meta) {
+		return false
+	}
+	meta.aotWatch = env
+	return true
+}
+
 // holds reports whether v is what g has to be.
 func (env *aotEnv) holds(ts *ThreadState, g *AOTGlobal, v Value) bool {
 	switch g.Kind {
@@ -462,7 +477,7 @@ func (env *aotEnv) holds(ts *ThreadState, g *AOTGlobal, v Value) bool {
 	case AOTGlobalModule:
 		return PyModule_CheckExact(v)
 	case AOTGlobalClass:
-		if v.O.ObType != &PyType_Type {
+		if !PyType_Check(v) || !env.plainMeta(ts, v.O.ObType) {
 			return false
 		}
 		t := asType(v)
