@@ -1,0 +1,59 @@
+# Makes the GitHub release of a tag that is already pushed (docs/go-api.md,
+# "Making a release"). The release is then github-actions[bot]'s, so GitHub
+# notifies everybody who watches the repository, its owner too:
+#
+#   gh workflow run release.yml -f tag=vX.Y.Z -F notes=@notes.md
+#
+# A release of an older line, such as v0.10.x, takes -f latest=false.
+name: Release
+run-name: Release ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag, such as v0.18.2. It must exist.
+        required: true
+        type: string
+      notes:
+        description: The release notes, in Markdown.
+        required: true
+        type: string
+      latest:
+        description: Mark it as the latest release. Not for an older line.
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Make the GitHub release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # The inputs come as variables, so that the shell does not run their text.
+      - name: gh release create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          NOTES: ${{ inputs.notes }}
+          LATEST: ${{ inputs.latest }}
+        run: |
+          if ! [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::The tag must look like v0.18.2."
+            exit 1
+          fi
+          if ! [[ $NOTES =~ [^[:space:]] ]]; then
+            echo "::error::The release notes are empty."
+            exit 1
+          fi
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --latest="$LATEST" \
+            --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
