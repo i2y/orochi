@@ -1589,7 +1589,7 @@ func (g *programGen) call(t *typ, d int) string {
 	if f := g.fn; f != nil && f.recursive && g.loops == 0 && g.selfs < 2 && (t == nil || same(f.ret, t)) && r.chance(60) {
 		g.selfs++
 		g.grew = true
-		return g.callWith(f, f.params[0].name+[]string{" - 1", " - 1", " - 2", " // 2"}[r.intn(4)], d-1)
+		return g.ofItself(f.ret, g.callWith(f, f.params[0].name+[]string{" - 1", " - 1", " - 2", " // 2"}[r.intn(4)], d-1))
 	}
 	if len(targets) == 0 || d <= 0 {
 		return ""

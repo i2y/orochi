@@ -16,11 +16,13 @@ func (g *programGen) idiom(depth int) bool {
 	g.cost += 10 * g.mult
 	for range 8 {
 		var wrote bool
-		switch g.r.intn(36) {
+		switch g.r.intn(43) {
 		default:
 			wrote = g.combined(depth)
 		case 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35:
 			wrote = g.varied()
+		case 36, 37, 38, 39, 40, 41, 42:
+			wrote = g.generatorExpression()
 		case 0, 1:
 			wrote = g.tupleLoop(depth)
 		case 2:
