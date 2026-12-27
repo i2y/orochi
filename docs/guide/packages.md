@@ -67,16 +67,54 @@ These packages have compiled parts that orochi cannot load. It has the parts bui
 - **asyncpg** works in full, but for Kerberos (`gsslib`), which needs the package `gssapi`.
 - **greenlet** works in full. gevent does not run, because it is a C extension itself.
 
-## Lock files with uv
+## Projects with uv: `orochi.sync`
 
-uv cannot install packages for orochi yet: `uv pip install`, `uv sync` and `uv add` stop with `Unknown implementation: orochi`. uv can still *lock* a project, running on CPython, and orochi installs the lock:
+[uv](https://docs.astral.sh/uv/) manages the dependencies of a project and locks them, and orochi installs them. In the directory of the project:
 
 ```console
-$ uv lock
-$ uv export --format pylock.toml --no-emit-project -o pylock.toml
-$ orochi -m venv .venv
-$ .venv/bin/python -m orochi.install pylock.toml
+$ uv add --no-sync httpx
+$ orochi -m orochi.sync
+$ uv run --no-sync app.py
 ```
+
+`orochi -m orochi.sync` does for orochi what `uv sync` does for the interpreters that uv installs packages for:
+
+1. uv brings `uv.lock` up to date.
+2. uv makes the environment `.venv` with orochi, if there is none. An environment of another interpreter is left as it is, and the command stops.
+3. orochi installs the packages of the lock file that are missing, with the code of [`orochi.install`](#the-built-in-installer-orochiinstall).
+4. The project itself is installed, if it is a package: editable, by pip.
+5. Packages that the lock file does not have are removed, except pip, setuptools and wheel. If one of the steps before fails, nothing is removed.
+
+`--no-sync` keeps uv from installing, which it does not do for orochi: `uv sync` and `uv pip install` stop with `Unknown implementation: orochi`. With the environment variable `UV_NO_SYNC=1` the option is not needed.
+
+uv locks best with a CPython, which `orochi.sync` finds on the computer. It downloads none. Without one, uv locks with orochi: it resolves the dependencies again each time, and prints a warning that says `Unknown implementation`. `uv add` and `uv remove` print it too when `.venv` is orochi's.
+
+| Option | Meaning |
+|---|---|
+| `--project DIR` | The project, if it is not the current directory |
+| `--locked` | Fail if `uv.lock` is not up to date |
+| `--frozen` | Use `uv.lock` as it is |
+| `--extra NAME`, `--all-extras` | Install extras of the project |
+| `--group NAME`, `--no-group NAME`, `--only-group NAME`, `--all-groups`, `--no-dev` | Choose the dependency groups |
+| `--inexact` | Remove nothing |
+| `--no-install-project` | Leave out the project itself |
+| `--no-editable` | Install a copy of the project |
+| `--allow-sdist` | Let pip build packages that have no wheel |
+| `--dry-run` | Print the plan only |
+| `--offline` | Use only the caches |
+| `-v`, `-q` | More output, or only errors |
+
+`UV_PROJECT_ENVIRONMENT` names another environment than `.venv`, and `UV` another uv than the one on `PATH`.
+
+- **Packages that orochi has built in** have one version. If the lock file has another one, `orochi.sync` stops and prints the line for `pyproject.toml` that repairs it. For Pydantic:
+
+    ```toml
+    [tool.uv]
+    constraint-dependencies = ["pydantic-core==2.50.5"]
+    ```
+
+- **An editable project** is built again when its `pyproject.toml`, `setup.py` or `setup.cfg` changes. pip downloads what the build needs, from PyPI or the index that pip is configured for, not from those under `[tool.uv]`.
+- **Not supported**: members of a workspace, and dependencies on local directories or on repositories. The command stops and names them.
 
 ## The built-in installer: `orochi.install`
 
@@ -87,6 +125,13 @@ $ .venv/bin/python -m orochi.install pylock.toml
 - It downloads several files at once into a cache, so a second install needs no network. `--offline` uses the cache only.
 - Installed packages look exactly as if pip had installed them, so `pip list`, `pip check` and `pip uninstall` work afterwards.
 - Nothing of a package is in place until all of it is: a failure leaves the packages as they were.
+
+```console
+$ orochi -m venv .venv
+$ .venv/bin/python -m orochi.install pylock.toml
+```
+
+For a project of uv, [`orochi.sync`](#projects-with-uv-orochisync) does this and the steps around it. `uv export --format pylock.toml --no-emit-project -o pylock.toml` writes the lock file on its own, for a computer without uv.
 
 | Option | Meaning |
 |---|---|
@@ -109,4 +154,4 @@ It does not resolve dependencies (the lock file is the list), and it does not in
 | pipx | `pipx install --python "$(command -v orochi)" black` |
 | virtualenv | `virtualenv -p "$(command -v orochi)" .venv` |
 | nox, tox | Give the path of `orochi` as the Python to use |
-| uv | `uv venv` and `uv run --no-project` work. Installing does not work yet (see above). |
+| uv | `uv add --no-sync`, `uv lock`, `uv venv` and `uv run --no-sync`, with [`orochi.sync`](#projects-with-uv-orochisync) to install. |

@@ -350,18 +350,20 @@ scripts:
 - pytest runs, with its rewriting of `assert` statements.
 - ty checks code against the packages of an environment:
   `uvx ty check --python .venv`.
-- uv makes environments (`uv venv`) and runs commands in them
-  (`uv run --no-project`). Its commands that install packages (`uv pip
-  install`, `uv sync`, `uv add`, `uv tool`) stop with `Unknown
-  implementation: orochi`, because uv computes the wheel tags of CPython,
-  PyPy, GraalPy and Pyston only. uv still locks a project, running on
-  CPython, and pip installs the lock into an orochi environment. pip reads
-  `pylock.toml` as an experimental feature; without `--format`, `uv export`
-  writes a `requirements.txt`:
+- uv manages a project and locks its dependencies, and
+  `python -m orochi.sync` installs them: it has uv bring `uv.lock` up to
+  date and make `.venv`, installs the locked packages and the project, and
+  removes what the lock file does not have:
 
-      uv lock
-      uv export --format pylock.toml --no-emit-project -o pylock.toml
-      .venv/bin/pip install -r pylock.toml
+      uv add --no-sync httpx
+      orochi -m orochi.sync
+      uv run --no-sync app.py
+
+  uv's own commands that install packages (`uv sync`, `uv pip install`,
+  `uv tool`) stop with `Unknown implementation: orochi`, because uv computes
+  the wheel tags of CPython, PyPy, GraalPy and Pyston only. The guide has
+  the options and limits of `orochi.sync`
+  (<https://i2y.github.io/orochi/guide/packages/>).
 
 - `python -m orochi.install` installs a `pylock.toml` without pip and
   without the network once its cache holds the files (below).

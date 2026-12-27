@@ -122,7 +122,7 @@ hide:
 
     ---
 
-    `venv`, pip, pytest and uv's lock files work. A built-in installer installs a `pylock.toml` without pip. Pydantic works too, because its core is built in.
+    `venv`, pip, pytest and [projects of uv](guide/packages.md#projects-with-uv-orochisync) work. A built-in installer installs a `pylock.toml` without pip. Pydantic works too, because its core is built in.
 
     [:lucide-arrow-right: Packages and tools](guide/packages.md)
 
