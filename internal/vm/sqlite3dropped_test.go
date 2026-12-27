@@ -172,9 +172,12 @@ with tempfile.TemporaryDirectory() as d:
         a.create_function("f", 0, lambda: 1)
         a.execute("create table t(a)"); a.execute("insert into t values (1), (2), (3)")
         b = sqlite3.connect(p, isolation_level=None)
-        a.execute("select a from t").fetchone()
+        # Dropped at once: a collection between two drops would leave the call
+        # no dropped cursor, and so no reason to collect.
+        dropped = [a.execute("select a from t"), Closes(a)]
+        dropped[0].fetchone()
         b.execute("insert into t values (4)")
-        Closes(a)
+        del dropped
         try: call(a)
         except sqlite3.ProgrammingError as e: print(i, e)
         else: print(i, "done")
