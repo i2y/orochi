@@ -146,9 +146,9 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
     `pyvenv.cfg` near the program and runs the `.pth` files of the `site-packages` directory
     under `sys.prefix`, if there is one, as `python` does without `-S`.
 - `Version()` returns the version of orochi that the program was built with, from the
-  program's build information: a release such as `v0.18.0`, a pseudo-version for a commit
+  program's build information: a release such as `v0.18.1`, a pseudo-version for a commit
   between releases, or `(devel)`. `sys.version` names it too, as
-  `3.15.3 (orochi v0.18.0) [Go go1.27.5]`.
+  `3.15.3 (orochi v0.18.1) [Go go1.27.5]`.
 
 ### Thread
 
@@ -893,7 +893,8 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   allocations of the host and of every interpreter count against it.
 - An allocation of 32 KiB or more that would not fit raises `MemoryError` at once, after a
   collection that frees what it can: the repetition of a `str`, `bytes` or a list, a huge `int`,
-  the growth of a list, `dict`, `set` or `bytearray`, the reading of a whole file. The tables and
+  the growth of a list, `dict`, `set` or `bytearray`, the output of an encoder or of
+  `marshal.dumps`, the reading of a whole file. The tables and
   windows of zstd are checked too (700 MB for a compressor of level 22): there the error is a
   `ZstdError` ("Allocation error : not enough memory"), as in CPython.
 - A structure that grows by small objects is found by the collections. When one leaves the memory
