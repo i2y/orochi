@@ -37,9 +37,12 @@ var (
 	// smallIntObject is the O of an int held in N (an exact int whose value
 	// fits in an int64). Every int that fits is held so, so each int value
 	// has one representation.
-	smallIntObject = &Object{}
+	smallIntObject = &smallIntHeader
 	// floatObject is the O of an exact float held in N (its IEEE bits).
-	floatObject = &Object{}
+	floatObject = &floatHeader
+
+	// Compiled code compares with the addresses of the two, which no load gives.
+	smallIntHeader, floatHeader Object
 )
 
 // NULL is C's NULL: the zero Value.

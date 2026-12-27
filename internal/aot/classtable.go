@@ -182,6 +182,11 @@ func (c *class) link(defs map[ast.StmtTy]*defInfo) {
 	c.collect(c.node.Body, defs)
 }
 
+// slotted reports whether c or one of its bases in the program has __slots__.
+func (c *class) slotted() bool {
+	return slices.ContainsFunc(c.mro, func(k *class) bool { return k.attrs["__slots__"] != nil })
+}
+
 // attr returns what is known of the attribute that c names, made when it is
 // not there yet.
 func (c *class) attr(name string) *attribute {

@@ -191,7 +191,11 @@ func TestAOTAttrRandom(t *testing.T) {
 				}
 			case 2: // several stores
 				s := storess[r.Intn(2)]
-				n := AOTStoreMembers(a.ts, s, obj, vals...)
+				until := len(vals)
+				if r.Intn(4) == 0 {
+					until = r.Intn(len(vals)) // the code stops before a later store
+				}
+				n := storeFieldsUntil(a.ts, s, obj, until, vals...)
 				stores += n
 				hist = append(hist, fmt.Sprintf("stores objs[%d] %v: %d", o, s.Members, n))
 				for i := range 2 {

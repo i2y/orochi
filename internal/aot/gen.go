@@ -703,6 +703,9 @@ type funcGen struct {
 
 	objects objectViews // what the code knows of the objects in the registers
 
+	fieldRuns map[int]*fieldRun // the stores of an __init__ that add attributes in a run (findRuns)
+	nruns     int
+
 	vars     map[string]string // declared variables: their Go types
 	params   map[string]bool
 	ntemps   map[string]int  // the temps of the instruction, by Go type
@@ -711,6 +714,7 @@ type funcGen struct {
 	nreloads int             // the instructions that use them
 	sites    map[[2]int]bool // the stops by instruction and kind
 	tail     bytes.Buffer    // the blocks after the code: stops, after-call and pending
+	exits    bytes.Buffer    // the functions of the stops of frameless code (exit)
 }
 
 func newFuncGen(g *generator, gf *genFunc) *funcGen {
@@ -1364,6 +1368,7 @@ func (fg *funcGen) generate() error {
 	if err := analyze(); err != nil {
 		return err
 	}
+	fg.findRuns()
 	for i := range fn.Params {
 		fg.params[fg.localName(i)] = true
 		if fg.flags[i] {
@@ -1457,7 +1462,7 @@ func (fg *funcGen) generate() error {
 	for _, q := range states {
 		fmt.Fprintf(&fg.tail, "s%d:\n", q)
 		if !fg.framed() {
-			fg.record(&fg.tail, "Before", q, fn.Instrs[q].Live, "")
+			fg.record(&fg.tail, "Before", fmt.Sprintf("s%d", q), q, fn.Instrs[q].Live, "")
 			continue
 		}
 		fg.writeState(&fg.tail, q, fn.Instrs[q].Live)

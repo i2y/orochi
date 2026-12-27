@@ -131,13 +131,15 @@ func (fg *funcGen) fastZero() string {
 
 // record writes to w the code that appends the record of the state at the
 // instruction pc and returns: before the instruction (Before), or at a call
-// whose callee stopped (AtCall). It has the bound locals, the registers temps
-// and what of the call is told to the record (calledFunc.record).
-func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32, call string) {
+// whose callee stopped (AtCall), at the label at. It has the bound locals, the
+// registers temps and what of the call is told to the record
+// (calledFunc.record).
+func (fg *funcGen) record(w *bytes.Buffer, method, at string, pc int, temps []int32, call string) {
+	var code, regs bytes.Buffer
 	if fg.g.opts.Counters {
-		fmt.Fprintf(w, "aotCountRecord(%d, %d, %t)\n", fg.gf.index, pc, method == "AtCall")
+		fmt.Fprintf(&code, "aotCountRecord(%d, %d, %t)\n", fg.gf.index, pc, method == "AtCall")
 	}
-	var regs bytes.Buffer
+	code.WriteString(fg.fieldsAt(pc))
 	regs.WriteString(call)
 	fg.writeLocals(&regs, pc, fg.dirty[pc])
 	for _, r := range temps {
@@ -148,11 +150,70 @@ func (fg *funcGen) record(w *bytes.Buffer, method string, pc int, temps []int32,
 		rec += ".Of(fn)"
 	}
 	if regs.Len() == 0 {
-		fmt.Fprintf(w, "%s\n", rec)
+		fmt.Fprintf(&code, "%s\n", rec)
 	} else {
-		fmt.Fprintf(w, "{\nrec := %s\n%s}\n", rec, regs.Bytes())
+		fmt.Fprintf(&code, "rec := %s\n%s", rec, regs.Bytes())
 	}
-	fmt.Fprintf(w, "%s\n", fg.fastReturn(fg.fastZero(), "Deopt"))
+	result := ""
+	if len(layouts[fg.fn.Return.Kind].vars) != 0 {
+		result = fg.fastZero() + ", "
+	}
+	fmt.Fprintf(w, "return %s%s\n", result, fg.exit(at, code.String()))
+}
+
+// exit writes the code that a stop runs last to a function of its own, whose
+// parameters are the variables that it reads, and returns the call. The
+// function itself stays small so: the Go compiler inlines next to nothing into
+// a function of more than 5000 nodes (inlineBigFunctionNodes), and the records
+// of the stops, which hardly ever run, are most of the code.
+func (fg *funcGen) exit(at, code string) string {
+	types := map[string]string{"fn": "*aotrt.Function"}
+	for i, p := range fg.fn.Params {
+		types[fg.localName(i)] = goType(p.Kind)
+	}
+	params, args := []string{"ts *aotrt.Thread"}, []string{"ts"}
+	for _, name := range goNames(code) {
+		typ := fg.vars[name]
+		if typ == "" {
+			typ = types[name]
+		}
+		if typ != "" && !slices.Contains(args, name) {
+			params, args = append(params, name+" "+typ), append(args, name)
+		}
+	}
+	name := "aotStop_" + fg.gf.id + "_" + at
+	fmt.Fprintf(&fg.exits, "//go:noinline\nfunc %s(%s) aotrt.Status {\n%sreturn aotrt.Deopt\n}\n\n", name, strings.Join(params, ", "), code)
+	return name + "(" + strings.Join(args, ", ") + ")"
+}
+
+// goNames returns the identifiers of the Go code that are no selectors.
+func goNames(code string) []string {
+	var names []string
+	for i := 0; i < len(code); {
+		c := code[i]
+		switch {
+		case c == '"' || c == '\'' || c == '`':
+			i++
+			for i < len(code) && code[i] != c {
+				if code[i] == '\\' && c != '`' {
+					i++
+				}
+				i++
+			}
+			i++
+		case c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9':
+			start := i
+			for i < len(code) && (code[i] == '_' || code[i] >= 'a' && code[i] <= 'z' || code[i] >= 'A' && code[i] <= 'Z' || code[i] >= '0' && code[i] <= '9') {
+				i++
+			}
+			if start == 0 || code[start-1] != '.' {
+				names = append(names, code[start:i])
+			}
+		default:
+			i++
+		}
+	}
+	return names
 }
 
 // recordReg writes the code that writes register r, of type t before the
@@ -225,7 +286,7 @@ func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
 			temps = append(temps, r)
 		}
 	}
-	fg.record(&fg.tail, "AtCall", pc, temps, callee.record())
+	fg.record(&fg.tail, "AtCall", callee.at("c", pc), pc, temps, callee.record())
 	res := callee.result()
 	if res == KindNever {
 		fg.line("%s", left)
@@ -364,4 +425,5 @@ func (fg *funcGen) assembleFast() {
 		fmt.Fprintf(w, "aotCountEnter(%d)\n", gf.index)
 	}
 	fg.writeCode(w)
+	w.Write(fg.exits.Bytes())
 }

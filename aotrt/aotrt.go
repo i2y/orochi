@@ -302,10 +302,10 @@ func Sqrt(ts *Thread, f *Frame, pc int, x float64) (r float64, ok bool) {
 }
 
 // Int returns the int v.
-func Int(v int64) Value { return vm.MakeInt(v) }
+func Int(v int64) Value { return vm.AOTInt(v) }
 
 // Float returns the float v.
-func Float(v float64) Value { return vm.MakeFloat(v) }
+func Float(v float64) Value { return vm.AOTFloat(v) }
 
 // Bool returns True or False.
 func Bool(v bool) Value {
@@ -490,22 +490,11 @@ func SubInt(a, b int64) (int64, bool) {
 
 // MulInt is a * b.
 func MulInt(a, b int64) (int64, bool) {
-	ua, ub := uint64(a), uint64(b)
-	if a < 0 {
-		ua = -ua
+	if uint64(a+1<<31)|uint64(b+1<<31) < 1<<32 { // both fit in 32 bits
+		return a * b, true
 	}
-	if b < 0 {
-		ub = -ub
-	}
-	hi, lo := bits.Mul64(ua, ub)
-	neg := (a < 0) != (b < 0)
-	if hi != 0 || lo > 1<<63 || lo == 1<<63 && !neg {
-		return 0, false
-	}
-	if neg {
-		return int64(-lo), true
-	}
-	return int64(lo), true
+	hi, lo := bits.Mul64(uint64(a), uint64(b))
+	return int64(lo), int64(hi)-a>>63&b-b>>63&a == int64(lo)>>63
 }
 
 // FloorDivInt is a // b, b not zero (long_div): ok is false for the most

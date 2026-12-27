@@ -154,6 +154,45 @@ print(total)
 	}
 }
 
+// TestFieldRuns checks which __init__ writes its attributes in one step: that of a
+// class with __slots__, or with a base that has them, finds them one by one.
+func TestFieldRuns(t *testing.T) {
+	m := genModule(t, "m", "m.py", `
+class Plain:
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+class Slots:
+    __slots__ = ("x", "y")
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+class Below(Slots):
+    def __init__(self, x: int, y: int):
+        self.x = x
+        self.y = y
+def f(n: int) -> int:
+    s = 0
+    for i in range(n):
+        p, q, r = Plain(i, 1), Slots(i, 2), Below(i, 3)
+        s += p.x + p.y + q.x + q.y + r.x + r.y
+    return s
+f(3)
+`)
+	src, err := Generate([]GenModule{m}, GenOptions{Package: "gen"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"Plain": 1, "Slots": 0, "Below": 0} {
+		_, code, ok := strings.Cut(string(src), "\nfunc aotFast_m_S"+name+"_0")
+		if code, _, _ = strings.Cut(code, "\n}\n"); !ok || !strings.Contains(code, "Store") {
+			t.Errorf("no code of the __init__ of %s:\n%s", name, src)
+		} else if n := strings.Count(code, "aotrt.Fields["); n != want {
+			t.Errorf("the __init__ of %s has %d runs of stores, want %d:\n%s", name, n, want, code)
+		}
+	}
+}
+
 // TestImportsUsed checks that the generated code uses each package that it
 // imports, also where the only code that needs one is that of a loop left out.
 func TestImportsUsed(t *testing.T) {

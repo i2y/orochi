@@ -217,6 +217,9 @@ func emitObjectStore(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 		fg.stopNow(StopAttr, pc)
 		return nil
 	}
+	if run := fg.fieldRuns[pc]; run != nil {
+		return fg.storeInRun(run, pc, in)
+	}
 	A := int(in.A)
 	v, k := fg.attribute(pc, A, fmt.Sprintf("{Kind: aotrt.MemberStore, Name: %q}", fg.co.Names[in.B]))
 	x := fg.temp("aotrt.Value")

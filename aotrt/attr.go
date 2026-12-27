@@ -65,7 +65,7 @@ const (
 	// MemberLoad: the value of the attribute Name (View.Load, LoadMember).
 	MemberLoad = vm.AOTMemberLoad
 	// MemberStore: a store of the attribute Name (View.Store, StoreMember,
-	// StoreMembers).
+	// Fields).
 	MemberStore = vm.AOTMemberStore
 	// MemberMethod: which of Funcs a call obj.Name(...) calls with obj as the
 	// first argument (View.Which: its index, or 1<<16 - 1 for none).
@@ -157,12 +157,33 @@ func StoreMember(ts *Thread, s *Site, v *View, k uint8, obj, x Value) bool {
 	return vm.AOTStoreMember(ts, s, v, k, obj, x)
 }
 
-// StoreMembers does the stores of all the members of s, each a MemberStore,
-// in their order with the values xs, and returns how many it did. When that
-// is less than all, the interpreter has to go on at the next one.
-func StoreMembers(ts *Thread, s *Site, obj Value, xs ...Value) int {
-	return vm.AOTStoreMembers(ts, s, obj, xs...)
+// Shape is the shape of the attributes of an object.
+type Shape = vm.AOTShape
+
+// Fields returns where the values go that the members of s, each a MemberStore,
+// add to obj, in their order, and the shape of obj after them, for FieldsDone. A
+// is an array of as many Values as s has members. No code may look at obj before
+// FieldsDone. The shape is nil when the code has to do the stores one after the
+// other (StoreField), and to call FieldsLearn after them.
+func Fields[A any](ts *Thread, s *Site, obj Value) (*A, *Shape) {
+	p, all := vm.AOTFields(ts, s, obj)
+	return (*A)(p), all
 }
+
+// FieldsDone gives obj the attributes whose values were written: those of Fields
+// but for the last left ones, those after a stop. The views of obj are not good
+// any more.
+func FieldsDone(obj Value, all *Shape, left int) { vm.AOTFieldsDone(obj, all, left) }
+
+// StoreField does the store of the member k of s. It returns false when the
+// interpreter has to do it; nothing happened then.
+func StoreField(ts *Thread, s *Site, k uint8, obj, x Value) bool {
+	return vm.AOTStoreField(ts, s, k, obj, x)
+}
+
+// FieldsLearn looks whether the stores of all the members of s have each added
+// an attribute to obj, so that Fields can say so the next time.
+func FieldsLearn(ts *Thread, s *Site, obj Value) { vm.AOTFieldsLearn(ts, s, obj) }
 
 // NewSite is a call of a class in compiled code: Class is the global that it
 // is, Init the compiled function of its __init__, or nil for a class that has
@@ -244,3 +265,16 @@ func OperatorResult(ts *Thread, op Op, a, b, r Value) Value {
 
 // IsNotImplemented reports whether v is NotImplemented.
 func IsNotImplemented(v Value) bool { return vm.AOTIsNotImplemented(v) }
+
+// exportBodies calls the methods that the generated code calls and that Go is to inline there. The export data of a package has the
+// body of a function of another package only when the package itself inlined it, and the generated code imports aotrt alone.
+func exportBodies(ts *Thread, obj Value) uint16 {
+	v := &ts.AOTViews()[0]
+	values := v.Values(obj)
+	if x := v.Load(values, 0); x.IsNULL() || !v.Store(values, 0, x) || v.Method(0).IsNULL() {
+		return v.Super(0)
+	}
+	return v.Which(0)
+}
+
+var _ = exportBodies

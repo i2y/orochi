@@ -963,10 +963,14 @@ func AOTSqrt(ts *ThreadState, frame *AOTFrame, pc int, x float64) (float64, bool
 
 // AOTAsInt returns the int that v holds, and whether v holds one (an int
 // held in a Value).
-func AOTAsInt(v Value) (int64, bool) { return int64(v.N), v.O == smallIntObject }
+func AOTAsInt(v Value) (int64, bool) { return int64(v.N), v.O == &smallIntHeader }
 
 // AOTAsFloat returns the float that v holds, and whether v is a float.
-func AOTAsFloat(v Value) (float64, bool) { return math.Float64frombits(v.N), v.O == floatObject }
+func AOTAsFloat(v Value) (float64, bool) { return math.Float64frombits(v.N), v.O == &floatHeader }
+
+// AOTInt and AOTFloat are MakeInt and MakeFloat.
+func AOTInt(i int64) Value     { return Value{N: uint64(i), O: &smallIntHeader} }
+func AOTFloat(f float64) Value { return Value{N: math.Float64bits(f), O: &floatHeader} }
 
 // AOTAsBool returns the bool that v is, and whether v is True or False.
 func AOTAsBool(v Value) (bool, bool) {
@@ -1432,10 +1436,10 @@ func AOTTupleLen(v Value) int64 { return int64(len(asTuple(v).ObItem)) }
 func AOTListItem(v Value, index int64) (Value, bool) {
 	items := asList(v).ObItem
 	i := int(index)
-	if i < 0 {
-		i += len(items)
-	}
 	if uint(i) < uint(len(items)) {
+		return items[i], true
+	}
+	if i += len(items); uint(i) < uint(len(items)) { // no index past the end gets here into the list
 		return items[i], true
 	}
 	return NULL, false
@@ -1445,10 +1449,10 @@ func AOTListItem(v Value, index int64) (Value, bool) {
 func AOTTupleItem(v Value, index int64) (Value, bool) {
 	items := asTuple(v).ObItem
 	i := int(index)
-	if i < 0 {
-		i += len(items)
-	}
 	if uint(i) < uint(len(items)) {
+		return items[i], true
+	}
+	if i += len(items); uint(i) < uint(len(items)) { // no index past the end gets here into the tuple
 		return items[i], true
 	}
 	return NULL, false
@@ -1460,8 +1464,8 @@ func AOTTupleItem(v Value, index int64) (Value, bool) {
 func AOTListSetItem(v Value, index int64, x Value) bool {
 	items := asList(v).ObItem
 	i := int(index)
-	if i < 0 {
-		i += len(items)
+	if uint(i) >= uint(len(items)) {
+		i += len(items) // no index past the end gets here into the list
 	}
 	if uint(i) < uint(len(items)) {
 		items[i] = x

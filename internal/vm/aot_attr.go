@@ -164,6 +164,7 @@ type aotViewCold struct {
 	next   uint8          // the view that the next new one replaces, when all are used
 	fails  uint8          // how often in a row a plan failed or replaced a view
 	skip   uint32         // so many misses make no plan
+	learns uint8          // how often AOTFieldsLearn has looked
 	// cell is the cell __class__ of the method whose super() the site asks
 	// about, and class what it held when the views were made: any code that
 	// has the cell can change it, and nothing tells.
@@ -180,7 +181,7 @@ type aotViewMore struct {
 	// not have leads to.
 	add [aotMembers]*instanceShape
 	// all is the shape after the stores of all the members, when each adds
-	// an attribute (AOTStoreMembers).
+	// an attribute (AOTFields).
 	all *instanceShape
 }
 
@@ -591,55 +592,6 @@ func (env *aotEnv) isInstance(ts *ThreadState, tp *TypeObject, g *AOTGlobal) uin
 	return aotNoIndex
 }
 
-// AOTStoreMembers does the stores of the members of the site s, all of them
-// AOTMemberStore, in their order, with the values xs: those of consecutive
-// store instructions of an __init__ between which nothing else happens. It
-// returns how many it did; when that is less than all, the interpreter goes
-// on at the next one. The views of obj are not good any more.
-func AOTStoreMembers(ts *ThreadState, s *AOTSite, obj Value, xs ...Value) int {
-	v := AOTViewHit(ts.AOTViews(), s, obj)
-	if v == nil {
-		v = AOTFindView(ts, s, obj)
-	}
-	more := v.more()
-	if more != nil && more.all != nil {
-		// Each store adds an attribute.
-		ext := instExtOf(obj, Py_TYPE(obj).layout)
-		if n := len(ext.shapeValues) + len(xs); n == more.all.count {
-			if n > cap(ext.shapeValues) {
-				values := make([]Value, len(ext.shapeValues), n)
-				copy(values, ext.shapeValues)
-				ext.shapeValues = values
-			}
-			ext.shapeValues = append(ext.shapeValues, xs...)
-			ext.shape = more.all
-			return len(xs)
-		}
-	}
-	for k, x := range xs {
-		// The attributes that the view knows keep their index when others are
-		// added.
-		if !v.Store(v.Values(obj), uint8(k), x) && !AOTStoreMember(ts, s, v, uint8(k), obj, x) {
-			return k
-		}
-	}
-	if more == nil {
-		return len(xs)
-	}
-	if ext, ok := instanceShapeStorage(obj); ok && len(xs) == len(s.Members) {
-		before := ext.shape
-		for range xs {
-			if before != nil {
-				before = before.parent
-			}
-		}
-		if before != nil && unsafe.Pointer(before) == v.shape && uint64(Py_TYPE(obj).TpVersionTag) == v.version {
-			more.all = ext.shape
-		}
-	}
-	return len(xs)
-}
-
 // AOTNewSite is a call of a class in compiled code: the class that the global
 // Class is, whose __init__ is the compiled function Init, or which has none
 // when Init is nil (the call has no arguments then).
@@ -677,6 +629,10 @@ type aotNewState struct {
 	version uint32 // the version of t for which that is so
 	t       *TypeObject
 	data    *aotDataInit // for a site with fields
+	// alloc makes the object with the room for its attributes in one piece
+	// (aotNewObjectOf), whose first shape is root; or nil.
+	alloc func(t *TypeObject, root *instanceShape) Value
+	root  *instanceShape
 }
 
 // AOTNew returns a new object of the class of s as the call of the class
@@ -687,6 +643,9 @@ func AOTNew(ts *ThreadState, s *AOTNewSite) Value {
 	t := aotNewType(ts, s)
 	if t == nil {
 		return NULL
+	}
+	if state := &ts.aotEnv.news[s.slot]; state.alloc != nil {
+		return state.alloc(t, state.root)
 	}
 	obj := PyType_GenericAlloc(ts, t, 0)
 	if s.Values > 0 {
@@ -750,6 +709,9 @@ func (env *aotEnv) findNew(ts *ThreadState, s *AOTNewSite) {
 		return
 	}
 	state.t, state.version = t, t.TpVersionTag
+	if state.alloc = aotNewObjectOf(t, s.Values); state.alloc != nil {
+		state.root = rootShapeOfType(t)
+	}
 }
 
 // AOTLoadMember returns the attribute that the member k of the site s asks

@@ -6,6 +6,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"testing"
+	"unsafe"
 )
 
 // The tests of the views of objects (aot_attr.go) do what generated code
@@ -593,7 +594,31 @@ func TestAOTViewIsInstanceOfFakeClass(t *testing.T) {
 	}
 }
 
-func TestAOTStoreMembers(t *testing.T) {
+// storeFields does the stores of the members of s as generated code does them
+// (AOTFields), and returns how many it did.
+func storeFields(ts *ThreadState, s *AOTSite, obj Value, xs ...Value) int {
+	return storeFieldsUntil(ts, s, obj, len(xs), xs...)
+}
+
+// storeFieldsUntil is storeFields for code that stops before the store n.
+func storeFieldsUntil(ts *ThreadState, s *AOTSite, obj Value, n int, xs ...Value) int {
+	if at, all := AOTFields(ts, s, obj); all != nil {
+		copy(unsafe.Slice((*Value)(at), len(xs)), xs[:n])
+		AOTFieldsDone(obj, all, len(xs)-n)
+		return n
+	}
+	for k, x := range xs[:n] {
+		if !AOTStoreField(ts, s, uint8(k), obj, x) {
+			return k
+		}
+	}
+	if n == len(xs) {
+		AOTFieldsLearn(ts, s, obj)
+	}
+	return n
+}
+
+func TestAOTFields(t *testing.T) {
 	framestressWithoutSweep(t)
 	// A garbage collection between two rounds makes the environment forget the
 	// shape that the stores before it made (aotEnv.drop), and the object after
@@ -623,7 +648,7 @@ class Sa:
 		}
 		for round := range 4 {
 			obj := a.eval(tt.expr)
-			if n := AOTStoreMembers(a.ts, site, obj, xs...); n != tt.n {
+			if n := storeFields(a.ts, site, obj, xs...); n != tt.n {
 				t.Fatalf("%s: round %d: %d stores, want %d", tt.expr, round, n, tt.n)
 			}
 			if tt.n < 3 {
@@ -640,7 +665,7 @@ class Sa:
 				}
 			}
 			// Again: the attributes are there now.
-			if n := AOTStoreMembers(a.ts, site, obj, xs[2], xs[1], xs[0]); n != 3 {
+			if n := storeFields(a.ts, site, obj, xs[2], xs[1], xs[0]); n != 3 {
 				t.Fatalf("%s: round %d: %d stores the second time", tt.expr, round, n)
 			}
 			if v := PyObject_GetAttrString(a.ts, obj, "x"); !Is(v, xs[2]) {
@@ -650,14 +675,14 @@ class Sa:
 	}
 	// The same names in another order, and a class changed in between.
 	a.run("p = P(); p.y = 0\n")
-	if n := AOTStoreMembers(a.ts, s, a.eval("p"), xs...); n != 3 {
+	if n := storeFields(a.ts, s, a.eval("p"), xs...); n != 3 {
 		t.Errorf("%d stores", n)
 	}
 	if got := a.attrs(a.eval("p"), []string{"x", "y", "z"}); got != "x=1 y=2 z=3 " {
 		t.Errorf("p: %s", got)
 	}
 	a.run("P.y = property(lambda self: 7)\n")
-	if n := AOTStoreMembers(a.ts, s, a.eval("P()"), xs...); n != 1 {
+	if n := storeFields(a.ts, s, a.eval("P()"), xs...); n != 1 {
 		t.Errorf("%d stores past a property, want 1", n)
 	}
 }
