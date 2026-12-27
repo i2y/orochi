@@ -99,7 +99,9 @@ type cjkOut struct {
 
 func (o *cjkOut) left() int { return len(o.buf) - o.pos }
 
-func (o *cjkOut) grow(needed int) {
+// grow makes room for needed more bytes, or by half when needed is negative. It
+// returns false with MemoryError set when there is not enough memory.
+func (o *cjkOut) grow(ts *ThreadState, needed int) bool {
 	if needed < 0 {
 		needed = 1
 	}
@@ -110,9 +112,13 @@ func (o *cjkOut) grow(needed int) {
 	if grow == 0 {
 		grow = 1
 	}
+	if largeRefused(ts, len(o.buf)+grow) {
+		return false
+	}
 	n := make([]byte, len(o.buf)+grow)
 	copy(n, o.buf)
 	o.buf = n
+	return true
 }
 
 func (o *cjkOut) require(n int) bool { return n >= 0 && n <= o.left() }

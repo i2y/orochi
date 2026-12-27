@@ -11,7 +11,8 @@
 // oem_encode and code_page_encode, as their codecs (the MBCS and code page
 // codecs of unicodeobject.c) are not translated. The module has no state
 // (m_size is 0). The decoders take a Go string, so
-// the bytes of the Py_buffer are copied into one (buffer_string): the str
+// the bytes of the Py_buffer are copied into one (buffer_string), unless they
+// are those of a bytes object or a str: the str
 // objects and exceptions that a decoder makes may share the memory of its
 // input, which the exporter of a buffer may change once it is released. A
 // str argument of a Py_buffer(accept={str, buffer}) parameter is a
@@ -396,9 +397,13 @@ func final_consumed(final int, consumed *int) *int {
 }
 
 // buffer_string is C's data->buf, data->len for a decoder: the bytes of
-// the buffer data as a Go string (a copy; see the header).
-func buffer_string(data *Py_buffer) string {
-	return string(data.Buf[:data.Len])
+// the buffer data as a Go string (a copy when they may change; see the header).
+// It returns false with MemoryError set when there is no memory for the copy.
+func buffer_string(ts *ThreadState, data *Py_buffer) (string, bool) {
+	if PyBytes_CheckExact(data.Obj) || PyUnicode_Check(data.Obj) {
+		return unsafe.String(unsafe.SliceData(data.Buf), data.Len), true
+	}
+	return copiedString(ts, data.Buf[:data.Len])
 }
 
 /* --- String codecs ------------------------------------------------------ */
@@ -475,7 +480,11 @@ _codecs.escape_decode
 
 func _codecs_escape_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring) Value {
-	decoded := PyBytes_DecodeEscape(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyBytes_DecodeEscape(ts, s,
 		errors, 0, cstring{})
 	return codec_tuple(decoded, data.Len)
 }
@@ -593,6 +602,9 @@ func _codecs_escape_encode_impl(ts *ThreadState, module, data Value,
 		// orochi: *p = '\0' and _PyBytes_Resize(&v, p): the result is a
 		// new bytes object of the p bytes written (a copy, which lets the
 		// 4*size bytes go, as the realloc of _PyBytes_Resize does).
+		if largeRefused(ts, p) {
+			return NULL
+		}
 		v = bytesCopy(buf[:p])
 	}
 
@@ -671,7 +683,11 @@ _codecs.utf_7_decode
 func _codecs_utf_7_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring, final int) Value {
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF7Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF7Stateful(ts, s,
 		errors,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -748,7 +764,11 @@ _codecs.utf_8_decode
 func _codecs_utf_8_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring, final int) Value {
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF8Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF8Stateful(ts, s,
 		errors,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -827,7 +847,11 @@ func _codecs_utf_16_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	byteorder := 0
 	/* This is overwritten unless final is true. */
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF16Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF16Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -906,7 +930,11 @@ func _codecs_utf_16_le_decode_impl(ts *ThreadState, module Value, data *Py_buffe
 	byteorder := -1
 	/* This is overwritten unless final is true. */
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF16Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF16Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -985,7 +1013,11 @@ func _codecs_utf_16_be_decode_impl(ts *ThreadState, module Value, data *Py_buffe
 	byteorder := 1
 	/* This is overwritten unless final is true. */
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF16Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF16Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -1081,7 +1113,11 @@ func _codecs_utf_16_ex_decode_impl(ts *ThreadState, module Value, data *Py_buffe
 	/* This is overwritten unless final is true. */
 	consumed := data.Len
 
-	decoded := PyUnicode_DecodeUTF16Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF16Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	if decoded.IsNULL() {
@@ -1164,7 +1200,11 @@ func _codecs_utf_32_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	byteorder := 0
 	/* This is overwritten unless final is true. */
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF32Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF32Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -1243,7 +1283,11 @@ func _codecs_utf_32_le_decode_impl(ts *ThreadState, module Value, data *Py_buffe
 	byteorder := -1
 	/* This is overwritten unless final is true. */
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF32Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF32Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -1322,7 +1366,11 @@ func _codecs_utf_32_be_decode_impl(ts *ThreadState, module Value, data *Py_buffe
 	byteorder := 1
 	/* This is overwritten unless final is true. */
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF32Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF32Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -1416,7 +1464,11 @@ _codecs.utf_32_ex_decode
 func _codecs_utf_32_ex_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring, byteorder int, final int) Value {
 	consumed := data.Len
-	decoded := PyUnicode_DecodeUTF32Stateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeUTF32Stateful(ts, s,
 		errors, &byteorder,
 		final_consumed(final, &consumed))
 	if decoded.IsNULL() {
@@ -1509,7 +1561,11 @@ _codecs.unicode_escape_decode
 func _codecs_unicode_escape_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring, final int) Value {
 	consumed := data.Len
-	decoded := _PyUnicode_DecodeUnicodeEscapeStateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := _PyUnicode_DecodeUnicodeEscapeStateful(ts, s,
 		errors,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -1598,7 +1654,11 @@ _codecs.raw_unicode_escape_decode
 func _codecs_raw_unicode_escape_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring, final int) Value {
 	consumed := data.Len
-	decoded := _PyUnicode_DecodeRawUnicodeEscapeStateful(ts, buffer_string(data),
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := _PyUnicode_DecodeRawUnicodeEscapeStateful(ts, s,
 		errors,
 		final_consumed(final, &consumed))
 	return codec_tuple(decoded, consumed)
@@ -1665,7 +1725,11 @@ _codecs.latin_1_decode
 
 func _codecs_latin_1_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring) Value {
-	decoded := PyUnicode_DecodeLatin1(ts, buffer_string(data), errors)
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeLatin1(ts, s, errors)
 	return codec_tuple(decoded, data.Len)
 }
 
@@ -1730,7 +1794,11 @@ _codecs.ascii_decode
 
 func _codecs_ascii_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring) Value {
-	decoded := PyUnicode_DecodeASCII(ts, buffer_string(data), errors)
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded := PyUnicode_DecodeASCII(ts, s, errors)
 	return codec_tuple(decoded, data.Len)
 }
 
@@ -1807,7 +1875,11 @@ func _codecs_charmap_decode_impl(ts *ThreadState, module Value, data *Py_buffer,
 		mapping = NULL
 	}
 
-	decoded = PyUnicode_DecodeCharmap(ts, buffer_string(data), mapping, errors)
+	s, ok := buffer_string(ts, data)
+	if !ok {
+		return NULL
+	}
+	decoded = PyUnicode_DecodeCharmap(ts, s, mapping, errors)
 	return codec_tuple(decoded, data.Len)
 }
 
@@ -1888,6 +1960,9 @@ _codecs.readbuffer_encode
 
 func _codecs_readbuffer_encode_impl(ts *ThreadState, module Value, data *Py_buffer,
 	errors cstring) Value {
+	if largeRefused(ts, data.Len) {
+		return NULL
+	}
 	result := bytesCopy(data.Buf[:data.Len]) // PyBytes_FromStringAndSize(data->buf, data->len)
 	return codec_tuple(result, data.Len)
 }

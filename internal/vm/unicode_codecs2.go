@@ -612,9 +612,19 @@ func _PyUnicode_EncodeUTF7(ts *ThreadState, str Value,
 	if len_ > maxSsize/8 {
 		return PyErr_NoMemory(ts)
 	}
-	out = make([]byte, 0, len_*8)
+	// orochi: a large output grows from the length of the str, as the worst case
+	// is far from the usual one and would count against the memory limit.
+	if len_*8 < memLargeAlloc {
+		out = make([]byte, 0, len_*8)
+	} else if out = bytesRoom(ts, nil, len_); out == nil {
+		return NULL
+	}
 
 	for i = 0; i < len_; i++ {
+		// A character takes 7 bytes at most: '+' and the 6 of two surrogates.
+		if out = bytesRoom(ts, out, 8); out == nil {
+			return NULL
+		}
 		ch := PyUnicode_READ(kind, data, i)
 
 		if inShift != 0 {
@@ -666,6 +676,9 @@ func _PyUnicode_EncodeUTF7(ts *ThreadState, str Value,
 			out = append(out, TO_BASE64(base64buffer>>(base64bits-6)))
 			base64bits -= 6
 		}
+	}
+	if out = bytesRoom(ts, out, 2); out == nil {
+		return NULL
 	}
 	if base64bits != 0 {
 		out = append(out, TO_BASE64(base64buffer<<(6-base64bits)))
@@ -1312,6 +1325,9 @@ func _PyUnicode_EncodeUTF32(ts *ThreadState, str Value,
 		return PyErr_NoMemory(ts)
 	}
 	nsize = len_ + b2i(byteorder == 0)
+	if largeRefused(ts, nsize*4) {
+		return NULL
+	}
 	v = make([]byte, nsize*4)
 
 	/* output buffer is 4-bytes aligned */
@@ -1386,6 +1402,9 @@ func _PyUnicode_EncodeUTF32(ts *ThreadState, str Value,
 			if moreunits >= (maxSsize-len(v))/4 {
 				/* integer overflow */
 				PyErr_NoMemory(ts)
+				goto error
+			}
+			if v = bytesRoom(ts, v, 4*moreunits); v == nil {
 				goto error
 			}
 			v = append(v, make([]byte, 4*moreunits)...) // _PyBytes_Resize
@@ -1637,6 +1656,9 @@ func _PyUnicode_EncodeUTF16(ts *ThreadState, str Value,
 		return PyErr_NoMemory(ts)
 	}
 	nsize = len_ + pairs + b2i(byteorder == 0)
+	if largeRefused(ts, nsize*2) {
+		return NULL
+	}
 	v = make([]byte, nsize*2)
 
 	/* output buffer is 2-bytes aligned */
@@ -1711,6 +1733,9 @@ func _PyUnicode_EncodeUTF16(ts *ThreadState, str Value,
 			if moreunits >= (maxSsize-len(v))/2 {
 				/* integer overflow */
 				PyErr_NoMemory(ts)
+				goto error
+			}
+			if v = bytesRoom(ts, v, 2*moreunits); v == nil {
 				goto error
 			}
 			v = append(v, make([]byte, 2*moreunits)...) // _PyBytes_Resize
@@ -2140,6 +2165,28 @@ func PyUnicode_DecodeUnicodeEscape(ts *ThreadState, s string,
 
 /* Return a Unicode-Escape string version of the Unicode object. */
 
+// escapedSize returns the number of bytes that PyUnicode_AsUnicodeEscapeString
+// makes of u, or PyUnicode_AsRawUnicodeEscapeString with raw.
+func escapedSize(u *StrObject, raw bool) int {
+	kind, data := PyUnicode_KIND(u), u.data
+	size := 0
+	for i := range PyUnicode_GET_LENGTH(u) {
+		switch ch := PyUnicode_READ(kind, data, i); {
+		case ch >= 0x10000:
+			size += 10
+		case ch >= 0x100:
+			size += 6
+		case raw || ch >= ' ' && ch < 127 && ch != '\\':
+			size++
+		case ch == '\\' || ch == '\t' || ch == '\n' || ch == '\r':
+			size += 2
+		default:
+			size += 4
+		}
+	}
+	return size
+}
+
 // PyUnicode_AsUnicodeEscapeString encodes the str unicode to
 // unicode-escape.
 func PyUnicode_AsUnicodeEscapeString(ts *ThreadState, unicode Value) Value {
@@ -2175,7 +2222,16 @@ func PyUnicode_AsUnicodeEscapeString(ts *ThreadState, unicode Value) Value {
 	if len_ > maxSsize/expandsize {
 		return PyErr_NoMemory(ts)
 	}
-	p := make([]byte, 0, expandsize*len_)
+	size := expandsize * len_
+	if size >= memLargeAlloc && allocTooLarge(size) {
+		// orochi: there may be enough memory for the size that it takes, as the
+		// worst case is far from the usual one.
+		size = escapedSize(u, false)
+		if largeRefused(ts, size) {
+			return NULL
+		}
+	}
+	p := make([]byte, 0, size)
 
 	for i = 0; i < len_; i++ {
 		ch := PyUnicode_READ(kind, data, i)
@@ -2398,7 +2454,16 @@ func PyUnicode_AsRawUnicodeEscapeString(ts *ThreadState, unicode Value) Value {
 	if len_ > maxSsize/expandsize {
 		return PyErr_NoMemory(ts)
 	}
-	p := make([]byte, 0, expandsize*len_)
+	size := expandsize * len_
+	if size >= memLargeAlloc && allocTooLarge(size) {
+		// orochi: there may be enough memory for the size that it takes, as the
+		// worst case is far from the usual one.
+		size = escapedSize(u, true)
+		if largeRefused(ts, size) {
+			return NULL
+		}
+	}
+	p := make([]byte, 0, size)
 
 	for pos = 0; pos < len_; pos++ {
 		ch := PyUnicode_READ(kind, data, pos)
@@ -2947,15 +3012,20 @@ func charmapencode_lookup(ts *ThreadState, c rune, mapping Value, replace *byte)
 }
 
 // charmapencode_resize grows the output *outobj to requiredsize bytes or
-// more. orochi: the output is a []byte whose length is the size of C's
+// more. It returns -1 with MemoryError set when there is not enough memory.
+// orochi: the output is a []byte whose length is the size of C's
 // bytes object.
-func charmapencode_resize(outobj *[]byte, outpos *int, requiredsize int) int {
+func charmapencode_resize(ts *ThreadState, outobj *[]byte, requiredsize int) int {
 	outsize := len(*outobj)
 	/* exponentially overallocate to minimize reallocations */
 	if requiredsize < 2*outsize {
 		requiredsize = 2 * outsize
 	}
-	*outobj = append(*outobj, make([]byte, requiredsize-outsize)...) // _PyBytes_Resize
+	buf := bytesRoom(ts, *outobj, requiredsize-outsize)
+	if buf == nil {
+		return -1
+	}
+	*outobj = append(buf, make([]byte, requiredsize-outsize)...) // _PyBytes_Resize
 	return 0
 }
 
@@ -2989,7 +3059,7 @@ func charmapencode_output(ts *ThreadState, c rune, mapping Value,
 			return enc_FAILED
 		}
 		if outsize < requiredsize {
-			if charmapencode_resize(outobj, outpos, requiredsize) != 0 {
+			if charmapencode_resize(ts, outobj, requiredsize) != 0 {
 				return enc_EXCEPTION
 			}
 		}
@@ -3007,7 +3077,7 @@ func charmapencode_output(ts *ThreadState, c rune, mapping Value,
 		if PyLong_Check(rep) {
 			requiredsize := *outpos + 1
 			if outsize < requiredsize {
-				if charmapencode_resize(outobj, outpos, requiredsize) != 0 {
+				if charmapencode_resize(ts, outobj, requiredsize) != 0 {
 					return enc_EXCEPTION
 				}
 			}
@@ -3018,7 +3088,7 @@ func charmapencode_output(ts *ThreadState, c rune, mapping Value,
 			repsize := PyBytes_GET_SIZE(rep)
 			requiredsize := *outpos + repsize
 			if outsize < requiredsize {
-				if charmapencode_resize(outobj, outpos, requiredsize) != 0 {
+				if charmapencode_resize(ts, outobj, requiredsize) != 0 {
 					return enc_EXCEPTION
 				}
 			}
@@ -3132,7 +3202,7 @@ func charmap_encoding_error(ts *ThreadState,
 			requiredsize = *respos + repsize
 			if requiredsize > outsize {
 				/* Make room for all additional bytes. */
-				if charmapencode_resize(res, respos, requiredsize) != 0 {
+				if charmapencode_resize(ts, res, requiredsize) != 0 {
 					return -1
 				}
 			}
@@ -3191,6 +3261,9 @@ func _PyUnicode_EncodeCharmap(ts *ThreadState, unicode Value,
 
 	/* allocate enough for a simple encoding without
 	   replacements, if we need more, we'll resize */
+	if largeRefused(ts, size) {
+		return NULL
+	}
 	res = make([]byte, size)
 	if size == 0 {
 		return PyBytes_FromStringAndSize("")

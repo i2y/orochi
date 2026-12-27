@@ -219,7 +219,9 @@ func multibytecodec_encerror(ts *ThreadState, codec *MultibyteCodec,
 	} else {
 		switch e {
 		case MBERR_TOOSMALL:
-			buf.out.grow(-1)
+			if !buf.out.grow(ts, -1) {
+				return -1
+			}
 			return 0 // retry it
 		case MBERR_TOOFEW:
 			reason = "incomplete multibyte sequence"
@@ -242,14 +244,16 @@ func multibytecodec_encerror(ts *ThreadState, codec *MultibyteCodec,
 			r = codec.encode(state, codec, PyUnicode_1BYTE_KIND, replchar,
 				&inpos, 1, &buf.out, 0)
 			if r == MBERR_TOOSMALL {
-				buf.out.grow(-1)
+				if !buf.out.grow(ts, -1) {
+					return -1
+				}
 				continue
 			}
 			break
 		}
 		if r != 0 {
-			if !buf.out.require(1) {
-				buf.out.grow(1)
+			if !buf.out.require(1) && !buf.out.grow(ts, 1) {
+				return -1
 			}
 			buf.out.outbyte(0, '?')
 			buf.out.advance(1)
@@ -311,8 +315,8 @@ func multibytecodec_encerror(ts *ThreadState, codec *MultibyteCodec,
 
 	retstrsize := PyBytes_GET_SIZE(retstr)
 	if retstrsize > 0 {
-		if !buf.out.require(retstrsize) {
-			buf.out.grow(retstrsize)
+		if !buf.out.require(retstrsize) && !buf.out.grow(ts, retstrsize) {
+			return -1
 		}
 		copy(buf.out.buf[buf.out.pos:], PyBytes_AS_STRING(retstr))
 		buf.out.advance(retstrsize)
@@ -437,6 +441,9 @@ func multibytecodec_encode(ts *ThreadState, codec *MultibyteCodec,
 		return PyBytes_FromStringAndSize("")
 	}
 
+	if largeRefused(ts, datalen*2+16) {
+		return NULL
+	}
 	buf := mbEncodeBuffer{
 		inobj: text,
 		inlen: datalen,
@@ -472,7 +479,7 @@ func multibytecodec_encode(ts *ThreadState, codec *MultibyteCodec,
 	if inpos_t != nil {
 		*inpos_t = buf.inpos
 	}
-	return PyBytes_FromStringAndSize(string(buf.out.buf[:buf.out.pos]))
+	return bytesFromSlice(buf.out.buf[:buf.out.pos])
 }
 
 // mbMakeTuple is make_tuple.
@@ -1001,6 +1008,9 @@ func mbidecoder_decode_impl(ts *ThreadState, selfV Value, input *Py_buffer, fina
 	if selfo.pendingsize == 0 {
 		wdata = data
 	} else {
+		if largeRefused(ts, size+selfo.pendingsize) {
+			return NULL
+		}
 		wdata = make([]byte, size+selfo.pendingsize)
 		copy(wdata, selfo.pending[:selfo.pendingsize])
 		copy(wdata[selfo.pendingsize:], data)
@@ -1190,6 +1200,9 @@ func mbstreamreader_iread(ts *ThreadState, selfV Value, method string, sizehint 
 		endoffile := len(cbytes) == 0
 
 		if selfo.pendingsize > 0 {
+			if largeRefused(ts, 2*(len(cbytes)+selfo.pendingsize)) { // ctr and its copy
+				return NULL
+			}
 			ctr := make([]byte, len(cbytes)+selfo.pendingsize)
 			copy(ctr, selfo.pending[:selfo.pendingsize])
 			copy(ctr[selfo.pendingsize:], cbytes)

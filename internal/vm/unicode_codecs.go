@@ -329,11 +329,17 @@ func utf8_encoder(ts *ThreadState, unicode *StrObject, error_handler _Py_error_h
 				i += (endpos - startpos - 1)
 
 			case _Py_ERROR_BACKSLASHREPLACE:
-				p = backslashreplace(p, unicode, startpos, endpos)
+				p = backslashreplace(ts, p, unicode, startpos, endpos, (size-endpos)*max_char_size)
+				if p == nil {
+					return nil, false
+				}
 				i += (endpos - startpos - 1)
 
 			case _Py_ERROR_XMLCHARREFREPLACE:
-				p = xmlcharrefreplace(p, unicode, startpos, endpos)
+				p = xmlcharrefreplace(ts, p, unicode, startpos, endpos, (size-endpos)*max_char_size)
+				if p == nil {
+					return nil, false
+				}
 				i += (endpos - startpos - 1)
 
 			case _Py_ERROR_SURROGATEESCAPE:
@@ -359,6 +365,12 @@ func utf8_encoder(ts *ThreadState, unicode *StrObject, error_handler _Py_error_h
 					return nil, false // goto error
 				}
 
+				// orochi: _PyBytesWriter_Prepare, with room for the characters
+				// that are left.
+				p = bytesRoom(ts, p, replacementSize(rep)+(size-newpos)*max_char_size)
+				if p == nil {
+					return nil, false
+				}
 				if PyBytes_Check(rep) {
 					p = append(p, PyBytes_AS_STRING(rep)...)
 				} else {
@@ -388,10 +400,23 @@ func utf8_encoder(ts *ThreadState, unicode *StrObject, error_handler _Py_error_h
 	return p, true
 }
 
+// replacementSize is the number of bytes of rep, the bytes or the ASCII str that
+// an error handler of an encoder returned.
+func replacementSize(rep Value) int {
+	if PyBytes_Check(rep) {
+		return PyBytes_GET_SIZE(rep)
+	}
+	return PyUnicode_GET_LENGTH(asStr(rep))
+}
+
 // backslashreplace appends the \x, \u or \U escapes of the code points
-// start to end of s to p.
-func backslashreplace(p []byte, s *StrObject, start, end int) []byte {
+// start to end of s to p and leaves room for rest more bytes. It returns nil with
+// MemoryError set when there is not enough memory.
+func backslashreplace(ts *ThreadState, p []byte, s *StrObject, start, end, rest int) []byte {
 	for i := start; i < end; i++ {
+		if p = bytesRoom(ts, p, 10); p == nil {
+			return nil
+		}
 		ch := PyUnicode_READ(int(s.kind), s.data, i)
 		switch {
 		case ch < 0x100:
@@ -404,18 +429,21 @@ func backslashreplace(p []byte, s *StrObject, start, end int) []byte {
 				Py_hexdigits[(ch>>12)&0xf], Py_hexdigits[(ch>>8)&0xf], Py_hexdigits[(ch>>4)&0xf], Py_hexdigits[ch&0xf])
 		}
 	}
-	return p
+	return bytesRoom(ts, p, rest)
 }
 
 // xmlcharrefreplace appends the XML character references (&#N;) of the
-// code points start to end of s to p.
-func xmlcharrefreplace(p []byte, s *StrObject, start, end int) []byte {
+// code points start to end of s to p, as backslashreplace does.
+func xmlcharrefreplace(ts *ThreadState, p []byte, s *StrObject, start, end, rest int) []byte {
 	for i := start; i < end; i++ {
+		if p = bytesRoom(ts, p, 10); p == nil {
+			return nil
+		}
 		p = append(p, '&', '#')
 		p = strconv.AppendInt(p, int64(PyUnicode_READ(int(s.kind), s.data, i)), 10)
 		p = append(p, ';')
 	}
-	return p
+	return bytesRoom(ts, p, rest)
 }
 
 // unicode_encode_ucs1 encodes unicode to Latin-1 (limit 256) or ASCII
@@ -433,7 +461,10 @@ func unicode_encode_ucs1(ts *ThreadState, unicode Value, errors cstring, limit r
 	if size == 0 {
 		return valueOf(emptyBytes)
 	}
-	str := make([]byte, 0, size)
+	if largeRefused(ts, size) {
+		return NULL
+	}
+	str := make([]byte, 0, size) // always with room for the characters that are left
 	for pos := 0; pos < size; {
 		ch := PyUnicode_READ(int(s.kind), s.data, pos)
 		// can we encode this?
@@ -469,11 +500,17 @@ func unicode_encode_ucs1(ts *ThreadState, unicode Value, errors cstring, limit r
 			pos = collend
 
 		case _Py_ERROR_BACKSLASHREPLACE:
-			str = backslashreplace(str, s, collstart, collend)
+			str = backslashreplace(ts, str, s, collstart, collend, size-collend)
+			if str == nil {
+				return NULL
+			}
 			pos = collend
 
 		case _Py_ERROR_XMLCHARREFREPLACE:
-			str = xmlcharrefreplace(str, s, collstart, collend)
+			str = xmlcharrefreplace(ts, str, s, collstart, collend, size-collend)
+			if str == nil {
+				return NULL
+			}
 			pos = collend
 
 		case _Py_ERROR_SURROGATEESCAPE:
@@ -501,6 +538,10 @@ func unicode_encode_ucs1(ts *ThreadState, unicode Value, errors cstring, limit r
 				return NULL
 			}
 
+			str = bytesRoom(ts, str, replacementSize(rep)+size-newpos)
+			if str == nil {
+				return NULL
+			}
 			if PyBytes_Check(rep) {
 				// Directly copy bytes result to output.
 				str = append(str, PyBytes_AS_STRING(rep)...)

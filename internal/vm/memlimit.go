@@ -266,6 +266,28 @@ func largeRefused(ts *ThreadState, nbytes int) bool {
 	return true
 }
 
+// bytesRoom returns the buffer b with room for n more bytes: b itself when it has
+// it, else a larger copy. When there is not enough memory for that it returns nil
+// with MemoryError set, which append does not.
+func bytesRoom(ts *ThreadState, b []byte, n int) []byte {
+	if n <= cap(b)-len(b) {
+		return b
+	}
+	return bytesGrow(ts, b, n)
+}
+
+// bytesGrow is bytesRoom for a buffer that has not enough room.
+func bytesGrow(ts *ThreadState, b []byte, n int) []byte {
+	size := max(len(b)+n, cap(b)+cap(b)/2)
+	if size > len(b)+n && size >= memLargeAlloc && allocTooLarge(size) {
+		size = len(b) + n
+	}
+	if largeRefused(ts, size) {
+		return nil
+	}
+	return append(make([]byte, 0, size), b...)
+}
+
 // copiedString returns a string of the bytes b, which may change, or false with
 // MemoryError set.
 func copiedString(ts *ThreadState, b []byte) (string, bool) {

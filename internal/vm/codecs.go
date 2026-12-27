@@ -29,6 +29,7 @@ package vm
 import (
 	"bytes"
 	"strings"
+	"unsafe"
 )
 
 // codecs_state is the codec state of an interpreter (CPython's struct
@@ -126,6 +127,9 @@ func normalizestring(ts *ThreadState, str string) Value {
 		return NULL
 	}
 
+	if largeRefused(ts, 2*len_) { // p and the str
+		return NULL
+	}
 	p := make([]byte, len_)
 	for i := 0; i < len_; i++ {
 		ch := str[i]
@@ -924,12 +928,15 @@ func _PyCodec_BackslashReplaceUnicodeEncodeError(ts *ThreadState, exc Value) Val
 	}
 	// orochi: the replacement is built in a []byte, then made a str
 	// (PyUnicode_New(ressize, 127) and its data).
+	if largeRefused(ts, ressize) {
+		return NULL
+	}
 	outp := make([]byte, 0, ressize)
 	for i := start; i < end; i++ {
 		c := PyUnicode_READ_CHAR(asStr(obj), i)
 		outp = codec_handler_write_unicode_hex(outp, c)
 	}
-	res := _PyUnicode_FromASCII(string(outp))
+	res := _PyUnicode_FromASCII(unsafe.String(unsafe.SliceData(outp), len(outp)))
 	return PyTuple_Pack(res.value(), PyLong_FromSsize_t(end))
 }
 
@@ -944,13 +951,16 @@ func _PyCodec_BackslashReplaceUnicodeDecodeError(ts *ThreadState, exc Value) Val
 
 	// orochi: the replacement is built in a []byte, then made a str
 	// (PyUnicode_New(4 * slen, 127) and its data).
+	if largeRefused(ts, 4*slen) {
+		return NULL
+	}
 	outp := make([]byte, 0, 4*slen)
 	p := PyBytes_AS_STRING(obj)
 	for i := start; i < end; i++ {
 		ch := p[i]
 		outp = append(outp, '\\', 'x', Py_hexdigits[(ch>>4)&0xf], Py_hexdigits[ch&0xf])
 	}
-	res := _PyUnicode_FromASCII(string(outp))
+	res := _PyUnicode_FromASCII(unsafe.String(unsafe.SliceData(outp), len(outp)))
 	return PyTuple_Pack(res.value(), PyLong_FromSsize_t(end))
 }
 
@@ -1019,6 +1029,9 @@ func PyCodec_NameReplaceErrors(ts *ThreadState, exc Value) Value {
 
 	// orochi: the replacement is built in a []byte, then made a str
 	// (PyUnicode_New(ressize, 127) and its data).
+	if largeRefused(ts, ressize) {
+		return NULL
+	}
 	outp := make([]byte, 0, ressize)
 	for i := start; i < imax; i++ {
 		c := PyUnicode_READ_CHAR(asStr(obj), i)
@@ -1031,7 +1044,7 @@ func PyCodec_NameReplaceErrors(ts *ThreadState, exc Value) Value {
 		}
 	}
 
-	res := _PyUnicode_FromASCII(string(outp))
+	res := _PyUnicode_FromASCII(unsafe.String(unsafe.SliceData(outp), len(outp)))
 	restuple := PyTuple_Pack(res.value(), PyLong_FromSsize_t(imax))
 	return restuple
 }
@@ -1158,6 +1171,9 @@ func _PyCodec_SurrogatePassUnicodeEncodeError(ts *ThreadState, exc Value) Value 
 
 		// orochi: the bytes are built in a []byte, then made a bytes
 		// object (PyBytes_FromStringAndSize(NULL, bytelength * slen)).
+		if largeRefused(ts, bytelength*slen) {
+			return NULL
+		}
 		outp := make([]byte, 0, bytelength*slen)
 		for i := start; i < end; i++ {
 			ch := PyUnicode_READ_CHAR(asStr(obj), i)
@@ -1283,6 +1299,9 @@ func _PyCodec_SurrogateEscapeUnicodeEncodeError(ts *ThreadState, exc Value) Valu
 
 	// orochi: the bytes are built in a []byte, then made a bytes object
 	// (PyBytes_FromStringAndSize(NULL, slen)).
+	if largeRefused(ts, slen) {
+		return NULL
+	}
 	outp := make([]byte, 0, slen)
 	for i := start; i < end; i++ {
 		ch := PyUnicode_READ_CHAR(asStr(obj), i)
