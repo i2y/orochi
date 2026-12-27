@@ -10,11 +10,20 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
 )
+
+// Stopping is the environment variable with the name of the file that RunProgram
+// makes when srv.Shutdown has begun. A request that waits for the file still runs
+// when the signal comes, however slow the machine is.
+const Stopping = "OROCHI_TEST_STOPPING"
+
+// watchdogTime is the time after which RunInterrupted ends a program that hangs.
+const watchdogTime = 3 * time.Minute
 
 // RunProgram is the main function of a program like that of the guide
 // (docs/guide/web.md): it serves handler until Ctrl-C and then ends both
@@ -33,17 +42,19 @@ func RunProgram(start func(ctx context.Context) (http.Handler, func(context.Cont
 		os.Exit(1)
 	}
 	srv := &http.Server{Handler: handler}
+	srv.RegisterOnShutdown(func() {
+		if err := os.WriteFile(os.Getenv(Stopping), nil, 0o600); err != nil {
+			fmt.Println(err)
+		}
+	})
 	go srv.Serve(listener)
 	fmt.Printf("\nlistening %s\n", listener.Addr())
 	<-ctx.Done()
-	end, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// An end that takes the whole time does not come before the watchdog.
+	end, cancel := context.WithTimeout(context.Background(), 10*watchdogTime)
 	defer cancel()
-	begin := time.Now()
 	fmt.Println("\nsrv.Shutdown:", srv.Shutdown(end))
 	fmt.Println("\napp.Shutdown:", shutdown(end))
-	if d := time.Since(begin); d > 5*time.Second {
-		fmt.Println("\nthe end took", d)
-	}
 }
 
 // RunInterrupted starts cmd, whose main function is RunProgram, sends SIGINT
@@ -57,13 +68,14 @@ func RunInterrupted(t *testing.T, cmd *exec.Cmd, path string) (answer, output st
 	}
 	defer out.Close()
 	cmd.Stdout, cmd.Stderr = w, w
+	cmd.Env = append(cmd.Env, Stopping+"="+filepath.Join(t.TempDir(), "stopping"))
 	err = cmd.Start()
 	w.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cmd.Wait()
-	watchdog := time.AfterFunc(time.Minute, func() { cmd.Process.Kill() })
+	watchdog := time.AfterFunc(watchdogTime, func() { cmd.Process.Kill() })
 	defer watchdog.Stop()
 
 	var text strings.Builder

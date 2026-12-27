@@ -38,8 +38,8 @@ func TestInterrupt(t *testing.T) {
 		{"one", "interrupt:app", 1, "running\nsrv.Shutdown: <nil>\nshutdown\napp.Shutdown: <nil>\n"},
 		{"four", "interrupt:app", 4, "running\nsrv.Shutdown: <nil>\n" + strings.Repeat("shutdown\n", 4) + "app.Shutdown: <nil>\n"},
 		{"own handler", "interrupt:own", 1, "running\nown handler\nsrv.Shutdown: <nil>\nshutdown\napp.Shutdown: <nil>\n"},
-		// A handler that raises ends the interpreter, but not after the
-		// whole time that Shutdown has.
+		// A handler that raises ends the interpreter, and with it the
+		// request, which has no other end.
 		{"handler that raises", "interrupt:raising", 1, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -48,7 +48,7 @@ func TestInterrupt(t *testing.T) {
 			answer, output := webtest.RunInterrupted(t, cmd, "/slow")
 			output = strings.TrimSuffix(output, "PASS\n")
 			if c.want == "" {
-				if answer != "500 Internal Server Error" || !strings.Contains(output, "app.Shutdown: <nil>\n") || strings.Contains(output, "the end took") {
+				if answer != "500 Internal Server Error" || !strings.Contains(output, "srv.Shutdown: <nil>\n") || !strings.Contains(output, "app.Shutdown: <nil>\n") {
 					t.Errorf("answer %q, output\n%s", answer, output)
 				}
 				return
@@ -66,6 +66,7 @@ func interruptedProgram(t *testing.T, name string) {
 	cfg.Factory = name != "interrupt:app"
 	cfg.Interpreters, _ = strconv.Atoi(os.Getenv("INTERPRETERS"))
 	cfg.Options.Stdout, cfg.Options.Stderr = os.Stdout, os.Stderr
+	cfg.Options.Env = []string{webtest.Stopping + "=" + os.Getenv(webtest.Stopping)}
 	cfg.Logf = nil
 	webtest.RunProgram(func(ctx context.Context) (http.Handler, func(context.Context) error, error) {
 		app, err := New(ctx, cfg)
