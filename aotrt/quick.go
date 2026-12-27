@@ -62,7 +62,8 @@ func QuickSetAdd(ts *Thread, set, v Value) bool {
 }
 
 // QuickAttr is the LoadAttr at pc of f of the object obj, where its inline
-// cache has the place of the value in the instance.
+// cache has the place of the value in the instance, or the attribute of the class
+// that obj is.
 func QuickAttr(f *Frame, pc int, obj Value) (v Value, ok bool) { return vm.AOTQuickAttr(f, pc, obj) }
 
 // QuickMethod is the LoadMethod at pc of f, where its inline cache has the

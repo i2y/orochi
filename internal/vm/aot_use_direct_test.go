@@ -133,3 +133,18 @@ func TestAOTUseDirect(t *testing.T) {
 		})
 	}
 }
+
+// TestAOTSmall checks that the interpreter does not call the compiled code of a
+// function that is too small for it, while compiled code does.
+func TestAOTSmall(t *testing.T) {
+	f := &AOTFunc{Small: true, Args: []AOTArg{AOTArgAny}, Entry: func(ts *ThreadState, fn *PyFunctionObject, args []Value) Value {
+		return MakeInt(args[0].smallInt() + 1)
+	}}
+	u := newUseTest(t, "f", f)
+	if n := u.call("calls(100)", "None") + u.call("list(map(f, [1, 2]))", "[2, 3]"); n != 0 {
+		t.Errorf("%d entries", n)
+	}
+	if aotDirectOff(u.code("f")) {
+		t.Error("compiled code cannot call it")
+	}
+}

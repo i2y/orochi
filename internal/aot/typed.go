@@ -1404,6 +1404,8 @@ type Function struct {
 
 	// loop is set for the typed form of a loop.
 	loop *Loop
+	// mod is the module, for what an instruction is expected to cost (cost.go).
+	mod *moduleInfo
 }
 
 // Stops returns the conditions that the compiled code of f tests at the

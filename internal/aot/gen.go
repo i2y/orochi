@@ -546,6 +546,9 @@ func (g *generator) file(bodies []byte, mods []GenModule) []byte {
 		if g.opts.OnlyLoops {
 			entry = "Start: func(*aotrt.Thread, *aotrt.Frame) int { return aotrt.LoopRefused }"
 		}
+		if !g.opts.OnlyLoops && fn.small() {
+			entry += ",\n\t\tSmall: true"
+		}
 		fmt.Fprintf(&b, "\t\t%s,\n%s\t}\n", entry, g.loopsOf(gf))
 		fmt.Fprintf(&b, "\taotrt.Register(&%s)\n", gf.funcVar())
 	}

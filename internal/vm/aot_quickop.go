@@ -8,7 +8,8 @@ package vm
 // orochi: none of this is CPython's.
 
 // AOTQuickAttr is the LOAD_ATTR at pc of an attribute that is a value in the
-// instance obj, as the inline cache of the instruction says.
+// instance obj, or one of the class obj, as the inline cache of the instruction
+// says.
 func AOTQuickAttr(frame *AOTFrame, pc int, obj Value) (v Value, ok bool) {
 	c := cacheAt(cast[PyCodeObject](frame.fExecutable), pc)
 	tp := Py_TYPE(obj)
@@ -27,6 +28,9 @@ func AOTQuickAttr(frame *AOTFrame, pc int, obj Value) (v Value, ok bool) {
 			v = ext.shapeValues[ce.index]
 			return v, !v.IsNULL()
 		}
+	}
+	if c.kind == cacheAttrClassObject {
+		return classLoadAttrCacheHit(obj, c)
 	}
 	return NULL, false
 }

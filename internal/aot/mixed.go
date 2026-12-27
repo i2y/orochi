@@ -2,6 +2,7 @@ package aot
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"slices"
 
@@ -239,7 +240,7 @@ func (c *candidate) analyzeMixed(compiles func(c *candidate) bool, all bool) *mi
 		}
 	}
 	if form.generic > 0 && !all {
-		if f := (&Function{Code: c.code, Instrs: res.instrs}); f.gain(rare, f.ownLoops()) < leastGain {
+		if f := (&Function{Code: c.code, Instrs: res.instrs, mod: c.unit.mi}); f.gain(rare, f.ownLoops()) < leastGain {
 			return nil
 		}
 	}
@@ -282,12 +283,13 @@ func (a *analysis) rareInstrs() []bool {
 }
 
 // What the compiled code of a function gains on the interpreter in one run of
-// an instruction, or loses (negative), in nanoseconds, as measured on an M4 Max
-// with functions of a few instructions. A move, a constant and a name are
+// an instruction, or loses (negative), in half nanoseconds, as measured on an M4
+// Max with functions of a few instructions; cost.go has the calls of Python code. A move, a constant and a name are
 // nothing in both, and a new container costs both the same.
 const (
 	gainEntry    = -15 // the call of the function
 	gainTyped    = 4   // arithmetic, a comparison, an item, an attribute, a jump back
+	gainUnknown  = 2   // one of these with a test of an operand of which nothing is known
 	gainJump     = 2   // a conditional jump
 	gainAny      = 1   // an operation on what can be any object (rules_any.go)
 	gainCall     = 12  // a call of a compiled function
@@ -296,7 +298,7 @@ const (
 	gainGeneric  = -3  // an instruction that the interpreter's code does
 	gainStep     = -4  // the step of an iterator of anything: the interpreter has ways of its own for those of enumerate, zip and dicts
 	gainAnyCall  = -6  // a call in it
-	gainPlain    = -10 // a call in it of a Python function, or of a method of anything
+	gainMethod   = -6  // the load of a method in it
 	gainLeave    = -80 // the interpreter goes on
 	leastGain    = 10  // below which the code is not worth its size
 	maxLoopTurns = 1000
@@ -310,9 +312,12 @@ func (f *Function) gain(rare []bool, own map[int]bool) float64 {
 	sum := float64(gainEntry)
 	for pc, times := range f.times(rare, own) {
 		if times > 0 { // reachable, too
-			gain := gainQuick
+			gain, ti := gainQuick, f.Instrs[pc]
 			if in := f.Code.Instrs[pc]; in.Op == bytecode.OpForIter || !f.quickMixed(pc) {
-				gain = f.Instrs[pc].gain(in)
+				gain = ti.gain(in)
+				if ti.info.Class == opGeneric && ti.rule == nil {
+					gain = cmp.Or(f.knownCost(pc), gain)
+				}
 			}
 			sum += float64(gain) * times
 		}
@@ -384,17 +389,10 @@ func (ti *Instr) gain(in bytecode.Instr) int {
 		switch in.Op {
 		case bytecode.OpForIter:
 			return gainStep
-		case bytecode.OpCall, bytecode.OpCallKw:
-			if self := ti.In[in.B+1].Type.Kind; self == KindSelf {
-				return gainPlain
-			}
-			switch ti.In[in.B].Type.Kind {
-			case KindFunc, KindDef, KindClass, KindBound:
-				return gainPlain
-			}
+		case bytecode.OpCall, bytecode.OpCallKw, bytecode.OpCallEx:
 			return gainAnyCall
-		case bytecode.OpCallEx:
-			return gainPlain
+		case bytecode.OpLoadMethod:
+			return gainMethod
 		}
 		return gainGeneric
 	case ti.info.Call != nil:
@@ -409,6 +407,8 @@ func (ti *Instr) gain(in bytecode.Instr) int {
 		return 0 // the call has it
 	case ti.ofAny():
 		return gainAny
+	case slices.Contains(ti.info.Stops, StopOperand):
+		return gainUnknown
 	}
 	switch in.Op {
 	case bytecode.OpNop, bytecode.OpMove, bytecode.OpLoadConst, bytecode.OpLoadInt, bytecode.OpLoadNone, bytecode.OpLoadCommonConstant, bytecode.OpLoadNull,

@@ -130,7 +130,7 @@ func TestReportRunsNoCode(t *testing.T) {
 	want := "app.py: 1 functions, 1 accepted\n" +
 		"app.py:6: f: accepted, frameless (x: int) -> int; reads helper.g; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1\n" +
 		"helper.py: 1 functions, 1 accepted\n" +
-		"helper.py:4: g: accepted, frameless (x: int) -> int; stops: int64 overflow 1\n"
+		"helper.py:4: g: accepted, frameless (x: int) -> int; stops: int64 overflow 1; small: only compiled code calls it\n"
 	if got := stdout.String(); got != want {
 		t.Errorf("-report printed\n%s\nwant\n%s", got, want)
 	}
@@ -356,8 +356,9 @@ print('path0', sys.path[0])
 print('file', __file__)
 `
 
-// pkgCompiled are functions whose compiled code the drivers run.
-var pkgCompiled = []string{"__main__.twice", "__main__.by_from", "__main__.raises_across", "arith.idiv", "arith.mul",
+// pkgCompiled are functions whose compiled code the drivers run: other compiled
+// code calls the small ones.
+var pkgCompiled = []string{"__main__.by_from", "__main__.raises_across", "arith.idiv", "arith.mul",
 	"geom.norm2", "pkg.sub.deep.depth", "pkg.impl.scale", "cyc_a.ping", "cyc_b.pong"}
 
 // checkCounts fails the test unless the compiled code of each of names ran,

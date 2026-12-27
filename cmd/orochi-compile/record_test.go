@@ -656,9 +656,9 @@ func TestTypes(t *testing.T) {
 			t.Errorf("compiled with the types of %s, the program ends with %s and differs from the interpreter\n%s\n%s", with, got.status,
 				lineDiff(clean(got.stdout), clean(want.stdout)), got.stderr)
 		}
-		names := []string{"kernels.add", "kernels.fib", "kernels.poly", "kernels.twice", "kernels.between", "kernels.mean"}
+		names := []string{"kernels.add", "kernels.fib", "kernels.poly", "kernels.mean"} // the others are small
 		if with == "ints" {
-			names = append(names, "kernels.dot", "kernels.scale", "kernels.bubble")
+			names = append(names, "kernels.dot", "kernels.bubble")
 		}
 		checkCounts(t, counts, names, func() { binary() })
 	}

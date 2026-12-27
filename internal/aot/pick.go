@@ -314,7 +314,7 @@ func finishPickUnits(units []*pickUnit) {
 				Name: c.def.name, QualName: c.def.qualname, Filename: unit.rep.Filename,
 				FirstLineNo: c.code.FirstLineNo, Code: c.code,
 				Params: c.params, Return: c.ret, Locals: c.res.locals,
-				Instrs: c.res.instrs, Globals: c.res.globals, Callees: c.res.callees,
+				Instrs: c.res.instrs, Globals: c.res.globals, Callees: c.res.callees, mod: unit.mi,
 			}
 			c.def.verdict.Accepted = true
 			c.def.verdict.Func = c.fn

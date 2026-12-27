@@ -339,7 +339,7 @@ func makeLoop(whole *analysis, flow *codeFlow, header int, back []int, state []a
 	c := whole.cand
 	f := &Function{
 		Name: c.def.name, QualName: c.code.QualName, Filename: c.unit.rep.Filename, FirstLineNo: c.code.FirstLineNo,
-		Code: code, Locals: res.locals, Instrs: res.instrs, Globals: res.globals, Callees: res.callees,
+		Code: code, Locals: res.locals, Instrs: res.instrs, Globals: res.globals, Callees: res.callees, mod: whole.mod,
 	}
 	l := &Loop{Func: f, Key: FuncKey{c.code.QualName, c.code.FirstLineNo}, Header: header, Back: back, Line: a.line(header), firstName: a.firstName, module: c.code == whole.mod.code}
 	f.loop = l

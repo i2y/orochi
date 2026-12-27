@@ -250,9 +250,9 @@ func (f *Function) successors(pc int) []int {
 }
 
 // What an instruction of compiled code saves or costs (negative) against the
-// interpreter, in nanoseconds, as measured. One in its generic form costs more
-// than in the interpreter, since the registers are written to the frame and
-// taken out of it again.
+// interpreter, in half nanoseconds, as measured. One in its generic form costs
+// more than in the interpreter, since the registers are written to the frame and
+// taken out of it again; cost.go has those that run Python code.
 const (
 	savedMove    = 0   // of a register, a constant or a name that is known
 	savedTyped   = 4   // arithmetic, a comparison, an item, an attribute, a jump
@@ -360,6 +360,8 @@ func (l *Loop) saves() int {
 		switch op := f.Code.Instrs[pc].Op; {
 		case ti.info.Class == opLeave:
 			saved = savedLeave
+		case ti.info.Class == opGeneric && ti.rule == nil && f.knownCost(pc) != 0:
+			saved = f.knownCost(pc)
 		case op == bytecode.OpForIter && f.quick(pc):
 			saved = savedIter
 		case f.quick(pc):

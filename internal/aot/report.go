@@ -120,7 +120,8 @@ func (r *Report) Verdict(qualname string) *Verdict {
 
 // Format writes the report: a line per def, with the accepted functions'
 // signatures, globals and stops, and the rejected ones' reasons. A function
-// that is compiled without a frame of the interpreter is "frameless". The
+// that is compiled without a frame of the interpreter is "frameless", and one
+// whose compiled code the interpreter does not call is "small". The
 // loops that can be compiled on their own follow their function, those of the
 // module's code and of lambdas the last def: the interpreter enters them in a
 // function that is rejected too.
@@ -189,6 +190,9 @@ func (r *Report) Format(w io.Writer) {
 		}
 		if v.Interpreted > 0 {
 			fmt.Fprintf(w, "; interpreted: %d, [%s] line %d: %s", v.Interpreted, v.Reason, v.At, v.Message)
+		}
+		if f.small() {
+			fmt.Fprint(w, "; small: only compiled code calls it")
 		}
 		fmt.Fprintln(w)
 		loops(v.QualName)

@@ -344,7 +344,7 @@ func TestGenericOverrides(t *testing.T) {
 	const src = overrides + `
 def f(a: Shape, n: int):
     import sys
-    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17
+    s = n * 3 + n * 5 - n * 7 + n * 11 - n * 13 + n * 17 - n * 19 + n * 23 - n * 29 + n * 31
     return s + a.area() + a.name()
 `
 	rep := mustPick(t, src)

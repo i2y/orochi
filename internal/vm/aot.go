@@ -118,6 +118,9 @@ type AOTFunc struct {
 	// names that it reads (AOTReady), or nil when there are none. It is
 	// registered.
 	Closure *AOTClosure
+	// Small says that a call of Entry by the interpreter takes longer than to
+	// interpret the function: only compiled code calls it.
+	Small bool
 
 	slot int // its index in aotEnv.funcs; 0 before AOTRegister
 }
@@ -176,6 +179,9 @@ func aotBind(co *PyCodeObject) {
 // setAOT makes f, which may be nil, the compiled function of co.
 func (co *PyCodeObject) setAOT(f *AOTFunc) {
 	co.coAOT = f
+	if f != nil && f.Small && !aotKeep.Load() {
+		co.coAOTEntry = aotEntryOff
+	}
 	co.setExactArgs()
 }
 
@@ -590,12 +596,12 @@ func aotEnterGeneric(ts *ThreadState, frame *_PyInterpreterFrame, pc int, fn *Py
 // (_PyFunction_Vectorcall) with the positional arguments args. ok is false
 // when an entry guard fails: the interpreter makes the call.
 //
-// The entry gets a copy of args, as the indirect call of vectorcallStack
-// does. It is called through a func value, which Go's escape analysis does
-// not see into: args itself would escape, and with it the argument array of
-// every Go caller of _PyFunction_Vectorcall (the []Value literals of the
-// slot wrappers, of map, of sorted's key and so on), which would then be
-// allocated on the heap whether the callee is compiled or not.
+// The entry gets a copy of args, in the thread's buffer (aotArgs). It is called
+// through a func value, which Go's escape analysis does not see into: args
+// itself would escape, and with it the argument array of every Go caller of
+// _PyFunction_Vectorcall (the []Value literals of the slot wrappers, of map, of
+// sorted's key and so on), which would then be allocated on the heap whether the
+// callee is compiled or not.
 func aotVectorcall(ts *ThreadState, fn *PyFunctionObject, args []Value) (res Value, ok bool) {
 	if len(args) != fn.funcCode.coArgcount {
 		return NULL, false
@@ -604,7 +610,10 @@ func aotVectorcall(ts *ThreadState, fn *PyFunctionObject, args []Value) (res Val
 		aotNoteRefused(ts, fn.funcCode)
 		return NULL, false
 	}
-	res = aotEnter(ts, fn, slices.Clone(args))
+	own := aotArgs(ts, len(args))
+	copy(own, args)
+	res = aotEnter(ts, fn, own)
+	clear(own)
 	if aotIsRefused(res) {
 		aotNoteRefused(ts, fn.funcCode)
 		return NULL, false

@@ -1,5 +1,5 @@
 main.py: 18 functions, 17 accepted
-main.py:25: twice: accepted, frameless (x: int) -> int; stops: int64 overflow 1
+main.py:25: twice: accepted, frameless (x: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 main.py:29: by_from: accepted, frameless (a: int, b: int) -> int; reads mul; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 main.py:33: by_alias: accepted, frameless (a: int, b: int) -> int; reads plus; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 main.py:37: by_attr: accepted, frameless (x: float, y: float) -> float; reads geom.norm2; stops: NaN 1, recursion limit or pending work at a call 1, callee stopped 1
@@ -14,26 +14,26 @@ main.py:69: loop_attr: accepted, frameless (n: int) -> int; reads geom.area,poke
 main.py:71: loop_attr: loop compiled: 13 instructions typed, 0 generic
 main.py:76: kern_calls: accepted, frameless (a: int, x: float, p: bool) -> float; reads kern.ab,at2,eq_none,fl,hi,lo,lt_bool,lt_mixed; stops: NaN 5, recursion limit or pending work at a call 8, callee stopped 8
 main.py:87: kern_here: accepted, frameless (a: int, x: float, p: bool) -> bool
-main.py:96: by_variable: accepted, frameless (x: float) -> float; reads R settings; stops: NaN 2, global of another type 2
-main.py:100: by_constant: accepted, frameless (n: int) -> int; reads DEPTH TOP settings; stops: int64 overflow 3, global of another type 3
+main.py:96: by_variable: accepted, frameless (x: float) -> float; reads R settings; stops: NaN 2, global of another type 2; small: only compiled code calls it
+main.py:100: by_constant: accepted, frameless (n: int) -> int; reads DEPTH TOP settings; stops: int64 overflow 3, global of another type 3; small: only compiled code calls it
 main.py:104: bumps: accepted, frameless (n: int) -> int; reads settings.bump; stops: int64 overflow 1, global of another type 2, recursion limit or pending work at a call 1, callee stopped 1
-main.py:111: any_variable: accepted, frameless () -> object; reads settings
+main.py:111: any_variable: accepted, frameless () -> object; reads settings; small: only compiled code calls it
 back.py: 1 functions, 1 accepted
 back.py:9: via_main: accepted, frameless (x: int) -> int; reads main.twice; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 cyc_a.py: 1 functions, 1 accepted
 cyc_a.py:7: ping: accepted, frameless (n: int) -> int; reads cyc_b.pong; stops: int64 overflow 2, recursion limit or pending work at a call 1, callee stopped 1
 geom.py: 4 functions, 4 accepted
 geom.py:7: norm2: accepted, frameless (x: float, y: float) -> float; reads math.sqrt; stops: math domain or range error 1, NaN 3
-geom.py:11: hook: accepted, frameless (x: int) -> int
+geom.py:11: hook: accepted, frameless (x: int) -> int; small: only compiled code calls it
 geom.py:15: poke: accepted, frameless (x: int) -> int; reads hook; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
-geom.py:19: area: accepted, frameless (i: int) -> int; stops: int64 overflow 1
+geom.py:19: area: accepted, frameless (i: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 geom2.py: 2 functions, 2 accepted
-geom2.py:5: norm2: accepted, frameless (x: float, y: float) -> float; stops: NaN 1
-geom2.py:9: area: accepted, frameless (i: int) -> int; stops: int64 overflow 1
+geom2.py:5: norm2: accepted, frameless (x: float, y: float) -> float; stops: NaN 1; small: only compiled code calls it
+geom2.py:9: area: accepted, frameless (i: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 kern.py: 9 functions, 9 accepted
-kern.py:7: eq_none: accepted, frameless (x: int) -> bool
-kern.py:11: lt_bool: accepted, frameless (p: bool, a: int) -> bool
-kern.py:15: lt_mixed: accepted, frameless (a: int, x: float) -> bool
+kern.py:7: eq_none: accepted, frameless (x: int) -> bool; small: only compiled code calls it
+kern.py:11: lt_bool: accepted, frameless (p: bool, a: int) -> bool; small: only compiled code calls it
+kern.py:15: lt_mixed: accepted, frameless (a: int, x: float) -> bool; small: only compiled code calls it
 kern.py:19: lo: accepted, frameless (a: int, b: int) -> int; reads min
 kern.py:23: hi: accepted, frameless (x: float, y: float) -> float; reads max
 kern.py:27: ab: accepted, frameless (a: int) -> int; reads abs; stops: int64 overflow 1
@@ -41,10 +41,10 @@ kern.py:31: fl: accepted, frameless (a: int) -> int; reads math.floor
 kern.py:35: sq: accepted, frameless (x: float) -> float; reads math.sqrt; stops: math domain or range error 1
 kern.py:39: at2: accepted, frameless (x: float, y: float) -> float; reads math.atan2; stops: math domain or range error 1
 names.py: 18 functions, 18 accepted
-names.py:15: Box.__init__: accepted, frameless (self: names:Box, v: int) -> None; stops: attribute for the interpreter 1
-names.py:18: Box.get: accepted, frameless (self: names:Box) -> int; stops: int64 overflow 1, attribute for the interpreter 1, attribute of another type 1
-names.py:22: change: accepted, frameless (xs: list[int]) -> int; stops: int64 overflow 1, index out of range 1, item of another type 1
-names.py:26: target: accepted, frameless (a: int) -> int; stops: int64 overflow 1
+names.py:15: Box.__init__: accepted, frameless (self: names:Box, v: int) -> None; stops: attribute for the interpreter 1; small: only compiled code calls it
+names.py:18: Box.get: accepted, frameless (self: names:Box) -> int; stops: int64 overflow 1, attribute for the interpreter 1, attribute of another type 1; small: only compiled code calls it
+names.py:22: change: accepted, frameless (xs: list[int]) -> int; stops: int64 overflow 1, index out of range 1, item of another type 1; small: only compiled code calls it
+names.py:26: target: accepted, frameless (a: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 names.py:30: func: accepted, frameless (xs: list[int]) -> int; reads change target; stops: recursion limit or pending work at a call 2, callee stopped 2
 names.py:34: attr: accepted, frameless (xs: list[int]) -> int; reads change geom.area; stops: recursion limit or pending work at a call 2, callee stopped 2
 names.py:38: builtin: accepted, frameless (xs: list[int]) -> int; reads abs change; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
@@ -69,25 +69,25 @@ rejects.py: 5 functions, 2 accepted
 rejects.py:5: bad: rejected [global] line 6: the global eval is not an accepted function, math or a supported builtin
 rejects.py:9: worse: rejected [callee-rejected] line 10: calls rejects:bad, which is not accepted (global: the global eval is not an accepted function, math or a supported builtin)
 rejects.py:17: fail: rejected [unsupported-op] line 18: raise or assert (Raise)
-rejects.py:21: checked: accepted, frameless (x: int) -> int; stops: path that raises 2
+rejects.py:21: checked: accepted, frameless (x: int) -> int; stops: path that raises 2; small: only compiled code calls it
 rejects.py:28: recovers: accepted, frameless (x: int) -> int; reads checked; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 twin_a.py: 2 functions, 2 accepted
-twin_a.py:4: f: accepted, frameless (x: int) -> int; stops: int64 overflow 1
+twin_a.py:4: f: accepted, frameless (x: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 twin_a.py:8: g: accepted, frameless (x: int) -> int; reads f; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 twin_b.py: 2 functions, 2 accepted
-twin_b.py:4: f: accepted, frameless (x: int) -> int; stops: int64 overflow 1
+twin_b.py:4: f: accepted, frameless (x: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 twin_b.py:8: g: accepted, frameless (x: int) -> int; reads f; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
 pkg/__init__.py: 0 functions, 0 accepted
 pkg/sub/__init__.py: 1 functions, 1 accepted
-pkg/sub/__init__.py:5: level: accepted, frameless (n: int) -> int; stops: int64 overflow 1
+pkg/sub/__init__.py:5: level: accepted, frameless (n: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 pkg/sub/deep.py: 1 functions, 1 accepted
-pkg/sub/deep.py:4: depth: accepted, frameless (n: int) -> int; stops: int64 overflow 1
+pkg/sub/deep.py:4: depth: accepted, frameless (n: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 arith.py: 3 functions, 3 accepted
-arith.py:4: add: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1
-arith.py:8: mul: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1
-arith.py:12: idiv: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1, zero divisor 1
+arith.py:4: add: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
+arith.py:8: mul: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
+arith.py:12: idiv: accepted, frameless (a: int, b: int) -> int; stops: int64 overflow 1, zero divisor 1; small: only compiled code calls it
 settings.py: 1 functions, 1 accepted
-settings.py:10: bump: accepted, frameless (n: int) -> int; reads count; stops: int64 overflow 1, global of another type 2
+settings.py:10: bump: accepted, frameless (n: int) -> int; reads count; stops: int64 overflow 1, global of another type 2; small: only compiled code calls it
 limits.py: 0 functions, 0 accepted
 lzy.py: 6 functions, 6 accepted
 lzy.py:10: by_attr: accepted, frameless (x: int) -> int; reads lzy_mod.inc; stops: int64 overflow 1, recursion limit or pending work at a call 1, callee stopped 1
@@ -101,12 +101,12 @@ cyc_b.py: 2 functions, 2 accepted
 cyc_b.py:7: pong: accepted, frameless (n: int) -> int; reads ping; stops: int64 overflow 2, recursion limit or pending work at a call 1, callee stopped 1
 cyc_b.py:13: pong_attr: accepted, frameless (n: int) -> int; reads cyc_a.ping pong; stops: int64 overflow 1, recursion limit or pending work at a call 2, callee stopped 2
 pkg/impl.py: 1 functions, 1 accepted
-pkg/impl.py:1: scale: accepted, frameless (x: float, k: float) -> float; stops: NaN 1
+pkg/impl.py:1: scale: accepted, frameless (x: float, k: float) -> float; stops: NaN 1; small: only compiled code calls it
 lzy_mod.py: 2 functions, 2 accepted
-lzy_mod.py:6: inc: accepted, frameless (x: int) -> int; stops: int64 overflow 1
-lzy_mod.py:10: twice: accepted, frameless (x: int) -> int; stops: int64 overflow 1
+lzy_mod.py:6: inc: accepted, frameless (x: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
+lzy_mod.py:10: twice: accepted, frameless (x: int) -> int; stops: int64 overflow 1; small: only compiled code calls it
 lzy_bad.py: 1 functions, 1 accepted
-lzy_bad.py:6: f: accepted, frameless (x: int) -> int
+lzy_bad.py:6: f: accepted, frameless (x: int) -> int; small: only compiled code calls it
 unfollowed imports:
 main.py:9: __main__: import sys not followed (builtin)
 geom.py:4: geom: import math not followed (builtin)
