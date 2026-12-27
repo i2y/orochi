@@ -816,8 +816,8 @@ func aotFast_forms_Sfib(ts *aotrt.Thread, room int, l0_n int64) (int64, aotrt.St
 	return l0_n, aotrt.Returned
 L5:
 	t3i = 1
-	xi, ok = aotrt.SubInt(l0_n, t3i)
-	if !ok {
+	xi = l0_n - t3i
+	if xi > l0_n {
 		goto s8
 	}
 	t3i = xi
@@ -830,8 +830,8 @@ L5:
 	}
 	t4i = xi
 	t3i = 2
-	xi, ok = aotrt.SubInt(l0_n, t3i)
-	if !ok {
+	xi = l0_n - t3i
+	if xi > l0_n {
 		goto s13
 	}
 	t3i = xi
@@ -1188,8 +1188,8 @@ L5:
 	goto L5
 L10:
 	t4i = 1
-	xi, ok = aotrt.AddInt(l1_n, t4i)
-	if !ok {
+	xi = l1_n + t4i
+	if xi < l1_n {
 		goto s11
 	}
 	l1_n = xi
@@ -1286,7 +1286,9 @@ func aotFast_forms_Sdouble(ts *aotrt.Thread, room int, l0_xs aotrt.Value) aotrt.
 		t6v    aotrt.Value
 		ok     bool
 		x0i    int64
+		x0l    []aotrt.Value
 		x0v    aotrt.Value
+		x1i    int64
 		xi     int64
 	)
 	_ = l1_i
@@ -1303,7 +1305,9 @@ func aotFast_forms_Sdouble(ts *aotrt.Thread, room int, l0_xs aotrt.Value) aotrt.
 	_ = t6v
 	_ = ok
 	_ = x0i
+	_ = x0l
 	_ = x0v
+	_ = x1i
 	_ = xi
 	t6v = l0_xs
 	t4i = aotrt.ListLen(t6v)
@@ -1321,25 +1325,30 @@ L9:
 	l1_iok = true
 	t2nx += t2sp
 	t2ln--
-	x0v, ok = aotrt.ListItem(l0_xs, l1_i)
+	x0l = aotrt.ListItems(l0_xs)
+	x0i = aotrt.Index(l1_i, len(x0l))
+	if uint64(x0i) >= uint64(len(x0l)) {
+		goto s10
+	}
+	x0v = x0l[x0i]
+	x1i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s10
 	}
-	x0i, ok = aotrt.AsInt(x0v)
-	if !ok {
-		goto s10
-	}
-	t3i = x0i
+	t3i = x1i
 	t4i = 2
-	xi, ok = aotrt.MulInt(t3i, t4i)
-	if !ok {
+	xi = t3i * t4i
+	if uint64(t3i+4611404543450677248) > 9222809086901354496 {
 		goto s12
 	}
 	t3i = xi
 	t4v = l0_xs
-	if !aotrt.ListSetItem(t4v, l1_i, aotrt.Int(t3i)) {
+	x0l = aotrt.ListItems(t4v)
+	x0i = aotrt.Index(l1_i, len(x0l))
+	if uint64(x0i) >= uint64(len(x0l)) {
 		goto s14
 	}
+	x0l[x0i] = aotrt.Int(t3i)
 	if aotrt.Breaker(ts) {
 		goto s15
 	}
@@ -1445,7 +1454,9 @@ func aotFast_forms_Slargest(ts *aotrt.Thread, room int, l0_xs aotrt.Value) (int6
 		t4b     bool
 		ok      bool
 		x0i     int64
+		x0l     []aotrt.Value
 		x0v     aotrt.Value
+		x1i     int64
 	)
 	_ = l1_best
 	_ = l2_x
@@ -1457,25 +1468,30 @@ func aotFast_forms_Slargest(ts *aotrt.Thread, room int, l0_xs aotrt.Value) (int6
 	_ = t4b
 	_ = ok
 	_ = x0i
+	_ = x0l
 	_ = x0v
+	_ = x1i
 	t3i = 0
-	x0v, ok = aotrt.ListItem(l0_xs, t3i)
+	x0l = aotrt.ListItems(l0_xs)
+	x0i = t3i
+	if uint64(x0i) >= uint64(len(x0l)) {
+		goto s2
+	}
+	x0v = x0l[x0i]
+	x1i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s2
 	}
-	x0i, ok = aotrt.AsInt(x0v)
-	if !ok {
-		goto s2
-	}
-	l1_best = x0i
+	l1_best = x1i
 	t3v = l0_xs
 	t3sq, t3ix = t3v, 0
 L5:
-	x0v, ok = aotrt.ListNext(t3sq, t3ix)
-	if !ok {
+	x0l = aotrt.ListItems(t3sq)
+	if uint64(t3ix) >= uint64(len(x0l)) {
 		t3ix = -1
 		goto L11
 	}
+	x0v = x0l[t3ix]
 	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s5
@@ -2251,8 +2267,8 @@ func aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts *aotrt.Thread, room int, 
 	}
 	t2i = x0i
 	t3i = 1
-	xi, ok = aotrt.AddInt(t2i, t3i)
-	if !ok {
+	xi = t2i + t3i
+	if xi < t2i {
 		goto s3
 	}
 	t2i = xi
@@ -2469,8 +2485,8 @@ r9:
 	goto L5
 L10:
 	t4i = 1
-	xi, ok = aotrt.AddInt(l1_n_i, t4i)
-	if !ok {
+	xi = l1_n_i + t4i
+	if xi < l1_n_i {
 		goto s11
 	}
 	l1_n_i = xi
@@ -2554,7 +2570,9 @@ func aotLoop_forms_Sdouble_9(ts *aotrt.Thread, f *aotrt.Frame) int {
 		t4v     aotrt.Value
 		ok      bool
 		x0i     int64
+		x0l     []aotrt.Value
 		x0v     aotrt.Value
+		x1i     int64
 		xi      int64
 	)
 	_ = l0_xs_v
@@ -2569,7 +2587,9 @@ func aotLoop_forms_Sdouble_9(ts *aotrt.Thread, f *aotrt.Frame) int {
 	_ = t4v
 	_ = ok
 	_ = x0i
+	_ = x0l
 	_ = x0v
+	_ = x1i
 	_ = xi
 	l0_xs_v, ok = aotrt.AsList(aotrt.Local(f, 0))
 	if !ok {
@@ -2588,25 +2608,30 @@ L9:
 	l1_iok = true
 	t2nx += t2sp
 	t2ln--
-	x0v, ok = aotrt.ListItem(l0_xs_v, l1_i_i)
+	x0l = aotrt.ListItems(l0_xs_v)
+	x0i = aotrt.Index(l1_i_i, len(x0l))
+	if uint64(x0i) >= uint64(len(x0l)) {
+		goto s10
+	}
+	x0v = x0l[x0i]
+	x1i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s10
 	}
-	x0i, ok = aotrt.AsInt(x0v)
-	if !ok {
-		goto s10
-	}
-	t3i = x0i
+	t3i = x1i
 	t4i = 2
-	xi, ok = aotrt.MulInt(t3i, t4i)
-	if !ok {
+	xi = t3i * t4i
+	if uint64(t3i+4611404543450677248) > 9222809086901354496 {
 		goto s12
 	}
 	t3i = xi
 	t4v = l0_xs_v
-	if !aotrt.ListSetItem(t4v, l1_i_i, aotrt.Int(t3i)) {
+	x0l = aotrt.ListItems(t4v)
+	x0i = aotrt.Index(l1_i_i, len(x0l))
+	if uint64(x0i) >= uint64(len(x0l)) {
 		goto s14
 	}
+	x0l[x0i] = aotrt.Int(t3i)
 	if aotrt.Breaker(ts) {
 		goto p15
 	}
@@ -2673,6 +2698,7 @@ func aotLoop_forms_Slargest_5(ts *aotrt.Thread, f *aotrt.Frame) int {
 		t4b       bool
 		ok        bool
 		x0i       int64
+		x0l       []aotrt.Value
 		x0v       aotrt.Value
 	)
 	_ = l1_best_i
@@ -2684,6 +2710,7 @@ func aotLoop_forms_Slargest_5(ts *aotrt.Thread, f *aotrt.Frame) int {
 	_ = t4b
 	_ = ok
 	_ = x0i
+	_ = x0l
 	_ = x0v
 	l1_best_i, ok = aotrt.AsInt(aotrt.Local(f, 1))
 	if !ok {
@@ -2695,11 +2722,12 @@ func aotLoop_forms_Slargest_5(ts *aotrt.Thread, f *aotrt.Frame) int {
 		return aotrt.LoopRefused
 	}
 L5:
-	x0v, ok = aotrt.ListNext(t3sq, t3ix)
-	if !ok {
+	x0l = aotrt.ListItems(t3sq)
+	if uint64(t3ix) >= uint64(len(x0l)) {
 		t3ix = -1
 		goto L11
 	}
+	x0v = x0l[t3ix]
 	x0i, ok = aotrt.AsInt(x0v)
 	if !ok {
 		goto s5

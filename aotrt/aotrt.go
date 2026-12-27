@@ -490,9 +490,6 @@ func SubInt(a, b int64) (int64, bool) {
 
 // MulInt is a * b.
 func MulInt(a, b int64) (int64, bool) {
-	if uint64(a+1<<31)|uint64(b+1<<31) < 1<<32 { // both fit in 32 bits
-		return a * b, true
-	}
 	hi, lo := bits.Mul64(uint64(a), uint64(b))
 	return int64(lo), int64(hi)-a>>63&b-b>>63&a == int64(lo)>>63
 }
@@ -536,15 +533,7 @@ func LshiftInt(a, b int64) (int64, bool) {
 }
 
 // RshiftInt is a >> b, b not negative.
-func RshiftInt(a, b int64) int64 {
-	if b >= 64 {
-		if a < 0 {
-			return -1
-		}
-		return 0
-	}
-	return a >> b
-}
+func RshiftInt(a, b int64) int64 { return a >> uint64(b) }
 
 // NegInt is -a.
 func NegInt(a int64) (int64, bool) { return -a, a != math.MinInt64 }
@@ -613,6 +602,15 @@ func TupleItem(v Value, i int64) (x Value, ok bool) { return vm.AOTTupleItem(v, 
 // ListSetItem is v[i] = x of the list v; ok is false, and nothing is
 // stored, when i is out of range.
 func ListSetItem(v Value, i int64, x Value) bool { return vm.AOTListSetItem(v, i, x) }
+
+// ListItems and TupleItems are the items of the list or the tuple v, until the
+// next operation that can change a list.
+func ListItems(v Value) []Value  { return vm.AOTListItems(v) }
+func TupleItems(v Value) []Value { return vm.AOTTupleItems(v) }
+
+// Index is where the item i of n items is: a negative i counts from the end. It is
+// not from 0 to n when i is out of range.
+func Index(i int64, n int) int64 { return i + int64(n)&(i>>63) }
 
 // ListAt is item i of the list v, which has more than i items.
 func ListAt(v Value, i int) Value { return vm.AOTListAt(v, i) }

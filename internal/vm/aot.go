@@ -1436,10 +1436,10 @@ func AOTTupleLen(v Value) int64 { return int64(len(asTuple(v).ObItem)) }
 func AOTListItem(v Value, index int64) (Value, bool) {
 	items := asList(v).ObItem
 	i := int(index)
-	if uint(i) < uint(len(items)) {
-		return items[i], true
+	if i < 0 {
+		i += len(items)
 	}
-	if i += len(items); uint(i) < uint(len(items)) { // no index past the end gets here into the list
+	if uint(i) < uint(len(items)) {
 		return items[i], true
 	}
 	return NULL, false
@@ -1449,10 +1449,10 @@ func AOTListItem(v Value, index int64) (Value, bool) {
 func AOTTupleItem(v Value, index int64) (Value, bool) {
 	items := asTuple(v).ObItem
 	i := int(index)
-	if uint(i) < uint(len(items)) {
-		return items[i], true
+	if i < 0 {
+		i += len(items)
 	}
-	if i += len(items); uint(i) < uint(len(items)) { // no index past the end gets here into the tuple
+	if uint(i) < uint(len(items)) {
 		return items[i], true
 	}
 	return NULL, false
@@ -1464,8 +1464,8 @@ func AOTTupleItem(v Value, index int64) (Value, bool) {
 func AOTListSetItem(v Value, index int64, x Value) bool {
 	items := asList(v).ObItem
 	i := int(index)
-	if uint(i) >= uint(len(items)) {
-		i += len(items) // no index past the end gets here into the list
+	if i < 0 {
+		i += len(items)
 	}
 	if uint(i) < uint(len(items)) {
 		items[i] = x
@@ -1473,6 +1473,11 @@ func AOTListSetItem(v Value, index int64, x Value) bool {
 	}
 	return false
 }
+
+// AOTListItems and AOTTupleItems are the items of the exact list or tuple v,
+// where generated code reads and stores them.
+func AOTListItems(v Value) []Value  { return asList(v).ObItem }
+func AOTTupleItems(v Value) []Value { return asTuple(v).ObItem }
 
 // AOTListAt is item i of the exact list v, which has more than i items
 // (UnpackSequence's fast path, after its test of the length).

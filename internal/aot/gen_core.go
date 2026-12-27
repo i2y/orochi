@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math"
+	"math/bits"
 	"slices"
 	"strconv"
 	"strings"
@@ -240,9 +241,10 @@ func emitReturn(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
 	seq, index := fg.iterVars(B, k)
 	t := fg.fn.Instrs[pc].Result
-	v := fg.temp("aotrt.Value")
-	fg.line("%s, %s = aotrt.%sNext(%s, %s)", v, fg.scratch("ok"), seqName(k), seq, index)
-	fg.line("if !ok {\n%s = -1\n%s\n}", index, fg.goTo(pc, C))
+	v, items := fg.temp("aotrt.Value"), fg.temp("[]aotrt.Value")
+	fg.line("%s = aotrt.%sItems(%s)", items, seqName(k), seq)
+	fg.line("if uint64(%s) >= uint64(len(%s)) {\n%s = -1\n%s\n}", index, items, index, fg.goTo(pc, C))
+	fg.line("%s = %s[%s]", v, items, index)
 	x := fg.unbox(StopItemType, pc, t, v)
 	fg.line("%s++", index)
 	fg.assign(A, t.Kind, x)
@@ -411,17 +413,26 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	case KindInt:
 		a, b := fg.intOf(pc, B), fg.intOf(pc, C)
 		xi := fg.scratch("xi")
+		x, isConst := fg.constInt(pc, C)
 		switch op {
-		case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply:
-			name := map[bytecode.Op]string{bytecode.OpAdd: "AddInt", bytecode.OpSubtract: "SubInt", bytecode.OpMultiply: "MulInt"}[op]
-			fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
-			fg.stopIf(StopIntOverflow, "!ok", pc)
+		case bytecode.OpAdd, bytecode.OpSubtract:
+			fg.addInts(pc, op, B, C)
+		case bytecode.OpMultiply:
+			fg.mulInts(pc, B, C)
 		case bytecode.OpFloorDivide:
 			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
+			if isConst && x > 0 && x&(x-1) == 0 {
+				fg.line("%s = %s >> %d", xi, a, bits.TrailingZeros64(uint64(x)))
+				break
+			}
 			fg.line("%s, %s = aotrt.FloorDivInt(%s, %s)", xi, fg.scratch("ok"), a, b)
 			fg.stopIf(StopIntOverflow, "!ok", pc)
 		case bytecode.OpRemainder:
 			fg.stopIf(StopZeroDivisor, fg.isZero(pc, C), pc)
+			if isConst && x > 0 && x&(x-1) == 0 {
+				fg.line("%s = %s & %d", xi, a, x-1)
+				break
+			}
 			fg.line("%s = aotrt.ModInt(%s, %s)", xi, a, b)
 		case bytecode.OpPower:
 			fg.stopIf(StopNegativeExponent, b+" < 0", pc)
@@ -429,6 +440,11 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			fg.stopIf(StopIntOverflow, "!ok", pc)
 		case bytecode.OpLshift:
 			fg.stopIf(StopNegativeShift, b+" < 0", pc)
+			if y, ok := fg.constInt(pc, B); ok && y > 0 {
+				fg.stopIf(StopIntOverflow, fmt.Sprintf("%s >= %d", b, 64-bits.Len64(uint64(y))), pc)
+				fg.line("%s = %s << uint64(%s)", xi, a, b)
+				break
+			}
 			fg.line("%s, %s = aotrt.LshiftInt(%s, %s)", xi, fg.scratch("ok"), a, b)
 			fg.stopIf(StopIntOverflow, "!ok", pc)
 		case bytecode.OpRshift:
@@ -462,6 +478,79 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		return fmt.Errorf("%s gives %s", op, res)
 	}
 	return nil
+}
+
+// constInt returns the int that the register r of the instruction pc has from a
+// constant that was loaded just before it.
+func (fg *funcGen) constInt(pc, r int) (int64, bool) {
+	for q := pc - 1; q >= max(pc-16, 0) && fg.reach[q] && !fg.labels[q+1]; q-- {
+		in := fg.co.Instrs[q]
+		if _, writes := bytecode.RegEffects(fg.co, in); !slices.Contains(writes, int32(r)) {
+			continue
+		}
+		if in.Op != bytecode.OpLoadInt && in.Op != bytecode.OpLoadConst {
+			break
+		}
+		if c, ok := loadedConst(fg.co, in); ok && c.Kind == bytecode.ConstInt && c.Big == nil {
+			return c.Int, true
+		}
+		break
+	}
+	return 0, false
+}
+
+// addInts writes the sum or the difference of the ints in the registers B and C.
+func (fg *funcGen) addInts(pc int, op bytecode.Op, B, C int) {
+	a, b, xi := fg.intOf(pc, B), fg.intOf(pc, C), fg.scratch("xi")
+	x, ok := fg.constInt(pc, C)
+	other := a
+	if !ok && op == bytecode.OpAdd {
+		x, ok = fg.constInt(pc, B)
+		other = b
+	}
+	if ok {
+		// With a constant, the result is on the wrong side of the other
+		// operand when it is too wide.
+		goOp, wrong := "+", "<"
+		if op == bytecode.OpSubtract {
+			goOp, wrong = "-", ">"
+		}
+		if x < 0 {
+			wrong = map[string]string{"<": ">", ">": "<"}[wrong]
+		}
+		fg.line("%s = %s %s %s", xi, a, goOp, b)
+		fg.stopIf(StopIntOverflow, fmt.Sprintf("%s %s %s", xi, wrong, other), pc)
+		return
+	}
+	name := "AddInt"
+	if op == bytecode.OpSubtract {
+		name = "SubInt"
+	}
+	fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
+	fg.stopIf(StopIntOverflow, "!ok", pc)
+}
+
+// mulInts writes the product of the ints in the registers B and C.
+func (fg *funcGen) mulInts(pc, B, C int) {
+	a, b, xi := fg.intOf(pc, B), fg.intOf(pc, C), fg.scratch("xi")
+	x, ok := fg.constInt(pc, C)
+	other := a
+	if !ok {
+		x, ok = fg.constInt(pc, B)
+		other = b
+	}
+	if ok && x > 1 && x < 1<<16 {
+		// One test of the other operand: that it is no wider than the constant
+		// allows. A limit of few bits is one instruction less, and the interpreter
+		// does the products that are only just past it.
+		limit := math.MaxInt64 / x
+		limit &^= 1<<(bits.Len64(uint64(limit))-14) - 1
+		fg.line("%s = %s * %s", xi, a, b)
+		fg.stopIf(StopIntOverflow, fmt.Sprintf("uint64(%s+%d) > %d", other, limit, 2*limit), pc)
+		return
+	}
+	fg.line("%s, %s = aotrt.MulInt(%s, %s)", xi, fg.scratch("ok"), a, b)
+	fg.stopIf(StopIntOverflow, "!ok", pc)
 }
 
 // compareOps are the Go operators and the aotrt constants of the

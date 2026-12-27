@@ -92,13 +92,43 @@ func emitGetItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	}
 	t := info.Writes[0].Type
 	var v string
-	if k := fg.kind(pc, B); k == KindDict {
+	switch k := fg.kind(pc, B); k {
+	case KindDict:
 		v = fg.dictItem(pc, fg.data(pc, B), fg.box(pc, C))
-	} else {
-		v = fg.get(StopIndex, pc, "aotrt.%sItem(%s, %s)", seqName(k), fg.data(pc, B), fg.intOf(pc, C))
+	default:
+		v = fg.item(pc, k, B, C)
 	}
 	fg.assign(A, t.Kind, fg.unbox(StopItemType, pc, t, v))
 	return nil
+}
+
+// item writes the read of the item that the int in register C is the index of,
+// of the list or tuple in register B, a stop where there is none, and returns the
+// variable of its Value.
+func (fg *funcGen) item(pc int, k Kind, B, C int) string {
+	v := fg.temp("aotrt.Value")
+	items, i := fg.itemAt(pc, k, B, C)
+	fg.line("%s = %s[%s]", v, items, i)
+	return v
+}
+
+// itemAt writes the test that the list or tuple in register B, of kind k, has the
+// item that the int in register C is the index of, and returns the variables of
+// its items and of the place among them.
+func (fg *funcGen) itemAt(pc int, k Kind, B, C int) (items, i string) {
+	items, i = fg.temp("[]aotrt.Value"), fg.temp("int64")
+	index := fg.intOf(pc, C)
+	fg.line("%s = aotrt.%sItems(%s)", items, seqName(k), fg.data(pc, B))
+	switch x, ok := fg.constInt(pc, C); {
+	case ok && x >= 0:
+		fg.line("%s = %s", i, index)
+	case ok:
+		fg.line("%s = int64(len(%s)) + %s", i, items, index)
+	default:
+		fg.line("%s = aotrt.Index(%s, len(%s))", i, index, items)
+	}
+	fg.stopIf(StopIndex, fmt.Sprintf("uint64(%s) >= uint64(len(%s))", i, items), pc)
+	return items, i
 }
 
 // dictItem writes the lookup of the Value key in the dict d, a stop where d
@@ -129,7 +159,8 @@ func emitStoreItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		fg.do(StopKey, pc, "aotrt.DictStore(ts, %s, %s, %s)", fg.data(pc, A), fg.box(pc, B), fg.box(pc, C))
 		return nil
 	}
-	fg.do(StopIndex, pc, "aotrt.ListSetItem(%s, %s, %s)", fg.data(pc, A), fg.intOf(pc, B), fg.box(pc, C))
+	items, i := fg.itemAt(pc, KindList, A, B)
+	fg.line("%s[%s] = %s", items, i, fg.box(pc, C))
 	return nil
 }
 
