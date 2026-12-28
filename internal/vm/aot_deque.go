@@ -132,6 +132,9 @@ func AOTDequeSetItem(d Value, i int64, x Value) (ok bool) {
 // AOTDequeExtend is d.extend(v) of an iterable (aot_iter.go).
 func AOTDequeExtend(ts *ThreadState, d, v Value) bool {
 	deque := dequeobject_CAST(d)
+	if deque.itemsRefused(ts, v) {
+		return false
+	}
 	if !Is(d, v) && deque.appendAll(ts, v) {
 		return true
 	}
@@ -141,6 +144,9 @@ func AOTDequeExtend(ts *ThreadState, d, v Value) bool {
 // AOTDequeExtendLeft is d.extendleft(v) of an iterable.
 func AOTDequeExtendLeft(ts *ThreadState, d, v Value) bool {
 	deque := dequeobject_CAST(d)
+	if deque.itemsRefused(ts, v) {
+		return false
+	}
 	return deque.items(ts, v, func(x Value) { deque_appendleft_lock_held(ts, deque, x, deque.maxlen) })
 }
 

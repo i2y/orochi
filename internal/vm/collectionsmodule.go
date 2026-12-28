@@ -506,8 +506,12 @@ func deque_extend_impl(ts *ThreadState, deque *dequeobject, iterable Value) Valu
 		return result
 	}
 
+	// orochi: see collections_blocks.go.
+	if deque.itemsRefused(ts, iterable) {
+		return PyErr_NoMemory(ts)
+	}
 	if deque.appendAll(ts, iterable) {
-		return Py_None // orochi: see collections_blocks.go
+		return Py_None
 	}
 
 	it = PyObject_GetIter(ts, iterable)
@@ -528,6 +532,9 @@ func deque_extend_impl(ts *ThreadState, deque *dequeobject, iterable Value) Valu
 	iternext = Py_TYPE(it).TpIternext
 	for item = iternext(ts, it); !item.IsNULL(); item = iternext(ts, it) {
 		if deque_append_lock_held(ts, deque, item, maxlen) == -1 {
+			return NULL
+		}
+		if deque.rightindex == 0 && _PyMem_HandleBit(ts) != 0 { // once for each block
 			return NULL
 		}
 	}
@@ -561,6 +568,10 @@ func deque_extendleft_impl(ts *ThreadState, deque *dequeobject, iterable Value) 
 		return result
 	}
 
+	if deque.itemsRefused(ts, iterable) {
+		return PyErr_NoMemory(ts)
+	}
+
 	it = PyObject_GetIter(ts, iterable)
 	if it.IsNULL() {
 		return NULL
@@ -579,6 +590,9 @@ func deque_extendleft_impl(ts *ThreadState, deque *dequeobject, iterable Value) 
 	iternext = Py_TYPE(it).TpIternext
 	for item = iternext(ts, it); !item.IsNULL(); item = iternext(ts, it) {
 		if deque_appendleft_lock_held(ts, deque, item, maxlen) == -1 {
+			return NULL
+		}
+		if deque.leftindex == 0 && _PyMem_HandleBit(ts) != 0 { // once for each block
 			return NULL
 		}
 	}
@@ -619,6 +633,9 @@ func deque_copy_impl(ts *ThreadState, deque *dequeobject) Value {
 			return NULL
 		}
 		new_deque = dequeobject_CAST(op)
+		if new_deque.itemsRefused(ts, deque.value()) {
+			return PyErr_NoMemory(ts)
+		}
 		new_deque.maxlen = old_deque.maxlen
 
 		/* Copy elements directly by walking the block structure.

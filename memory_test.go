@@ -129,6 +129,11 @@ func TestMemoryLimit(t *testing.T) {
 		{"join", "b''.join([b'x' * (1 << 20)] * 1024)"},
 		{"strcoll", "import _locale\n_locale.strcoll('x' * (150 << 20), 'x')"},
 		{"strxfrm", "import _locale\n_locale.strxfrm('x' * (40 << 20))"},
+		// The blocks of a deque are small, and no instruction runs between two calls.
+		{"dequemap", "import collections\nlist(map(collections.deque, [[None] * (1 << 22)] * 64))"},
+		{"dequecopy", "import collections\nlist(map(collections.deque.copy, [collections.deque([None] * (1 << 22))] * 64))"},
+		{"dequeleft", "import collections\nany(map(collections.deque().extendleft, [(None,) * (1 << 22)] * 64))"},
+		{"dequeview", "import collections\nany(map(collections.deque().extend, [dict.fromkeys(range(1 << 20)).keys()] * 256))"},
 		// Small ones without an end, which the end of a collection stops.
 		{"small", `
 def grow():

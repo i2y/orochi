@@ -72,9 +72,10 @@ func (deque *dequeobject) appendAll(ts *ThreadState, iterable Value) bool {
 			PyErr_Clear(ts)
 			return false
 		}
-		// The iterator of a long range looks at the eval breaker.
+		// The iterator of a long range looks at the eval breaker, and so does
+		// the loop over one that the memory limit has no room for.
 		r := cast[_PyRangeIterObject](it.O)
-		if r.len > 1<<16 {
+		if r.len > 1<<16 || allocTooLarge(int(r.len)*sizeofValue) {
 			return false
 		}
 		deque.appendRange(r.start, r.step, int(r.len))
@@ -82,6 +83,28 @@ func (deque *dequeobject) appendAll(ts *ThreadState, iterable Value) bool {
 		return false
 	}
 	return true
+}
+
+// itemsRefused reports whether the memory limit refuses the room that deque
+// needs for the items of iterable, for the usual ones that know their length. The
+// blocks are small ones, which ask nobody (memlimit.go).
+func (deque *dequeobject) itemsRefused(ts *ThreadState, iterable Value) bool {
+	if memLimit.Load() == noMemoryLimit {
+		return false
+	}
+	n := 0
+	switch Py_TYPE(iterable) {
+	case &PyList_Type, &PyTuple_Type, &PyDict_Type, &PySet_Type, &PyFrozenSet_Type, &PyUnicode_Type, &PyBytes_Type, &PyByteArray_Type:
+		n = PyObject_Size(ts, iterable)
+	default:
+		if other := exactDeque(iterable); other != nil {
+			n = other.obSize
+		}
+	}
+	if deque.maxlen >= 0 {
+		n = min(n, deque.maxlen-deque.obSize)
+	}
+	return n >= memLargeAlloc/sizeofValue && allocTooLarge(n*sizeofValue)
 }
 
 // appendDeque appends the items of other, another deque, to deque, whose length
