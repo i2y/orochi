@@ -487,10 +487,16 @@ threading.Thread(target=tell).start()
 }
 
 // openFDs returns the number of descriptors that the process has open, or
-// 0 where /dev/fd does not list them.
+// 0 where /dev/fd does not list them. A listing leaves one out now and then on
+// macOS, so it counts what two of them in a row have.
 func openFDs() int {
-	entries, _ := os.ReadDir("/dev/fd")
-	return len(entries)
+	for last := -1; ; {
+		entries, _ := os.ReadDir("/dev/fd")
+		if len(entries) == last {
+			return last
+		}
+		last = len(entries)
+	}
 }
 
 // TestExecutorConcurrent runs many one-shot calls at once.
