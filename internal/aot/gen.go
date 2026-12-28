@@ -147,6 +147,7 @@ package aot
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -737,7 +738,18 @@ type funcGen struct {
 
 	loop *loopGen // for a loop
 
-	objects objectViews // what the code knows of the objects in the registers
+	// objects is what the code has of the objects in the registers, and
+	// objectsAt what it has at the labels (gen_held.go). viewSites are the
+	// sites by their keys, but for those of manyMembers, which are too many for
+	// one, and keepsAttr says which attributes get a variable.
+	objects     heldObjects
+	objectsAt   map[int]heldObjects
+	viewSites   map[string]*siteGen
+	manyMembers map[string]bool
+	keepsAttr   map[attrOf]bool
+	labelled    map[int]bool             // the labels of objectsAt that have the sites
+	firsts      map[int]map[int]heldView // what askedFirst has found
+	needs       [][]uint64               // the registers with an object of which the code asks something later (needsView)
 
 	// wides has the last one of the instructions that can go on with an int of
 	// two words, by the first one, and wideEnds the register with that int
@@ -1366,7 +1378,7 @@ func (fg *funcGen) framed() bool { return !fg.gf.fast && !fg.folding }
 // goTo returns the statement that jumps from the instruction pc to the
 // instruction target, which is one of its successors.
 func (fg *funcGen) goTo(pc, target int) string {
-	return fg.moves(pc, target) + fmt.Sprintf("goto L%d", target)
+	return fg.moves(pc, target) + fg.provide(target, fg.objectsAfter(pc, fg.objects)) + fmt.Sprintf("goto L%d", target)
 }
 
 // moves returns the statements that run on the way from the instruction pc to
@@ -1447,6 +1459,7 @@ func (fg *funcGen) generate() error {
 	fg.findWords()
 	fg.findRanges()
 	fg.findRuns()
+	fg.findObjects()
 	for i := range fn.Params {
 		fg.params[fg.localName(i)] = true
 		if fg.flags[i] {
@@ -1471,15 +1484,20 @@ func (fg *funcGen) generate() error {
 		fg.tail.WriteString("p0:\n")
 		fg.pendingWork(0, 0, first, "q0", nil)
 	}
-	done := -1 // the last instruction that has its code already
+	done := -1   // the last instruction that has its code already
+	before := -1 // the instruction that was written last
 	for pc := range fg.co.Instrs {
 		if !fg.reach[pc] || pc <= done {
 			continue
 		}
 		if fg.labels[pc] {
+			if before < 0 && fg.loop == nil || before >= 0 && slices.Contains(fg.succs[before], pc) && !fg.isJump(before) {
+				fg.body.WriteString(fg.provide(pc, fg.objects))
+			}
 			fg.line("L%d:", pc)
-			fg.dropViews()
+			fg.objects = maps.Clone(fg.atLabel(pc))
 		}
+		before = pc
 		clear(fg.ntemps)
 		fg.asked, fg.folding = false, fg.inPlace(pc)
 		if b := fg.words[pc]; b != nil {
@@ -1487,8 +1505,9 @@ func (fg *funcGen) generate() error {
 			if b.whole {
 				done = b.last
 				for ; pc <= done; pc++ {
-					fg.keepViews(pc)
+					fg.objects = fg.objectsAfter(pc, fg.objects)
 				}
+				before = done
 				continue
 			}
 			clear(fg.ntemps)
@@ -1532,6 +1551,9 @@ func (fg *funcGen) generate() error {
 		if err := ti.rule.emit(fg, pc, fg.co.Instrs[pc], ti.info); err != nil {
 			return fmt.Errorf("instruction %d (%s): %v", pc, fg.co.Instrs[pc].Op, err)
 		}
+		if fg.co.Instrs[pc].Op == bytecode.OpMove {
+			fg.moveObject(pc, fg.co.Instrs[pc])
+		}
 		if fg.framed() && fg.g.asksNames(ti) && !fg.asked && !fg.closureChecked(pc) {
 			return fmt.Errorf("instruction %d (%s) takes the closure to be checked", pc, fg.co.Instrs[pc].Op)
 		}
@@ -1541,7 +1563,7 @@ func (fg *funcGen) generate() error {
 			}
 		}
 		fg.moved = false
-		fg.keepViews(pc)
+		fg.objects = fg.objectsAfter(pc, fg.objects)
 		if fg.loop != nil {
 			fg.loopMoves(pc)
 		}
@@ -1924,6 +1946,11 @@ func (fg *funcGen) pendingWork(pc, state, next int, resume string, result *waiti
 		same = fg.loopPending(w, pc, state, live, stop)
 	}
 	same = fg.namesHold(after, live, fg.closureChecked(after), fg.gotoStop(StopPendingLocals, pc, stop)) + same
+	held := fg.objectsAfter(pc, fg.objects)
+	if state != next && result == nil {
+		held = inBoth(held, fg.atLabel(next)) // it jumps there
+	}
+	same += fg.takeAgain(state, held, fg.gotoStop(StopPendingLocals, pc, stop))
 	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\n%s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
 		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), same, resume)
 	fmt.Fprintf(w, "%s:\n", stop)

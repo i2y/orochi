@@ -121,7 +121,7 @@ type aotEnv struct {
 	// views are what the sites know of objects, by AOTSite.slot (aot_attr.go),
 	// and news what the calls of classes know, by AOTNewSite.slot. viewEpoch
 	// is the epoch in which the views that name functions were made.
-	views     []AOTView
+	views     []*AOTView
 	news      []aotNewState
 	viewEpoch uint64
 	// methods are the methods that sites met, and methodEpoch is the epoch in

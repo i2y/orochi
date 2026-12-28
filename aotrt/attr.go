@@ -137,7 +137,7 @@ func RegisterSite(s *Site) { vm.AOTRegisterSite(s) }
 
 // ViewHit returns the view of the site s when the one that it had last is
 // one of obj, or nil.
-func ViewHit(views []View, s *Site, obj Value) *View { return vm.AOTViewHit(views, s, obj) }
+func ViewHit(views []*View, s *Site, obj Value) *View { return vm.AOTViewHit(views, s, obj) }
 
 // FindView returns the view of the site s for obj where ViewHit has found
 // none. It is never nil: a view may have no answers.
@@ -269,7 +269,7 @@ func IsNotImplemented(v Value) bool { return vm.AOTIsNotImplemented(v) }
 // exportBodies calls the methods that the generated code calls and that Go is to inline there. The export data of a package has the
 // body of a function of another package only when the package itself inlined it, and the generated code imports aotrt alone.
 func exportBodies(ts *Thread, obj Value) uint16 {
-	v := &ts.AOTViews()[0]
+	v := ts.AOTViews()[0]
 	values := v.Values(obj)
 	if x := v.Load(values, 0); x.IsNULL() || !v.Store(values, 0, x) || v.Method(0).IsNULL() {
 		return v.Super(0)

@@ -41,8 +41,10 @@ var (
 	}}
 	aotSite_forms_Smove_0 = aotrt.Site{Members: []aotrt.SiteMember{
 		{Kind: aotrt.MemberLoad, Name: "x"},
-		{Kind: aotrt.MemberStore, Name: "x"},
 		{Kind: aotrt.MemberLoad, Name: "y"},
+	}}
+	aotSite_forms_Smove_1 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberStore, Name: "x"},
 	}}
 	aotSite_forms_SMoved_0____init_____0 = aotrt.Site{Members: []aotrt.SiteMember{
 		{Kind: aotrt.MemberSuper, Name: "__init__", In: &aotFunc_forms_SMoved_0____init____, Funcs: []*aotrt.Func{&aotFunc_forms_SPoint_0____init____}},
@@ -283,6 +285,7 @@ func init() {
 	aotrt.RegisterSite(&aotSite_forms_SPoint_0____init_____0)
 	aotrt.RegisterSite(&aotSite_forms_SPoint_0norm_0)
 	aotrt.RegisterSite(&aotSite_forms_Smove_0)
+	aotrt.RegisterSite(&aotSite_forms_Smove_1)
 	aotrt.RegisterSite(&aotSite_forms_SMoved_0____init_____0)
 	aotrt.RegisterSite(&aotSite_forms_SMoved_0____init_____1)
 	aotrt.RegisterSite(&aotSite_forms_SMoved_0norm_0)
@@ -410,8 +413,10 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 		t3f   float64
 		t4f   float64
 		t5f   float64
+		a0_2f float64
+		a0_3f float64
 		ok    bool
-		views []aotrt.View
+		views []*aotrt.View
 		vs0   []aotrt.Value
 		vw0   *aotrt.View
 		x0f   float64
@@ -422,6 +427,8 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	_ = t3f
 	_ = t4f
 	_ = t5f
+	_ = a0_2f
+	_ = a0_3f
 	_ = ok
 	_ = views
 	_ = vs0
@@ -444,18 +451,9 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	if !ok {
 		goto s3
 	}
+	a0_2f = x0f
 	t3f = x0f
-	if x0v = vw0.Load(vs0, 0); x0v.IsNULL() {
-		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_SPoint_0norm_0, vw0, 0, l0_self)
-		if !ok {
-			goto s4
-		}
-	}
-	x0f, ok = aotrt.AsFloat(x0v)
-	if !ok {
-		goto s4
-	}
-	t4f = x0f
+	t4f = a0_2f
 	xf = float64(t3f * t4f)
 	if xf != xf {
 		goto s5
@@ -471,18 +469,9 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	if !ok {
 		goto s6
 	}
+	a0_3f = x0f
 	t4f = x0f
-	if x0v = vw0.Load(vs0, 1); x0v.IsNULL() {
-		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_SPoint_0norm_0, vw0, 1, l0_self)
-		if !ok {
-			goto s7
-		}
-	}
-	x0f, ok = aotrt.AsFloat(x0v)
-	if !ok {
-		goto s7
-	}
-	t5f = x0f
+	t5f = a0_3f
 	xf = float64(t4f * t5f)
 	if xf != xf {
 		goto s8
@@ -501,14 +490,10 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	return t1f, aotrt.Returned
 s3:
 	return 0, aotStop_forms_SPoint_0norm_s3(ts, l0_self)
-s4:
-	return 0, aotStop_forms_SPoint_0norm_s4(ts, l0_self, [2]float64{t3f})
 s5:
 	return 0, aotStop_forms_SPoint_0norm_s5(ts, l0_self, [2]float64{t3f, t4f})
 s6:
 	return 0, aotStop_forms_SPoint_0norm_s6(ts, l0_self, [2]float64{t3f})
-s7:
-	return 0, aotStop_forms_SPoint_0norm_s7(ts, l0_self, [2]float64{t3f, t4f})
 s8:
 	return 0, aotStop_forms_SPoint_0norm_s8(ts, l0_self, [3]float64{t3f, t4f, t5f})
 s9:
@@ -522,16 +507,6 @@ func aotStop_forms_SPoint_0norm_s3(ts *aotrt.Thread, l0_self aotrt.Value) aotrt.
 	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 3)
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SPoint_0norm_s4(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
-	t3f := floats[0]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 4)
-	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	rec.Float(3, t3f)
 	return aotrt.Deopt
 }
 
@@ -554,18 +529,6 @@ func aotStop_forms_SPoint_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, floats
 	rec.Value(0, l0_self)
 	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
 	rec.Float(3, t3f)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SPoint_0norm_s7(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
-	t3f := floats[0]
-	t4f := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 7)
-	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	rec.Float(3, t3f)
-	rec.Float(4, t4f)
 	return aotrt.Deopt
 }
 
@@ -967,10 +930,13 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 		t2f   float64
 		t2v   aotrt.Value
 		t3f   float64
+		a0_0f float64
 		ok    bool
-		views []aotrt.View
+		views []*aotrt.View
 		vs0   []aotrt.Value
+		vs2   []aotrt.Value
 		vw0   *aotrt.View
+		vw2   *aotrt.View
 		x0f   float64
 		x0v   aotrt.Value
 		xf    float64
@@ -978,10 +944,13 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 	_ = t2f
 	_ = t2v
 	_ = t3f
+	_ = a0_0f
 	_ = ok
 	_ = views
 	_ = vs0
+	_ = vs2
 	_ = vw0
+	_ = vw2
 	_ = x0f
 	_ = x0v
 	_ = xf
@@ -1001,20 +970,27 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 	if !ok {
 		goto s2
 	}
+	a0_0f = x0f
 	t3f = x0f
 	xf = t3f + l1_dx
 	if xf != xf && t3f != t3f && l1_dx != l1_dx {
 		goto s3
 	}
 	t3f = xf
+	if vw2 = aotrt.ViewHit(views, &aotSite_forms_Smove_1, t2v); vw2 == nil {
+		vw2 = aotrt.FindView(ts, &aotSite_forms_Smove_1, t2v)
+	}
+	vs2 = vw2.Values(t2v)
 	x0v = aotrt.Float(t3f)
-	if !vw0.Store(vs0, 1, x0v) {
-		if !aotrt.StoreMember(ts, &aotSite_forms_Smove_0, vw0, 1, t2v, x0v) {
+	if !vw2.Store(vs2, 0, x0v) {
+		if !aotrt.StoreMember(ts, &aotSite_forms_Smove_1, vw2, 0, t2v, x0v) {
 			goto s4
 		}
-		vw0 = aotrt.FindView(ts, &aotSite_forms_Smove_0, l0_p)
-		vs0 = vw0.Values(l0_p)
 	}
+	if vw0 = aotrt.ViewHit(views, &aotSite_forms_Smove_0, l0_p); vw0 == nil {
+		vw0 = aotrt.FindView(ts, &aotSite_forms_Smove_0, l0_p)
+	}
+	vs0 = vw0.Values(l0_p)
 	if x0v = vw0.Load(vs0, 0); x0v.IsNULL() {
 		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_Smove_0, vw0, 0, l0_p)
 		if !ok {
@@ -1025,9 +1001,10 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 	if !ok {
 		goto s5
 	}
+	a0_0f = x0f
 	t2f = x0f
-	if x0v = vw0.Load(vs0, 2); x0v.IsNULL() {
-		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_Smove_0, vw0, 2, l0_p)
+	if x0v = vw0.Load(vs0, 1); x0v.IsNULL() {
+		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_Smove_0, vw0, 1, l0_p)
 		if !ok {
 			goto s6
 		}
@@ -1621,10 +1598,10 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 		t7v   aotrt.Value
 		t8f   float64
 		st    aotrt.Status
-		views []aotrt.View
-		vs1   []aotrt.Value
+		views []*aotrt.View
+		vs0   []aotrt.Value
 		vw0   *aotrt.View
-		vw1   *aotrt.View
+		vw7   *aotrt.View
 		x0v   aotrt.Value
 	)
 	_ = t6v
@@ -1633,16 +1610,16 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 	_ = t8f
 	_ = st
 	_ = views
-	_ = vs1
+	_ = vs0
 	_ = vw0
-	_ = vw1
+	_ = vw7
 	_ = x0v
 	views = ts.AOTViews()
 	t7v = l0_self
-	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____0, t7v); vw0 == nil {
-		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____0, t7v)
+	if vw7 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____0, t7v); vw7 == nil {
+		vw7 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____0, t7v)
 	}
-	if vw0.Super(0) != 0 {
+	if vw7.Super(0) != 0 {
 		goto s1
 	}
 	t6v = t7v
@@ -1655,13 +1632,13 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 	if st != aotrt.Returned {
 		goto c7
 	}
-	if vw1 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____1, l0_self); vw1 == nil {
-		vw1 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____1, l0_self)
+	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____1, l0_self); vw0 == nil {
+		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____1, l0_self)
 	}
-	vs1 = vw1.Values(l0_self)
+	vs0 = vw0.Values(l0_self)
 	x0v = aotrt.Float(l3_by)
-	if !vw1.Store(vs1, 0, x0v) {
-		if !aotrt.StoreMember(ts, &aotSite_forms_SMoved_0____init_____1, vw1, 0, l0_self, x0v) {
+	if !vw0.Store(vs0, 0, x0v) {
+		if !aotrt.StoreMember(ts, &aotSite_forms_SMoved_0____init_____1, vw0, 0, l0_self, x0v) {
 			goto s8
 		}
 	}
@@ -1766,10 +1743,10 @@ func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 		t4v   aotrt.Value
 		ok    bool
 		st    aotrt.Status
-		views []aotrt.View
-		vs1   []aotrt.Value
+		views []*aotrt.View
+		vs0   []aotrt.Value
 		vw0   *aotrt.View
-		vw1   *aotrt.View
+		vw4   *aotrt.View
 		x0f   float64
 		x0v   aotrt.Value
 		xf    float64
@@ -1781,18 +1758,18 @@ func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	_ = ok
 	_ = st
 	_ = views
-	_ = vs1
+	_ = vs0
 	_ = vw0
-	_ = vw1
+	_ = vw4
 	_ = x0f
 	_ = x0v
 	_ = xf
 	views = ts.AOTViews()
 	t4v = l0_self
-	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_0, t4v); vw0 == nil {
-		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_0, t4v)
+	if vw4 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_0, t4v); vw4 == nil {
+		vw4 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_0, t4v)
 	}
-	if vw0.Super(0) != 0 {
+	if vw4.Super(0) != 0 {
 		goto s1
 	}
 	t3v = t4v
@@ -1804,12 +1781,12 @@ func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 		goto c5
 	}
 	t2f = xf
-	if vw1 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_1, l0_self); vw1 == nil {
-		vw1 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_1, l0_self)
+	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_1, l0_self); vw0 == nil {
+		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_1, l0_self)
 	}
-	vs1 = vw1.Values(l0_self)
-	if x0v = vw1.Load(vs1, 0); x0v.IsNULL() {
-		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_SMoved_0norm_1, vw1, 0, l0_self)
+	vs0 = vw0.Values(l0_self)
+	if x0v = vw0.Load(vs0, 0); x0v.IsNULL() {
+		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_SMoved_0norm_1, vw0, 0, l0_self)
 		if !ok {
 			goto s6
 		}
@@ -1915,9 +1892,9 @@ func aotFast_forms_Sfar(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_limit f
 		t3v   aotrt.Value
 		t4v   aotrt.Value
 		st    aotrt.Status
-		views []aotrt.View
+		views []*aotrt.View
 		vw0   *aotrt.View
-		vw1   *aotrt.View
+		vw4   *aotrt.View
 		xf    float64
 	)
 	_ = t2b
@@ -1928,24 +1905,24 @@ func aotFast_forms_Sfar(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_limit f
 	_ = st
 	_ = views
 	_ = vw0
-	_ = vw1
+	_ = vw4
 	_ = xf
 	views = ts.AOTViews()
 	t4v = l0_p
-	if vw0 = aotrt.ViewHit(views, &aotSite_forms_Sfar_0, t4v); vw0 == nil {
-		vw0 = aotrt.FindView(ts, &aotSite_forms_Sfar_0, t4v)
+	if vw4 = aotrt.ViewHit(views, &aotSite_forms_Sfar_0, t4v); vw4 == nil {
+		vw4 = aotrt.FindView(ts, &aotSite_forms_Sfar_0, t4v)
 	}
-	if vw0.Which(0) > 1 {
+	if vw4.Which(0) > 1 {
 		goto s5
 	}
-	t2b = vw0.Which(0) == 1
+	t2b = vw4.Which(0) == 1
 	if !(t2b) {
 		goto L10
 	}
-	if vw1 = aotrt.ViewHit(views, &aotSite_forms_Sfar_1, l0_p); vw1 == nil {
-		vw1 = aotrt.FindView(ts, &aotSite_forms_Sfar_1, l0_p)
+	if vw0 = aotrt.ViewHit(views, &aotSite_forms_Sfar_1, l0_p); vw0 == nil {
+		vw0 = aotrt.FindView(ts, &aotSite_forms_Sfar_1, l0_p)
 	}
-	t2m = vw1.Which(0)
+	t2m = vw0.Which(0)
 	if t2m >= 2 {
 		goto s7
 	}

@@ -605,6 +605,7 @@ func (fg *funcGen) loopEntry(w *bytes.Buffer) {
 			refuse("!ok")
 		}
 	}
+	w.WriteString(fg.provideOr(l.Header, nil, func(_ StopKind, cond string) { fg.line("if %s {\nreturn %s\n}", cond, refused) }))
 }
 
 // assembleLoop writes the Go function of the loop.

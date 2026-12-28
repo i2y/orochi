@@ -55,7 +55,7 @@ func emitNotImplemented(fg *funcGen, pc int, in bytecode.Instr, info opInfo) err
 
 // choose writes the test that the member k of the view v is one of the functions
 // that m chooses between, and where m finds which.
-func (fg *funcGen) choose(pc int, v *objectView, k int, m *methodChoice) {
+func (fg *funcGen) choose(pc int, v objectView, k int, m *methodChoice) {
 	if fg.framed() {
 		m.value = fg.temp("aotrt.Value")
 		fg.line("%s = %s.Method(%d)", m.value, v.view(), k)

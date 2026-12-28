@@ -19,22 +19,14 @@ type AOTShape = instanceShape
 // have to be made one after the other (AOTStoreField), as the first time: then
 // AOTFieldsLearn follows them.
 func AOTFields(ts *ThreadState, s *AOTSite, obj Value) (unsafe.Pointer, *AOTShape) {
-	views := ts.AOTViews()
-	v := AOTViewHit(views, s, obj)
+	v := AOTViewHit(ts.AOTViews(), s, obj)
 	if v == nil {
 		v = AOTFindView(ts, s, obj)
 	}
-	var all *instanceShape
-	switch c := v.cold; {
-	case c == nil:
-	case v == &views[s.slot]:
-		all = c.more[0].all
-	default:
-		all = v.more().all
-	}
-	if all == nil {
+	if v.more == nil || v.more.all == nil {
 		return nil, nil
 	}
+	all := v.more.all
 	ext := instExtOf(obj, Py_TYPE(obj).layout)
 	from := len(ext.shapeValues)
 	if from+len(s.Members) != all.count {
@@ -82,8 +74,8 @@ const aotLearns = 64
 //
 //go:noinline
 func AOTFieldsLearn(ts *ThreadState, s *AOTSite, obj Value) {
-	v := &ts.AOTViews()[s.slot]
-	c := v.cold
+	v := ts.AOTViews()[s.slot]
+	c := v.site
 	if c == nil || c.learns == aotLearns {
 		return
 	}
@@ -100,12 +92,9 @@ func AOTFieldsLearn(ts *ThreadState, s *AOTSite, obj Value) {
 		before = before.parent
 	}
 	version := uint64(Py_TYPE(obj).TpVersionTag)
-	for i := range c.more {
-		if i > 0 {
-			v = &c.others[i-1]
-		}
+	for _, v := range append(c.others[:], v) {
 		if v.version == version && v.shape == unsafe.Pointer(before) {
-			c.more[i].all = ext.shape
+			v.more.all = ext.shape
 		}
 	}
 }

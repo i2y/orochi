@@ -297,6 +297,30 @@ for i in range(1000):
 	}
 }
 
+// TestViewOfUnusedRegister has a temporary with an object that the code knows
+// something of, isinstance's argument, which nothing reads any more where the
+// next call goes on after pending work.
+func TestViewOfUnusedRegister(t *testing.T) {
+	m := genModule(t, "m", "m.py", `
+class A:
+    pass
+
+class B:
+    def f(self):
+        if isinstance(unknown, A):
+            items = []
+            for i in range(2):
+                1(1)
+            if 1.5 < 1:
+                pass
+            made = {None: items[0], 1: None}
+        1(None)
+`)
+	if _, err := Generate([]GenModule{m}, GenOptions{Package: "gen"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestNotGenerated takes the rule of an instruction away, as a fault of the
 // generator would: Generate says which function it is, and the program without
 // that one compiles, also those that call it.

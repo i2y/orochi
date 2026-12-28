@@ -32,7 +32,8 @@ import (
 // Python code.
 //
 // A view is of use as long as the object keeps its type and shape: until
-// Python code runs, or an attribute is added to an object.
+// Python code runs, or an attribute is added to an object. What it says never
+// changes: a site that gets a new view gets another AOTView.
 //
 // orochi: none of this is CPython's.
 
@@ -139,8 +140,10 @@ type AOTView struct {
 	// index is the answer for each member: the index of the attribute among
 	// the values, the function among Funcs, 1 or 0; or aotNoIndex.
 	index [aotMembers]uint16
-	// cold is what the calls that are not inlined use.
-	cold *aotViewCold
+	// more is what the view has besides, and site what the views of the site
+	// share, for the calls that are not inlined.
+	more *aotViewMore
+	site *aotSiteViews
 }
 
 const (
@@ -154,17 +157,16 @@ var aotNoView = AOTView{version: aotNoVersion, index: [aotMembers]uint16{
 	aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex, aotNoIndex,
 }}
 
-// aotViewCold is the rest of the view of a site in an interpreter, for the
-// view itself and the other views of the site: a site sees objects of a few
-// types.
-type aotViewCold struct {
+// aotSiteViews is what an interpreter has for a site besides its first view: a
+// site sees objects of a few types.
+type aotSiteViews struct {
 	names  [aotMembers]*StrObject
-	others [3]AOTView
-	more   [4]aotViewMore // of the view of the site, and of others
-	next   uint8          // the view that the next new one replaces, when all are used
-	fails  uint8          // how often in a row a plan failed or replaced a view
-	skip   uint32         // so many misses make no plan
-	learns uint8          // how often AOTFieldsLearn has looked
+	others [3]*AOTView
+	none   AOTView // aotNoView for the site
+	next   uint8   // the view that the next new one replaces, when all are used
+	fails  uint8   // how often in a row a plan failed or replaced a view
+	skip   uint32  // so many misses make no plan
+	learns uint8   // how often AOTFieldsLearn has looked
 	// cell is the cell __class__ of the method whose super() the site asks
 	// about, and class what it held when the views were made: any code that
 	// has the cell can change it, and nothing tells.
@@ -188,7 +190,7 @@ type aotViewMore struct {
 // AOTViews returns the views of the sites in the interpreter of ts, for
 // AOTViewHit. It is a method so that Go inlines it into compiled code: a
 // function of aotrt that calls it would be too large.
-func (ts *ThreadState) AOTViews() []AOTView {
+func (ts *ThreadState) AOTViews() []*AOTView {
 	if env := ts.aotEnv; env != nil && len(env.views) > aotSites {
 		return env.views
 	}
@@ -196,18 +198,18 @@ func (ts *ThreadState) AOTViews() []AOTView {
 }
 
 //go:noinline
-func aotGrowViews(ts *ThreadState) []AOTView {
+func aotGrowViews(ts *ThreadState) []*AOTView {
 	env := aotEnvOf(ts)
 	for len(env.views) <= aotSites {
-		env.views = append(env.views, aotNoView)
+		env.views = append(env.views, &aotNoView)
 	}
 	return env.views
 }
 
 // AOTViewHit returns the view of the site s when it is the one of obj, or
 // nil. views are those of the interpreter (AOTViews).
-func AOTViewHit(views []AOTView, s *AOTSite, obj Value) *AOTView {
-	v := &views[s.slot]
+func AOTViewHit(views []*AOTView, s *AOTSite, obj Value) *AOTView {
+	v := views[s.slot]
 	if uint64(obj.O.ObType.TpVersionTag) != v.version || *(*unsafe.Pointer)(unsafe.Add(unsafe.Pointer(obj.O), v.shapeAt)) != v.shape {
 		return nil
 	}
@@ -254,15 +256,15 @@ func (v *AOTView) Which(k uint8) uint16 { return v.index[k%aotMembers] }
 // k asks for (AOTMemberMethod to AOTMemberReflected), compiled or
 // not, or NULL when the call is none of that kind.
 func (v *AOTView) Method(k uint8) Value {
-	if more := v.more(); more != nil {
-		return more.class[k%aotMembers].get()
+	if v.more != nil {
+		return v.more.class[k%aotMembers].get()
 	}
 	return NULL
 }
 
 // Super is Which for a member that asks for a method of super().
 func (v *AOTView) Super(k uint8) uint16 {
-	if c := v.cold; c != nil && c.cell != nil && Is(c.cell.obRef, c.class) {
+	if c := v.site; c != nil && c.cell != nil && Is(c.cell.obRef, c.class) {
 		return v.index[k%aotMembers]
 	}
 	return aotNoIndex
@@ -270,44 +272,42 @@ func (v *AOTView) Super(k uint8) uint16 {
 
 // AOTFindView returns the view of the site s for obj after AOTViewHit has
 // found none: another one of the site, or a new one. It never returns nil:
-// a view that knows nothing has no answer to any member. It may replace a
-// view of the site, whose earlier views are not good any more.
+// a view that knows nothing has no answer to any member.
 //
 //go:noinline
 func AOTFindView(ts *ThreadState, s *AOTSite, obj Value) *AOTView {
-	v := &ts.AOTViews()[s.slot]
-	c := v.cold
+	views := ts.AOTViews()
+	v := views[s.slot]
+	c := v.site
 	if c == nil {
-		c = &aotViewCold{}
-		for i := range c.others {
-			c.others[i] = aotNoView
-			c.others[i].cold = c
-		}
+		c = &aotSiteViews{none: aotNoView}
+		c.none.site = c
 		for i, m := range s.Members {
 			if m.Name != "" {
 				c.names[i] = PyUnicode_InternFromString(ts, m.Name)
 			}
 		}
-		v.cold = c
+		c.forget(&views[s.slot])
+		v = &c.none
 	}
 	if v.holds(obj) {
 		return v // the code found another view in between
 	}
-	for i := range c.others {
-		if c.others[i].holds(obj) {
-			return &c.others[i]
+	for _, v := range c.others {
+		if v.holds(obj) {
+			return v
 		}
 	}
 	if c.skip > 0 {
 		c.skip--
-		return &aotNoView
+		return &c.none
 	}
-	view := AOTView{version: aotNoVersion, index: aotNoView.index, cold: c}
-	var more aotViewMore
-	if !aotPlanView(ts, s, obj, &view, &more) {
+	view := &AOTView{version: aotNoVersion, index: aotNoView.index, site: c, more: &aotViewMore{}}
+	if !aotPlanView(ts, s, obj, view) {
 		c.failed()
-		return &aotNoView
+		return &c.none
 	}
+	v = views[s.slot]
 	// An unused view, else each in turn.
 	at := -1
 	if v.version == aotNoVersion {
@@ -319,21 +319,22 @@ func AOTFindView(ts *ThreadState, s *AOTSite, obj Value) *AOTView {
 		}
 	}
 	if at < 0 {
-		at = int(c.next) % len(c.more)
+		at = int(c.next) % (1 + len(c.others))
 		c.next++
 		c.failed()
 	} else {
 		c.fails = 0
 	}
 	if at > 0 {
-		v = &c.others[at-1]
+		c.others[at-1] = view
+	} else {
+		views[s.slot] = view
 	}
-	*v, c.more[at] = view, more
-	return v
+	return view
 }
 
 // failed makes the next misses plan nothing, more of them each time.
-func (c *aotViewCold) failed() {
+func (c *aotSiteViews) failed() {
 	if c.fails < 12 {
 		c.fails++
 	}
@@ -342,43 +343,26 @@ func (c *aotViewCold) failed() {
 	}
 }
 
-// more returns what the view v has besides its indexes.
-func (v *AOTView) more() *aotViewMore {
-	c := v.cold
-	if c == nil {
-		return nil
-	}
-	for i := range c.others {
-		if v == &c.others[i] {
-			return &c.more[i+1]
-		}
-	}
-	return &c.more[0]
-}
-
 // dropViews forgets the views that depend on what the checks of closures
 // found, or with all every view.
 func (env *aotEnv) dropViews(all bool) {
-	for i := range env.views {
-		v := &env.views[i]
-		if v.cold == nil {
-			continue
+	for i, v := range env.views {
+		switch {
+		case v.site == nil:
+		case all:
+			env.views[i] = &aotNoView
+		default:
+			v.site.forget(&env.views[i])
 		}
-		if all {
-			*v = aotNoView
-			continue
-		}
-		v.forget()
 	}
 }
 
-// forget forgets the views of the site whose first view is v.
-func (v *AOTView) forget() {
-	c := v.cold
+// forget forgets the views of the site, whose first one is at first.
+func (c *aotSiteViews) forget(first **AOTView) {
+	*first = &c.none
 	for i := range c.others {
-		c.others[i].version = aotNoVersion
+		c.others[i] = &c.none
 	}
-	v.version = aotNoVersion
 	c.fails, c.skip = 0, 0
 }
 
@@ -398,8 +382,8 @@ func aotPlainNames(ts *ThreadState, tp *TypeObject) bool {
 
 // aotPlanView makes the view of the site s for the objects of the type and
 // the shape of obj.
-func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotViewMore) bool {
-	tp := Py_TYPE(obj)
+func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView) bool {
+	tp, more := Py_TYPE(obj), v.more
 	if !_PyType_IsReady(tp) || !aotPlainNames(ts, tp) || !assign_version_tag(ts, tp) {
 		return false
 	}
@@ -421,7 +405,7 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 	nslots, nshaped := 0, 0
 	for i, m := range s.Members {
 		slots[i], shaped[i] = -1, -1
-		name := v.cold.names[i]
+		name := v.site.names[i]
 		var descr Value
 		if name != nil {
 			descr = _PyType_Lookup(ts, tp, name)
@@ -481,9 +465,9 @@ func aotPlanView(ts *ThreadState, s *AOTSite, obj Value, v *AOTView, more *aotVi
 			}
 		case AOTMemberSuper:
 			if cell := aotEnvOf(ts).superCell(m.In); cell != nil {
-				if v.cold.cell != cell || !Is(v.cold.class, cell.obRef) {
-					ts.AOTViews()[s.slot].forget()
-					v.cold.cell, v.cold.class = cell, cell.obRef
+				if c := v.site; c.cell != cell || !Is(c.class, cell.obRef) {
+					c.forget(&ts.AOTViews()[s.slot])
+					c.cell, c.class = cell, cell.obRef
 				}
 				if cls := cell.obRef; !cls.IsNULL() && PyType_Check(cls) && PyType_IsSubtype(tp, asType(cls)) && !PyType_IsSubtype(tp, &PyType_Type) {
 					v.index[i] = aotEnvOf(ts).which(m.Funcs, _super_lookup_descr(ts, asType(cls), tp, name.value()))
@@ -721,8 +705,8 @@ func (env *aotEnv) findNew(ts *ThreadState, s *AOTNewSite) {
 //
 //go:noinline
 func AOTLoadMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj Value) (x Value, ok bool) {
-	if more := v.more(); more != nil {
-		if c := &more.class[k%aotMembers]; !c.isNULL() {
+	if v.more != nil {
+		if c := &v.more.class[k%aotMembers]; !c.isNULL() {
 			return c.get(), true
 		}
 	}
@@ -766,7 +750,7 @@ func AOTLoadMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj Value) 
 
 // aotMemberName returns the name of the member k of the site s.
 func aotMemberName(ts *ThreadState, s *AOTSite, k uint8) *StrObject {
-	if c := ts.AOTViews()[s.slot].cold; c != nil && c.names[k%aotMembers] != nil {
+	if c := ts.AOTViews()[s.slot].site; c != nil && c.names[k%aotMembers] != nil {
 		return c.names[k%aotMembers]
 	}
 	return PyUnicode_InternFromString(ts, s.Members[k].Name)
@@ -780,8 +764,7 @@ func aotMemberName(ts *ThreadState, s *AOTSite, k uint8) *StrObject {
 //
 //go:noinline
 func AOTStoreMember(ts *ThreadState, s *AOTSite, v *AOTView, k uint8, obj, x Value) bool {
-	tp := Py_TYPE(obj)
-	more := v.more()
+	tp, more := Py_TYPE(obj), v.more
 	var ext *instExt
 	if l := tp.layout; l != nil && l.extOffset != 0 {
 		ext = instExtOf(obj, l)
