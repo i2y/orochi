@@ -367,7 +367,7 @@ func valueVar(k Kind) string {
 func givesGlobals(k Kind) bool {
 	switch k {
 	case KindNever, KindInt, KindFloat, KindBool, KindNone, KindNull, KindStr, KindIntStr, KindBytes, KindByteArray, KindSlice,
-		KindRange, KindRangeIter, KindList, KindTuple, KindSet, KindListIter, KindTupleIter, KindStrIter, KindBytesIter,
+		KindRange, KindRangeIter, KindList, KindTuple, KindSet, KindDeque, KindListIter, KindTupleIter, KindStrIter, KindBytesIter,
 		KindFunc, KindMathModule, KindMathFunc, KindBuiltin, KindClass, KindInstance, KindMethod, KindBound, KindCell,
 		KindPair, KindEnum, KindZip: // the last two are of lists and tuples
 		return false

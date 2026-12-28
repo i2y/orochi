@@ -295,6 +295,7 @@ func (g *programGen) program(seed uint64) string {
 	r := g.r
 	g.line("# seed %d: %s", seed, g.feat)
 	g.line("import math")
+	g.line("from collections import deque")
 	if g.has(Classes) {
 		g.line("from dataclasses import dataclass")
 	}

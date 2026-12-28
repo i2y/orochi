@@ -18,7 +18,7 @@ def sub_from_mod(a: int, b: int, c: int, m: int):
 def add_mod(a: int, b: int, m: int):
     return (a + b) % m
 
-def shift_mod(a: int, n: int, m: int):
+def lshift_mod(a: int, n: int, m: int):
     return (a << n) % m
 
 def mul_shift(a: int, b: int, n: int, m: int):
@@ -82,6 +82,18 @@ def moved(a: int, b: int):
 def rotated(a, n: int):
     a = ((a << 5) | (a >> 27)) & 0xFFFFFFFF
     return ((a << 13) & M64) | (a >> 51), n
+
+def constants(a: int):
+    x = -2
+    y = x * a & 0xFFFF
+    z = x + -5
+    w = z << 3
+    return x, y, z & 255, w ^ a, x >> 1
+
+def big_constants(a):
+    x = 0xFFFFFFFFFFFFFFFF
+    y = x - 0xFFFFFFFFFFFFFFF0
+    return x, y, (x * 3 + a) & 0xFFFFFFFF, x >> 60
 
 def signs(a: int, b: int):
     return (a ^ b) >> 3, (a & b) >> 60, ((a | b) - a) & 0xFFFF

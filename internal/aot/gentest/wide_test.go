@@ -39,7 +39,7 @@ for a in ints:
                 show('mul_shift', a, b, n, m)
     for n in 0, 1, 40, 62, 63, 64, 100, -1:
         for m in 0, 97, -2**62:
-            show('shift_mod', a, n, m)
+            show('lshift_mod', a, n, m)
         show('rotated', a, n)
         show('shifted', a, n)
 

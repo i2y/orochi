@@ -413,7 +413,7 @@ func loopEntry(t Type) bool {
 // entryIters are the constants of aotrt for the interpreter's iterators, by
 // the name of the type (iterOf).
 var entryIters = map[string]string{
-	"dict": "IterKeys", "keys": "IterKeys", "values": "IterValues", "items": "IterItems", "set": "IterSet",
+	"dict": "IterKeys", "keys": "IterKeys", "values": "IterValues", "items": "IterItems", "set": "IterSet", "deque": "IterDeque",
 	"enumerate": "IterEnumerate", "zip": "IterZip", "reversed": "IterReversed", "object": "IterAny",
 }
 

@@ -232,6 +232,7 @@ const (
 	AOTIterEnumerate
 	AOTIterZip
 	AOTIterReversed
+	AOTIterDeque
 )
 
 // AOTIterIs reports whether v is an iterator of the given kind.
@@ -257,6 +258,8 @@ func AOTIterIs(v Value, kind int) bool {
 		return tp == &PyZip_Type
 	case AOTIterReversed:
 		return tp == &PyListRevIter_Type
+	case AOTIterDeque:
+		return tp == &dequeiter_type
 	}
 	return false
 }

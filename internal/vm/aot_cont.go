@@ -669,11 +669,11 @@ func AOTSeqCount(ts *ThreadState, seq, x Value) (n int64, ok bool) {
 	return n, true
 }
 
-// AOTMethodOf returns the method of a list, tuple, dict or set, which the
+// AOTMethodOf returns the method of a list, tuple, dict, set or deque, which the
 // interpreter's LoadMethod finds: the item of the dict of the type, which
 // nothing changes.
 func AOTMethodOf(ts *ThreadState, typ, name string) Value {
-	t := map[string]*TypeObject{"list": &PyList_Type, "tuple": &PyTuple_Type, "dict": &PyDict_Type, "set": &PySet_Type,
+	t := map[string]*TypeObject{"list": &PyList_Type, "tuple": &PyTuple_Type, "dict": &PyDict_Type, "set": &PySet_Type, "deque": &deque_type,
 		"str": &PyUnicode_Type, "bytes": &PyBytes_Type, "bytearray": &PyByteArray_Type}[typ]
 	return _PyType_Lookup(ts, t, PyUnicode_InternFromString(ts, name))
 }

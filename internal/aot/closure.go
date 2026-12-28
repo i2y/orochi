@@ -290,7 +290,7 @@ func (g *generator) staticVar(gf *genFunc, s static) (*globalVar, error) {
 	case x.Kind == GlobalClass:
 		return global("GlobalClass")
 	case x.Kind == GlobalBuiltin:
-		return global("GlobalBuiltin", "Builtin: "+builtinConst(x.Name))
+		return global("GlobalBuiltin", "Builtin: "+builtinConst(x.Attrs[0]))
 	}
 	return nil, fmt.Errorf("the global %s of kind %s", x.Name, x.Kind)
 }

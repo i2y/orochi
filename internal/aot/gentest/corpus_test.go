@@ -40,15 +40,17 @@ func pickCorpusWith(t testing.TB, pick func(path string, src []byte) (*aot.Repor
 // TestCorpusAccepted checks that the picker accepts every def of the
 // hand-written corpus, so that it is compiled code only. The random module
 // is a corpus of its own, whose rejections TestRandomDifferential counts, and
-// TestDefs and TestObjects check those of their modules.
+// TestDefs and TestObjects check those of their modules. The functions in
+// rejected have a parameter of which nothing is known, for the calls of the others.
 func TestCorpusAccepted(t *testing.T) {
+	rejected := map[string]bool{"gen/deques.py total": true, "gen/deques.py loose": true, "gen/wide.py digits": true}
 	mods, reports := pickCorpus(t)
 	for i, r := range reports {
 		if mods[i].Name == gentest.RandomModule || mods[i].Name == gentest.DefsModule || mods[i].Name == gentest.ArgsModule || mods[i].Name == gentest.ObjectsModule || mods[i].Name == gentest.ClosuresModule {
 			continue
 		}
 		for _, v := range r.Verdicts {
-			if !v.Accepted {
+			if !v.Accepted && !rejected[mods[i].Path+" "+v.QualName] {
 				t.Errorf("%s: %s (line %d) is rejected: %s: %s (line %d)", mods[i].Path, v.QualName, v.Line, v.Reason, v.Message, v.At)
 			}
 		}

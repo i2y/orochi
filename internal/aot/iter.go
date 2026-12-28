@@ -8,9 +8,10 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
-// This file has the iteration over dicts, sets, the views of dicts and the
+// This file has the iteration over dicts, sets, deques, the views of dicts and the
 // iterators of enumerate, zip and reversed, and the calls of the builtin types
-// that take an iterable: enumerate, zip, reversed, list, tuple, set and dict.
+// that take an iterable: enumerate, zip, reversed, list, tuple, set and dict,
+// and of collections.deque.
 //
 // Such an iterator is the interpreter's object (KindIter), whose steps are
 // functions of aotrt/cont.go, which run no Python code and raise nothing: a
@@ -22,7 +23,7 @@ var iterRules = []rule{
 	{ops(bytecode.OpGetIter), inferIterOf, emitIterOf},
 	{ops(bytecode.OpForIter), inferIterNext, emitIterNext},
 	{ops(bytecode.OpUnpackSequence), inferUnpackPair, emitUnpackPair},
-	{ops(bytecode.OpCall), inferIterCall, emitIterCall},
+	{ops(bytecode.OpCall, bytecode.OpCallKw), inferIterCall, emitIterCall},
 }
 
 // iterOf is the type of an iterator, or of a view of a dict, by its name, over
@@ -35,7 +36,7 @@ func iterOf(kind Kind, name string, item Type) Type {
 // and false when compiled code does not iterate over it.
 func iterated(t Type) (Type, bool) {
 	switch t.Kind {
-	case KindList, KindTuple, KindSet, KindView, KindIter, KindEnum, KindZip:
+	case KindList, KindTuple, KindSet, KindDeque, KindView, KindIter, KindEnum, KindZip:
 		return *t.Elem, true
 	case KindDict:
 		return *t.Key, true
@@ -63,6 +64,8 @@ func inferIterOf(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return opInfo{Writes: []regType{{in.A, iterOf(KindIter, "dict", *t.Key)}}, Stops: []StopKind{StopContainer}}, true
 	case KindSet:
 		return opInfo{Writes: []regType{{in.A, iterOf(KindIter, "set", *t.Elem)}}, Stops: []StopKind{StopContainer}}, true
+	case KindDeque:
+		return opInfo{Writes: []regType{{in.A, iterOf(KindIter, "deque", *t.Elem)}}, Stops: []StopKind{StopContainer}}, true
 	case KindView:
 		return opInfo{Writes: []regType{{in.A, iterOf(KindIter, t.Name, *t.Elem)}}, Stops: []StopKind{StopContainer}}, true
 	case KindObject:
@@ -227,12 +230,14 @@ func emitUnpackPair(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 // iterCalls are the builtins of this file, with the most arguments that
 // compiled code passes.
-var iterCalls = map[string]int{"dict": 1, "enumerate": 2, "list": 1, "reversed": 1, "set": 1, "tuple": 1, "zip": 8}
+var iterCalls = map[string]int{"deque": 2, "dict": 1, "enumerate": 2, "list": 1, "reversed": 1, "set": 1, "tuple": 1, "zip": 8}
 
 // iterCall is a call of one of iterCalls: opInfo.Data.
 type iterCall struct {
 	name string
 	args []Type
+	// maxlen is the index of the argument maxlen of a deque, or -1.
+	maxlen int
 }
 
 func inferIterCall(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -241,16 +246,27 @@ func inferIterCall(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if !ok || callee.Kind != KindBuiltin || st.typ(in.B+1).Kind != KindNull {
 		return opInfo{}, false
 	}
-	c := &iterCall{callee.Name, make([]Type, in.C)}
-	items := make([]Type, in.C)
+	c := &iterCall{callee.Name, make([]Type, in.C), -1}
+	if c.name == "deque" {
+		c.maxlen = 1
+	}
+	if in.Op == bytecode.OpCallKw {
+		names, ok := st.kwNames(pc, in)
+		if !ok || c.name != "deque" || len(names) != 1 || names[0] != "maxlen" {
+			return opInfo{}, false
+		}
+		c.maxlen = len(c.args) - 1
+	}
+	items := make([]Type, 0, in.C)
 	known := len(c.args) <= most
 	for i := range c.args {
 		c.args[i] = st.typ(in.B + 2 + int32(i))
-		if i == 1 && c.name == "enumerate" {
-			known = known && (c.args[1].Kind == KindInt || c.args[1].Kind == KindBool)
+		if i == c.maxlen || i == 1 && c.name == "enumerate" {
+			known = known && (c.args[i].Kind == KindInt || c.args[i].Kind == KindBool)
 			continue
 		}
-		items[i], ok = iterated(c.args[i])
+		item, ok := iterated(c.args[i])
+		items = append(items, item)
 		known = known && ok
 	}
 	refuse := func() (opInfo, bool) {
@@ -295,6 +311,9 @@ func inferIterCall(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		}
 	case "list":
 		t, learns = st.made(KindList, Type{}, item)
+	case "deque":
+		t, learns = st.made(KindDeque, Type{}, item)
+		stops = []StopKind{StopCRecursion, StopContainer}
 	case "set":
 		if !none && !canBeKey(item.Kind) && item.Kind != KindNever {
 			return refuse()
@@ -369,8 +388,8 @@ func emitIterCall(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	res := info.Writes[0].Type.Kind
 	var args []string
 	for i := range c.args {
-		if i == 1 && c.name == "enumerate" {
-			args = append(args, fg.intOf(pc, int(in.B)+3))
+		if i == c.maxlen || i == 1 && c.name == "enumerate" {
+			args = append(args, fg.intOf(pc, int(in.B)+2+i))
 		} else {
 			args = append(args, fg.iterable(pc, int(in.B)+2+i))
 		}
@@ -421,6 +440,19 @@ func emitIterCall(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 				return
 			}
 			fg.assign(A, res, fg.take(StopContainer, pc, "aotrt.ListOf(ts, %s)", args[0]))
+		case "deque":
+			// The interpreter counts the call in the recursion, as that of zip.
+			fg.stopIf(StopCRecursion, "!aotrt.CallRoom(ts)", pc)
+			most := "-1"
+			if c.maxlen < len(args) {
+				most = args[c.maxlen]
+				fg.stopIf(StopContainer, most+" < 0", pc) // it raises
+			}
+			if none || c.maxlen == 0 {
+				fg.assign(A, res, "aotrt.NewDeque("+most+")")
+				return
+			}
+			fg.assign(A, res, fg.take(StopContainer, pc, "aotrt.DequeOf(ts, %s, %s)", args[0], most))
 		case "tuple":
 			if none {
 				fg.assign(A, res, "aotrt.BuildTuple()")

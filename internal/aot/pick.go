@@ -1018,6 +1018,9 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 	if fn := mi.mathImport(name); fn != "" {
 		return Type{Kind: KindMathFunc, Name: fn}, &Global{Name: name, Kind: GlobalMathFunc, Attrs: []string{fn}}, nil
 	}
+	if mi.importOf(name, "collections") == "deque" {
+		return Type{Kind: KindBuiltin, Name: "deque"}, &Global{Name: name, Kind: GlobalBuiltin, Attrs: []string{"deque"}}, nil
+	}
 	if name != "math" && mi.isMath(name) {
 		return Type{Kind: KindMathModule}, &Global{Name: name, Kind: GlobalMath}, nil
 	}
@@ -1058,7 +1061,7 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 		if len(mi.writes["__builtins__"]) > 0 || mi.otherWrites["__builtins__"] {
 			return Type{}, nil, a.reject(pc, ReasonShadowed, "the module binds __builtins__")
 		}
-		return Type{Kind: KindBuiltin, Name: name}, &Global{Name: name, Kind: GlobalBuiltin}, nil
+		return Type{Kind: KindBuiltin, Name: name}, &Global{Name: name, Kind: GlobalBuiltin, Attrs: []string{name}}, nil
 	}
 	if len(writes) > 0 || mi.otherWrites[name] {
 		return Type{}, nil, a.reject(pc, ReasonGlobal, "the global %s is a variable of the module, not an accepted function", name)
@@ -1072,8 +1075,17 @@ func (mi *moduleInfo) resolve(a *analysis, pc int, name string) (Type, *Global, 
 // mathImport returns the function of math that `from math import f` binds to
 // name, whose only binding it is, or "".
 func (mi *moduleInfo) mathImport(name string) string {
+	if f := mi.importOf(name, "math"); mathFuncs[f] != nil {
+		return f
+	}
+	return ""
+}
+
+// importOf returns the x that `from module import x` binds to name, whose only
+// binding it is, or "".
+func (mi *moduleInfo) importOf(name, module string) string {
 	bs := mi.imports[name]
-	if len(bs) != 1 || len(mi.writes[name]) != 1 || mi.otherWrites[name] || bs[0].kind != bindAttr || bs[0].module != "math" || mathFuncs[bs[0].attr] == nil {
+	if len(bs) != 1 || len(mi.writes[name]) != 1 || mi.otherWrites[name] || bs[0].kind != bindAttr || bs[0].module != module {
 		return ""
 	}
 	return bs[0].attr

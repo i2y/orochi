@@ -298,8 +298,8 @@ func AOTQuickTruth(v Value) (r, ok bool) {
 	return n != 0, ok
 }
 
-// AOTQuickLen is len(v) for a str and for an exact list, tuple, dict, set or
-// frozenset.
+// AOTQuickLen is len(v) for a str and for an exact list, tuple, dict, set,
+// frozenset or deque.
 func AOTQuickLen(v Value) (n int64, ok bool) {
 	if v.O == nil || v.O == smallIntObject || v.O == floatObject {
 		return 0, false
@@ -315,6 +315,8 @@ func AOTQuickLen(v Value) (n int64, ok bool) {
 		return int64(asDict(v).maUsed), true
 	case &PySet_Type, &PyFrozenSet_Type:
 		return int64(asSet(v).used), true
+	case &deque_type:
+		return AOTDequeLen(v), true
 	}
 	return 0, false
 }

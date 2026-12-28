@@ -233,6 +233,7 @@ const (
 	IterEnumerate = vm.AOTIterEnumerate
 	IterZip       = vm.AOTIterZip
 	IterReversed  = vm.AOTIterReversed
+	IterDeque     = vm.AOTIterDeque
 )
 
 // IterIs reports whether v is an iterator of the given kind: IterAny is any

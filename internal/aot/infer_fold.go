@@ -505,7 +505,7 @@ var pureOps = func() map[bytecode.Op]bool {
 // pureCalls are the builtins that do nothing that other code can see, but for
 // the items that they take: those with true take them from their arguments.
 var pureCalls = map[string]bool{
-	"abs": false, "bin": false, "bool": false, "chr": false, "divmod": false, "float": false, "hex": false, "int": false, "isinstance": false,
+	"abs": false, "bin": false, "bool": false, "chr": false, "deque": true, "divmod": false, "float": false, "hex": false, "int": false, "isinstance": false,
 	"len": false, "oct": false, "ord": false, "pow": false, "range": false, "repr": false, "round": false, "str": false,
 	"all": true, "any": true, "dict": true, "enumerate": true, "list": true, "max": true, "min": true, "reversed": true, "set": true,
 	"sorted": true, "sum": true, "tuple": true, "zip": true,
@@ -514,7 +514,7 @@ var pureCalls = map[string]bool{
 // pureMethods are the methods of containers that change nothing. Those of str,
 // bytes and tuple do not either.
 var pureMethods = map[string]bool{
-	"bytearray.decode": true, "dict.copy": true, "dict.get": true, "dict.items": true, "dict.keys": true, "dict.values": true,
+	"bytearray.decode": true, "deque.copy": true, "dict.copy": true, "dict.get": true, "dict.items": true, "dict.keys": true, "dict.values": true,
 	"list.copy": true, "list.count": true, "list.index": true, "set.copy": true,
 }
 
@@ -569,7 +569,7 @@ func (c *Call) pure() bool {
 // of which each loop has its own.
 func again(t Type) bool {
 	switch t.Kind {
-	case KindList, KindTuple, KindDict, KindSet, KindStr, KindBytes, KindByteArray, KindView, KindPair, KindRange, KindRangeIter, KindEnum, KindZip:
+	case KindList, KindTuple, KindDict, KindSet, KindDeque, KindStr, KindBytes, KindByteArray, KindView, KindPair, KindRange, KindRangeIter, KindEnum, KindZip:
 		return true
 	}
 	return false

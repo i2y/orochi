@@ -1652,7 +1652,7 @@ def bad(n: int) -> int:
 `)
 	want := `t.py: 2 functions, 1 accepted
 t.py:2: fib: accepted, frameless (n: int) -> int; reads fib; stops: int64 overflow 3, recursion limit or pending work at a call 2, callee stopped 2
-t.py:7: bad: rejected [container] line 8: a subscript of int (only of a list, a tuple or a dict)
+t.py:7: bad: rejected [container] line 8: a subscript of int (only of a list, a tuple, a dict or a deque)
 `
 	if got := rep.String(); got != want {
 		t.Errorf("report:\n%s\nwant:\n%s", got, want)

@@ -142,8 +142,6 @@ show('callee result, a temporary live', lambda: calls.live_across(25))
 		// raises.
 		{"control", "unbound", aot.StopRaise, 0, "before"},
 		{"ops", "add_ii", aot.StopIntOverflow, 0, "before"},
-		{"ops", "consts_wide", aot.StopIntOverflow, bytecode.OpLoadConst, "before"},
-		{"ops", "consts_loop", aot.StopIntOverflow, bytecode.OpLoadConst, "before"},
 		{"ops", "mod_ii", aot.StopZeroDivisor, 0, "before"},
 		{"ops", "lshift_ii", aot.StopNegativeShift, 0, "before"},
 		{"ops", "pow_ii", aot.StopNegativeExponent, 0, "before"},

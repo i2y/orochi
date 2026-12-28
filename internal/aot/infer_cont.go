@@ -41,16 +41,17 @@ var containerRules = []rule{
 // empty.
 func isSized(k Kind) bool {
 	switch k {
-	case KindList, KindTuple, KindDict, KindSet, KindBytes, KindByteArray:
+	case KindList, KindTuple, KindDict, KindSet, KindDeque, KindBytes, KindByteArray:
 		return true
 	}
 	return false
 }
 
 // canBeKey reports whether a value of kind k can be the key of a dict or an
-// item of a set. The hash of a list, a dict, a set or a bytearray raises.
+// item of a set. The hash of a list, a dict, a set, a deque or a bytearray
+// raises.
 func canBeKey(k Kind) bool {
-	return k.IsData() && k != KindList && k != KindDict && k != KindSet && k != KindByteArray
+	return k.IsData() && k != KindList && k != KindDict && k != KindSet && k != KindDeque && k != KindByteArray
 }
 
 // itemStops are stops and the test of an item of the type t, if it has one.
@@ -217,8 +218,17 @@ func inferGetItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 			return notYet, true
 		}
 		return opInfo{Writes: []regType{{in.A, t}}, Stops: itemStops(t, StopKey)}, true
+	case KindDeque:
+		if k.Kind != KindInt && k.Kind != KindBool {
+			return st.refuseTypes(ReasonContainer, []int32{in.C}, "a subscript of %s by %s (only by an int)", c, k)
+		}
+		t, ok := st.item(c, *c.Elem)
+		if !ok {
+			return notYet, true
+		}
+		return opInfo{Writes: []regType{{in.A, t}}, Stops: itemStops(t, StopIndex)}, true
 	}
-	return st.refuseTypes(ReasonContainer, []int32{in.B}, "a subscript of %s (only of a list, a tuple or a dict)", c)
+	return st.refuseTypes(ReasonContainer, []int32{in.B}, "a subscript of %s (only of a list, a tuple, a dict or a deque)", c)
 }
 
 func inferStoreItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -244,8 +254,13 @@ func inferStoreItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 			return st.refuseTypes(ReasonContainer, []int32{in.B}, "an item assignment of %s by %s", c, k)
 		}
 		return opInfo{Stops: []StopKind{StopKey}, Learns: []learned{{Into: c, Key: k, Elem: v}}}, true
+	case KindDeque:
+		if k.Kind != KindInt && k.Kind != KindBool {
+			return st.refuseTypes(ReasonContainer, []int32{in.B}, "an item assignment of %s by %s (only by an int)", c, k)
+		}
+		return opInfo{Stops: []StopKind{StopIndex}, Learns: []learned{{Into: c, Elem: v}}}, true
 	}
-	return st.refuseTypes(ReasonContainer, []int32{in.A}, "an item assignment of %s (only of a list or a dict)", c)
+	return st.refuseTypes(ReasonContainer, []int32{in.A}, "an item assignment of %s (only of a list, a dict or a deque)", c)
 }
 
 func inferDeleteItem(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
@@ -460,6 +475,9 @@ func inferSizedJump(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 // and the equality of one with a value of another type.
 func inferContainerCompare(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	l, r := st.typ(in.B), st.typ(in.C)
+	if eq := in.Op == bytecode.OpEq || in.Op == bytecode.OpNe; eq && l.Kind == KindDeque && r.Kind == KindDeque {
+		return opInfo{Writes: []regType{{in.A, TypeBool}}, Stops: []StopKind{StopContainer}}, true
+	}
 	comparable := func(k Kind) bool { return k == KindList || k == KindTuple }
 	if !comparable(l.Kind) && !comparable(r.Kind) {
 		return opInfo{}, false

@@ -45,7 +45,7 @@ func (fg *funcGen) get(stop StopKind, pc int, format string, args ...any) string
 // lenOf returns the Go expression of the length of the container in register
 // r.
 func (fg *funcGen) lenOf(pc, r int) string {
-	name := map[Kind]string{KindList: "ListLen", KindTuple: "TupleLen", KindDict: "DictLen", KindSet: "SetLen", KindStr: "StrLen", KindBytes: "BytesLen", KindByteArray: "ByteArrayLen"}[fg.kind(pc, r)]
+	name := map[Kind]string{KindList: "ListLen", KindTuple: "TupleLen", KindDict: "DictLen", KindSet: "SetLen", KindDeque: "DequeLen", KindStr: "StrLen", KindBytes: "BytesLen", KindByteArray: "ByteArrayLen"}[fg.kind(pc, r)]
 	if name == "" {
 		panic(fmt.Sprintf("aot: the length of %s at %d", fg.kind(pc, r), pc))
 	}
@@ -95,6 +95,8 @@ func emitGetItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	switch k := fg.kind(pc, B); k {
 	case KindDict:
 		v = fg.dictItem(pc, fg.data(pc, B), fg.box(pc, C))
+	case KindDeque:
+		v = fg.get(StopIndex, pc, "aotrt.DequeItem(%s, %s)", fg.data(pc, B), fg.intOf(pc, C))
 	default:
 		v = fg.item(pc, k, B, C)
 	}
@@ -157,6 +159,10 @@ func emitStoreItem(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	}
 	if fg.kind(pc, A) == KindDict {
 		fg.do(StopKey, pc, "aotrt.DictStore(ts, %s, %s, %s)", fg.data(pc, A), fg.box(pc, B), fg.box(pc, C))
+		return nil
+	}
+	if fg.kind(pc, A) == KindDeque {
+		fg.do(StopIndex, pc, "aotrt.DequeSetItem(%s, %s, %s)", fg.data(pc, A), fg.intOf(pc, B), fg.box(pc, C))
 		return nil
 	}
 	items, i := fg.itemAt(pc, KindList, A, B)
@@ -287,6 +293,15 @@ func emitIn(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 
 func emitContainerCompare(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	r := fg.temp("bool")
+	if fg.kind(pc, int(in.B)) == KindDeque {
+		fg.line("%s, %s = aotrt.DequeEqual(%s, %s)", r, fg.scratch("ok"), fg.data(pc, int(in.B)), fg.data(pc, int(in.C)))
+		fg.stopIf(StopContainer, "!ok", pc)
+		if in.Op == bytecode.OpNe {
+			r = "!" + r
+		}
+		fg.assign(int(in.A), KindBool, r)
+		return nil
+	}
 	fg.line("%s, %s = aotrt.CompareSafe(ts, aotrt.%s, %s, %s)", r, fg.scratch("ok"), compareOps[in.Op].cmp, fg.box(pc, int(in.B)), fg.box(pc, int(in.C)))
 	fg.stopIf(StopContainer, "!ok", pc)
 	fg.assign(int(in.A), KindBool, r)

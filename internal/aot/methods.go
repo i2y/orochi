@@ -9,7 +9,8 @@ import (
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
-// This file has the calls of the methods of lists, tuples, dicts and sets;
+// This file has the calls of the methods of lists, tuples, dicts, sets and
+// deques;
 // those of strs (methods_str.go), bytes and bytearrays (rules_bytes.go) are
 // called in the same way.
 //
@@ -56,7 +57,7 @@ type method struct {
 }
 
 // methodOwners are the names of the types whose methods are in methods.
-var methodOwners = map[Kind]string{KindList: "list", KindTuple: "tuple", KindDict: "dict", KindSet: "set"}
+var methodOwners = map[Kind]string{KindList: "list", KindTuple: "tuple", KindDict: "dict", KindSet: "set", KindDeque: "deque"}
 
 func inferLoadTypeMethod(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	t := st.typ(in.B)
@@ -444,7 +445,117 @@ func init() {
 		}, "SetUpdate"),
 		"set.clear": simple("SetClear"),
 		"set.copy":  copies("SetFrom"),
+
+		"deque.append":     always("DequeAppend"),
+		"deque.appendleft": always("DequeAppendLeft"),
+		"deque.pop":        popped("DequePop", "DequeBack"),
+		"deque.popleft":    popped("DequePopLeft", "DequeBackLeft"),
+		"deque.extend":     plain(StopContainer, extends, "DequeExtend"),
+		"deque.extendleft": plain(StopContainer, extends, "DequeExtendLeft"),
+		"deque.clear":      changes("DequeClear"),
+		"deque.reverse":    changes("DequeReverse"),
+		"deque.rotate": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if len(c.args) != 0 && !c.kinds(KindInt) {
+					return opInfo{}, false
+				}
+				return c.returns(TypeNone)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				n := "1"
+				if len(c.args) == 1 {
+					n = c.data(fg, pc, 0)
+				}
+				fg.line("aotrt.DequeRotate(ts, %s, %s)", self, n)
+				return ""
+			},
+		},
+		"deque.copy": {
+			func(st *state, c *methodCall) (opInfo, bool) {
+				if len(c.args) != 0 {
+					return opInfo{}, false
+				}
+				return c.gives(st)
+			},
+			func(fg *funcGen, pc int, c *methodCall, self string) string {
+				return "aotrt.DequeCopy(ts, " + self + ")"
+			},
+		},
 	}
+}
+
+// always is a method that adds its argument to the object, which the function
+// of aotrt always does.
+func always(function string) *method {
+	return &method{
+		func(st *state, c *methodCall) (opInfo, bool) {
+			if len(c.args) != 1 {
+				return opInfo{}, false
+			}
+			info, ok := c.returns(TypeNone)
+			info.Learns = []learned{{Into: c.self, Elem: c.args[0]}}
+			return info, ok
+		},
+		func(fg *funcGen, pc int, c *methodCall, self string) string {
+			fg.line("aotrt.%s(ts, %s, %s)", function, self, c.box(fg, pc, 0))
+			return ""
+		},
+	}
+}
+
+// popped is a method without arguments that takes an item off the object, a
+// stop where there is none. The function back gives it back, before the
+// interpreter takes one that is of another type.
+func popped(function, back string) *method {
+	return &method{
+		func(st *state, c *methodCall) (opInfo, bool) {
+			if len(c.args) != 0 {
+				return opInfo{}, false
+			}
+			t, ok := st.item(c.self, *c.self.Elem)
+			if !ok {
+				return notYet, true
+			}
+			return c.returns(t, itemStops(t, StopIndex)...)
+		},
+		func(fg *funcGen, pc int, c *methodCall, self string) string {
+			v, x := fg.take(StopIndex, pc, "aotrt.%s(ts, %s)", function, self), ""
+			switch k := c.result.Kind; {
+			case k.IsAny():
+				return v
+			case k == KindNone:
+				fg.line("%s = aotrt.IsNone(%s)", fg.scratch("ok"), v)
+			default:
+				x = fg.temp(goType(k))
+				fg.line("%s, %s = aotrt.%s(%s)", x, fg.scratch("ok"), layouts[k].as, v)
+			}
+			fg.line("if !ok {\naotrt.%s(ts, %s, %s)\n}", back, self, v)
+			fg.stopWhere(StopItemType, "!ok", pc)
+			return x
+		},
+	}
+}
+
+// extends is what infer says of a method that adds the items of an iterable.
+func extends(st *state, c *methodCall) (opInfo, bool) {
+	if len(c.args) != 1 || !c.args[0].Kind.IsData() {
+		return opInfo{}, false
+	}
+	item, ok := iterated(c.args[0])
+	if !ok || c.args[0].Kind == KindStr {
+		return opInfo{}, false
+	}
+	return c.takes(Type{}, item, StopContainer)
+}
+
+// changes is simple for a function that takes the thread too.
+func changes(function string) *method {
+	m := simple(function)
+	m.emit = func(fg *funcGen, pc int, c *methodCall, self string) string {
+		fg.line("aotrt.%s(ts, %s)", function, self)
+		return ""
+	}
+	return m
 }
 
 // copies is a method that returns a copy of the object, which the function of

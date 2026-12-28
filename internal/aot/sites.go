@@ -168,7 +168,7 @@ func (w *itemSites) sharedAt(at siteAt, from place, t Type, ls []learned) (Type,
 	case KindOptional:
 		u, ls := w.sharedAt(at, from, *t.Elem, ls)
 		return OptionalOf(u), ls
-	case KindList, KindSet, KindDict:
+	case KindList, KindSet, KindDeque, KindDict:
 	default:
 		return t, ls
 	}
@@ -207,7 +207,7 @@ func (w *itemSites) tell(p *picker) {
 // it is.
 func (st *state) remade(t Type) (Type, []learned) {
 	switch t.Kind {
-	case KindList, KindSet:
+	case KindList, KindSet, KindDeque:
 		return st.made(t.Kind, Type{}, *t.Elem)
 	case KindDict:
 		return st.made(t.Kind, *t.Key, *t.Elem)

@@ -71,6 +71,7 @@ var layouts = [lastKind + 1]layout{
 	KindByteArray: valueLayout("%s", "AsByteArray", "ArgByteArray"),
 	KindDict:      valueLayout("%s", "AsDict", "ArgDict"),
 	KindSet:       valueLayout("%s", "AsSet", "ArgSet"),
+	KindDeque:     valueLayout("%s", "AsDeque", "ArgDeque"),
 	KindInstance:  valueLayout("%s", "", "ArgAny"),
 	KindOptional:  valueLayout("%s", "", "ArgAny"),
 	KindObject:    valueLayout("%s", "", "ArgAny"),

@@ -124,7 +124,7 @@ func emitBuiltin(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 func (c *builtinCall) itemOf(st *state, i int) (item Type, known, ok bool) {
 	t := c.args[i]
 	switch t.Kind {
-	case KindList, KindTuple, KindSet, KindView:
+	case KindList, KindTuple, KindSet, KindDeque, KindView:
 		item = *t.Elem
 	case KindDict:
 		item = *t.Key

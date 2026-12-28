@@ -187,6 +187,7 @@ type dequeobject struct {
 	state       uint /* incremented whenever the indices move */
 	maxlen      int  /* maxlen is -1 for unbounded deques */
 	weakreflist *weakrefList
+	spare       *block // orochi: an empty block that newblock takes, or nil
 }
 
 // dequeobject_CAST returns the deque that op refers to.
@@ -214,9 +215,13 @@ func (deque *dequeobject) value() Value { return valueOf(deque) }
    added at about the same rate as old blocks are being freed.
 */
 
-// newblock returns a new block for deque. orochi: without the free list,
-// it allocates one, which cannot fail (see the header).
+// newblock returns a new block for deque. orochi: the last one that pop or
+// popleft emptied stands for the free list (see the header).
 func newblock(deque *dequeobject) *block {
+	if b := deque.spare; b != nil {
+		deque.spare = nil
+		return b
+	}
 	return new(block)
 }
 
@@ -284,7 +289,8 @@ func deque_pop_impl(ts *ThreadState, deque *dequeobject) Value {
 	if deque.rightindex < 0 {
 		if deque.obSize != 0 {
 			prevblock = deque.rightblock.leftlink
-			freeblock(deque, deque.rightblock)
+			deque.spare = deque.rightblock // freeblock(deque, deque->rightblock)
+			deque.spare.leftlink = nil
 			prevblock.rightlink = nil // MARK_END(prevblock->rightlink)
 			deque.rightblock = prevblock
 			deque.rightindex = BLOCKLEN - 1
@@ -323,7 +329,8 @@ func deque_popleft_impl(ts *ThreadState, deque *dequeobject) Value {
 	if deque.leftindex == BLOCKLEN {
 		if deque.obSize != 0 {
 			prevblock = deque.leftblock.rightlink
-			freeblock(deque, deque.leftblock)
+			deque.spare = deque.leftblock // freeblock(deque, deque->leftblock)
+			deque.spare.rightlink = nil
 			prevblock.leftlink = nil // MARK_END(prevblock->leftlink)
 			deque.leftblock = prevblock
 			deque.leftindex = 0
@@ -353,8 +360,9 @@ func NEEDS_TRIM(deque *dequeobject, maxlen int) bool {
 	return uint(maxlen) < uint(deque.obSize)
 }
 
-// deque_append_lock_held appends item to deque, trimming it to maxlen.
-func deque_append_lock_held(ts *ThreadState, deque *dequeobject, item Value, maxlen int) int {
+// roomRight gives deque a block at its right end where it has none, or a full
+// one. orochi: the first half of C's deque_append_lock_held.
+func (deque *dequeobject) roomRight() {
 	if deque.rightblock == nil {
 		deque.firstBlock()
 	}
@@ -365,6 +373,13 @@ func deque_append_lock_held(ts *ThreadState, deque *dequeobject, item Value, max
 		deque.rightblock = b
 		b.rightlink = nil // MARK_END(b->rightlink)
 		deque.rightindex = -1
+	}
+}
+
+// deque_append_lock_held appends item to deque, trimming it to maxlen.
+func deque_append_lock_held(ts *ThreadState, deque *dequeobject, item Value, maxlen int) int {
+	if deque.rightblock == nil || deque.rightindex == BLOCKLEN-1 {
+		deque.roomRight()
 	}
 	deque.obSize++ // Py_SET_SIZE(deque, Py_SIZE(deque) + 1)
 	deque.rightindex++
@@ -491,6 +506,10 @@ func deque_extend_impl(ts *ThreadState, deque *dequeobject, iterable Value) Valu
 		return result
 	}
 
+	if deque.appendAll(ts, iterable) {
+		return Py_None // orochi: see collections_blocks.go
+	}
+
 	it = PyObject_GetIter(ts, iterable)
 	if it.IsNULL() {
 		return NULL
@@ -594,7 +613,6 @@ func deque_copy_impl(ts *ThreadState, deque *dequeobject) Value {
 	state := collections_find_module_state_by_def(Py_TYPE(deque.value()))
 	if Py_IS_TYPE(deque.value(), state.dequeType) {
 		var new_deque *dequeobject
-		n := deque.obSize
 
 		op := deque_new(ts, state.dequeType, nil, nil)
 		if op.IsNULL() {
@@ -607,26 +625,11 @@ func deque_copy_impl(ts *ThreadState, deque *dequeobject) Value {
 		 * This is safe because the caller holds the deque lock and
 		 * the new deque is not yet visible to other threads.
 		 */
-		if n > 0 {
-			b := old_deque.leftblock
-			index := old_deque.leftindex
-
+		if old_deque.obSize > 0 {
 			/* Space saving heuristic.  Start filling from the left */
 			new_deque.leftindex = 1
 			new_deque.rightindex = 0
-
-			for i := 0; i < n; i++ {
-				item := b.data[index]
-				if deque_append_lock_held(ts, new_deque, item,
-					new_deque.maxlen) < 0 {
-					return NULL
-				}
-				index++
-				if index == BLOCKLEN {
-					b = b.rightlink
-					index = 0
-				}
-			}
+			new_deque.appendDeque(old_deque) // orochi: block by block
 		}
 		return new_deque.value()
 	}
@@ -1588,6 +1591,15 @@ func deque_richcompare(ts *ThreadState, v, w Value, op int) Value {
 		}
 		if vs != ws {
 			return Py_True
+		}
+	}
+
+	// orochi: without the iterators where no code of the items runs.
+	if op == Py_EQ || op == Py_NE {
+		if v, w := exactDeque(v), exactDeque(w); v != nil && w != nil {
+			if same, known := sameItems(v, w); known {
+				return PyBool_FromLong(same == (op == Py_EQ))
+			}
 		}
 	}
 

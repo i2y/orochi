@@ -112,6 +112,8 @@ const (
 	// KindSet is an exact set whose items are meant to be of the type
 	// Type.Elem, checked where they are read. Generated code holds its Value.
 	KindSet
+	// KindDeque is an exact collections.deque, as KindSet.
+	KindDeque
 	// KindInstance is any object, not NULL, that is expected to be an
 	// instance of the class Type.Name of the program (module:qualname in a
 	// Program, the qualname for Pick) or of a class that derives from it.
@@ -232,6 +234,7 @@ var kindNames = [...]string{
 	KindStr:        "str",
 	KindDict:       "dict",
 	KindSet:        "set",
+	KindDeque:      "deque",
 	KindInstance:   "instance",
 	KindOptional:   "optional",
 	KindSelf:       "self slot",
@@ -265,7 +268,7 @@ func (k Kind) String() string {
 // float, bool, None, a container, a str, an instance, or any object.
 func (k Kind) IsData() bool {
 	switch k {
-	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindInstance, KindOptional, KindDef:
+	case KindList, KindTuple, KindObject, KindStr, KindBytes, KindByteArray, KindDict, KindSet, KindDeque, KindInstance, KindOptional, KindDef:
 		return true
 	}
 	return k.IsScalar()
@@ -299,7 +302,7 @@ func (k Kind) IsItem() bool { return k == KindInt || k == KindFloat || k == Kind
 // Type is a static type: a kind and, for the kinds that name one object
 // (KindFunc, KindMathFunc, KindModule and KindBuiltin) or a class
 // (KindInstance), the name; for the kinds that hold objects (KindList,
-// KindTuple and their iterators, KindDict, KindSet and KindOptional) the
+// KindTuple and their iterators, KindDict, KindSet, KindDeque and KindOptional) the
 // type of these, Elem, and for KindDict the type of the keys, Key. Types
 // are compared with Equal, not with ==, which would compare Elem and Key by
 // address (the compiler refuses it).
@@ -386,11 +389,12 @@ func typeOf(k Kind, elem, key *Type) Type {
 	return Type{Kind: k, Elem: elem, Key: key}.cut(maxTypeDepth)
 }
 
-// ListOf, TupleOf, SetOf and DictOf return the types of a list, a tuple and
-// a set of items of the type elem, and of a dict.
+// ListOf, TupleOf, SetOf, DequeOf and DictOf return the types of a list, a
+// tuple, a set and a deque of items of the type elem, and of a dict.
 func ListOf(elem Type) Type      { return typeOf(KindList, &elem, nil) }
 func TupleOf(elem Type) Type     { return typeOf(KindTuple, &elem, nil) }
 func SetOf(elem Type) Type       { return typeOf(KindSet, &elem, nil) }
+func DequeOf(elem Type) Type     { return typeOf(KindDeque, &elem, nil) }
 func DictOf(key, elem Type) Type { return typeOf(KindDict, &elem, &key) }
 
 // maxTupleItems is the most items of a tuple whose types are kept one by one.
@@ -1216,7 +1220,9 @@ const (
 	// GlobalModule: a module of the program, bound by an import at the
 	// module level, the only binding of the name in this module.
 	GlobalModule
-	// GlobalBuiltin: a builtin, a name the module never binds.
+	// GlobalBuiltin: a builtin, a name the module never binds, or
+	// collections.deque, bound by `from collections import deque` at the module
+	// level, the only binding of the name in the module.
 	GlobalBuiltin
 	// GlobalClass: a class of the program, bound by its class statement at the
 	// top level of this module or by an import of it, the only binding of the
@@ -1261,8 +1267,9 @@ type Global struct {
 	// Module is the module of the program (GlobalModule only).
 	Module *ProgramModule
 	// Attrs are the functions of math that the function reads (GlobalMath),
-	// the one of math that it is (GlobalMathFunc), or the attributes of Module
-	// that it reads (GlobalModule), sorted.
+	// the one of math that it is (GlobalMathFunc), the builtin that it is
+	// (GlobalBuiltin), or the attributes of Module that it reads
+	// (GlobalModule), sorted.
 	Attrs []string
 	// AttrFuncs are the typed forms of the attributes of Module, parallel
 	// to Attrs (GlobalModule only). Each belongs to the Report of Module.

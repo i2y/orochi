@@ -85,6 +85,7 @@ const (
 	ArgStr   = vm.AOTArgStr   // str: an exact str
 	ArgDict  = vm.AOTArgDict  // dict[K, V]: an exact dict, whose keys and values are checked where they are read
 	ArgSet   = vm.AOTArgSet   // set[T]: an exact set
+	ArgDeque = vm.AOTArgDeque // deque[T]: an exact collections.deque
 )
 
 // Math names a function of the math module that compiled code computes.
@@ -166,6 +167,7 @@ const (
 	BuiltinReversed  = vm.AOTBuiltinReversed
 	BuiltinSet       = vm.AOTBuiltinSet
 	BuiltinTuple     = vm.AOTBuiltinTuple
+	BuiltinDeque     = vm.AOTBuiltinDeque
 	BuiltinZip       = vm.AOTBuiltinZip
 )
 

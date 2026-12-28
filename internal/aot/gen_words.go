@@ -318,12 +318,20 @@ func (fg *funcGen) writeWords(b *wordBlock) {
 	}
 	names := make([]string, len(b.ops))
 	used := make([]bool, len(b.ops))
+	// Go computes a constant expression exactly, and refuses one past the
+	// type: the constants that are converted, or that meet no variable, are in
+	// variables.
+	held := make([]bool, len(b.ops))
 	for _, o := range b.outs {
-		used[o.value] = true
+		used[o.value], held[o.value] = true, true
 	}
+	isConst := func(i int) bool { return b.ops[i].op == bytecode.OpLoadConst }
 	for i := len(b.ops) - 1; i >= 0; i-- {
 		if op := &b.ops[i]; used[i] && op.computed() {
 			used[op.b], used[op.c] = true, true
+			if isShift := op.op == bytecode.OpLshift || op.op == bytecode.OpRshift; isShift || isConst(int(op.c)) {
+				held[op.b] = true
+			}
 		}
 	}
 	// The tests of the operands come first, and all of them are made: one that
@@ -365,6 +373,11 @@ func (fg *funcGen) writeWords(b *wordBlock) {
 		}
 		if op.op == bytecode.OpLoadConst {
 			names[i] = fmt.Sprintf("uint64(%#x)", op.bits)
+			if held[i] {
+				x := fg.temp("uint64")
+				fg.line("%s = %s", x, names[i])
+				names[i] = x
+			}
 			continue
 		}
 		x, y := names[op.b], names[op.c]

@@ -8,7 +8,7 @@ import "math"
 // run, and ok is false where the interpreter would.
 //
 // An iterable is an exact list, tuple, dict, set, frozenset or str, a view of
-// a dict, a range, or an iterator that AOTNext knows. An iterator that a
+// a dict, an exact deque, a range, or an iterator that AOTNext knows. An iterator that a
 // function here has begun to take items from is the interpreter's to go on
 // with when ok is false: it holds the items that are left, and the
 // interpreter then finds the same error that stopped the function.
@@ -17,7 +17,7 @@ import "math"
 
 // AOTIterBack takes the last step of the iterator it back: the item that
 // AOTDictNext, AOTSetNext or AOTNext returned for an iterator of a dict, a
-// set or a list from its end is the next one again. Compiled code finds after
+// set, a deque or a list from its end is the next one again. Compiled code finds after
 // the step that the item has another type than it expects.
 func AOTIterBack(it Value) {
 	switch it.O.ObType {
@@ -31,6 +31,13 @@ func AOTIterBack(it Value) {
 		si.len++
 	case &PyListRevIter_Type:
 		cast[listreviterobject](it.O).itIndex++
+	case &dequeiter_type:
+		x := dequeiterobject_CAST(it)
+		if x.index == 0 {
+			x.b, x.index = x.b.leftlink, BLOCKLEN
+		}
+		x.index--
+		x.counter++
 	}
 }
 
@@ -45,7 +52,7 @@ func aotIsIter(it Value) bool {
 	switch it.O.ObType {
 	case &PyListIter_Type, &PyTupleIter_Type, &PyListRevIter_Type, &PyUnicodeIter_Type, &_PyUnicodeASCIIIter_Type,
 		&PyRangeIter_Type, &PySetIter_Type, &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type,
-		&PyEnum_Type, &PyZip_Type:
+		&PyEnum_Type, &PyZip_Type, &dequeiter_type:
 		return true
 	}
 	return false
@@ -180,6 +187,8 @@ func aotFew(it Value) bool {
 	case &PyUnicodeIter_Type, &_PyUnicodeASCIIIter_Type:
 		x := cast[unicodeiterobject](it.O)
 		return x.it_seq == nil || PyUnicode_GET_LENGTH(x.it_seq) <= aotMostItems
+	case &dequeiter_type:
+		return dequeiterobject_CAST(it).counter <= aotMostItems
 	case &PyEnum_Type:
 		return aotFew(cast[enumobject](it.O).en_sit)
 	case &PyZip_Type:
@@ -246,6 +255,10 @@ func AOTListOf(ts *ThreadState, v Value) (Value, bool) {
 		r = list_extend_dict(ts, l, cast[_PyDictViewObject](v.O).dvDict, 1)
 	case &PyDictItems_Type:
 		r = list_extend_dictitems(ts, l, cast[_PyDictViewObject](v.O).dvDict)
+	case &deque_type:
+		if deque := dequeobject_CAST(v); deque.obSize != 0 {
+			r = list_extend_deque(ts, l, deque)
+		}
 	default:
 		return aotListOfIter(ts, l, v)
 	}
@@ -423,6 +436,9 @@ func aotIterCopy(it Value) Value {
 	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
 		x := cast[dictiterobject](it.O)
 		return valueOf(&dictiterobject{Object: Object{ObType: it.O.ObType}, diDict: x.diDict, diUsed: x.diUsed, diPos: x.diPos, len: x.len})
+	case &dequeiter_type:
+		x := dequeiterobject_CAST(it)
+		return valueOf(&dequeiterobject{Object: Object{ObType: it.O.ObType}, b: x.b, index: x.index, deque: x.deque, state: x.state, counter: x.counter})
 	case &PyEnum_Type:
 		x := cast[enumobject](it.O)
 		sit := aotIterCopy(x.en_sit)
@@ -470,6 +486,9 @@ func aotIterSet(it, from Value) {
 	case &PyDictIterKey_Type, &PyDictIterValue_Type, &PyDictIterItem_Type:
 		x, y := cast[dictiterobject](it.O), cast[dictiterobject](from.O)
 		x.diDict, x.diUsed, x.diPos, x.len = y.diDict, y.diUsed, y.diPos, y.len
+	case &dequeiter_type:
+		x, y := dequeiterobject_CAST(it), dequeiterobject_CAST(from)
+		x.b, x.index, x.state, x.counter = y.b, y.index, y.state, y.counter
 	case &PyEnum_Type:
 		x, y := cast[enumobject](it.O), cast[enumobject](from.O)
 		x.en_index = y.en_index

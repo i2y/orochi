@@ -407,7 +407,7 @@ const (
 )
 
 // AOTIterOf is iter(v) of an exact dict, a view of a dict, an exact set,
-// frozenset, str, list or tuple.
+// frozenset, str, list, tuple or deque.
 func AOTIterOf(ts *ThreadState, v Value) (Value, bool) {
 	if d, typ := aotDictSeq(v); d != nil {
 		return dictiter_new(d, typ), true
@@ -421,6 +421,8 @@ func AOTIterOf(ts *ThreadState, v Value) (Value, bool) {
 		return AOTListIter(v, 0), true
 	case &PyTuple_Type:
 		return AOTTupleIter(v, 0), true
+	case &deque_type:
+		return deque_iter(ts, v), true
 	}
 	return NULL, false
 }
@@ -576,6 +578,11 @@ func aotLeafNext(ts *ThreadState, it Value) (v Value, state int) {
 		}
 	case &PySetIter_Type:
 		return AOTSetNext(it)
+	case &dequeiter_type:
+		if x := dequeiterobject_CAST(it); x.state != x.deque.state {
+			return NULL, AOTIterStop // it raises
+		}
+		v = dequeiter_next(ts, it)
 	case &PyDictIterKey_Type:
 		v, _, state = AOTDictNext(it)
 		return v, state
@@ -610,6 +617,10 @@ func aotZipSafe(it Value) []Value {
 			}
 		case &PySetIter_Type:
 			if si := cast[setiterobject](x.O); si.siSet != nil && si.siUsed != si.siSet.used {
+				return nil
+			}
+		case &dequeiter_type:
+			if di := dequeiterobject_CAST(x); di.state != di.deque.state {
 				return nil
 			}
 		default:

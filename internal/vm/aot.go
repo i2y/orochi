@@ -79,6 +79,7 @@ const (
 	AOTArgStr                         // an exact str
 	AOTArgDict                        // an exact dict
 	AOTArgSet                         // an exact set
+	AOTArgDeque                       // an exact collections.deque
 	AOTArgBytes                       // an exact bytes
 	AOTArgByteArray                   // an exact bytearray
 	aotArgKinds
@@ -482,6 +483,10 @@ func aotEntryGuards(ts *ThreadState, f *AOTFunc, args []Value) bool {
 			}
 		case AOTArgSet:
 			if v.O == nil || v.O.ObType != &PySet_Type {
+				return false
+			}
+		case AOTArgDeque:
+			if v.O == nil || v.O.ObType != &deque_type {
 				return false
 			}
 		case AOTArgBytes:
@@ -1037,6 +1042,7 @@ const (
 	AOTBuiltinReversed
 	AOTBuiltinSet
 	AOTBuiltinTuple
+	AOTBuiltinDeque // collections.deque, which is none of the module builtins
 	AOTBuiltinZip
 	AOTBuiltinAll
 	AOTBuiltinAny
@@ -1069,6 +1075,8 @@ func AOTIsBuiltin(v Value, b AOTBuiltin) bool {
 		return Is(v, typeValue(&PyBytes_Type))
 	case AOTBuiltinByteArray:
 		return Is(v, typeValue(&PyByteArray_Type))
+	case AOTBuiltinDeque:
+		return Is(v, typeValue(&deque_type))
 	case AOTBuiltinDict:
 		return Is(v, typeValue(&PyDict_Type))
 	case AOTBuiltinEnumerate:
