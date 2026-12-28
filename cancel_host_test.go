@@ -236,9 +236,11 @@ func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptio
 		ctx context.Context
 		end func() // ends ctx
 	}
+	type ofExecution struct{} // the key of the execution in its context
 	var now atomic.Pointer[execution]
 	call := func(ctx context.Context, args string) (string, error) {
-		now.Load().end()
+		// Not now: this call can begin after its Execute has returned.
+		ctx.Value(ofExecution{}).(*execution).end()
 		<-ctx.Done()
 		if strings.Contains(args, "cut") {
 			return "", errors.New("the request was cut")
@@ -257,15 +259,19 @@ func checkToolErrorAtTheEnd(t *testing.T, newExecutor func(*testing.T, ExecOptio
 	}})
 	run := func(src string, why error) *Result {
 		t.Helper()
+		x := &execution{}
+		of := context.WithValue(context.Background(), ofExecution{}, x)
 		ctx := newEndableContext()
-		now.Store(&execution{ctx, func() { ctx.end(why) }})
+		ctx.Context = of
+		x.ctx, x.end = ctx, func() { ctx.end(why) }
 		if child && why == context.DeadlineExceeded {
 			// The child process has a clock of its own, so that the time has to pass.
-			real, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			real, cancel := context.WithTimeout(of, 20*time.Millisecond)
 			defer cancel()
-			now.Store(&execution{real, func() {}})
+			x.ctx, x.end = real, func() {}
 		}
-		res, err := e.Execute(now.Load().ctx, src)
+		now.Store(x)
+		res, err := e.Execute(x.ctx, src)
 		if err != nil {
 			t.Fatal(err)
 		}
