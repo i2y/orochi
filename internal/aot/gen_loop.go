@@ -637,6 +637,7 @@ func (fg *funcGen) assembleLoop() {
 		fmt.Fprintf(&fg.head, "goto L%d\n", l.Header)
 	}
 	fg.writeCode(w)
+	w.Write(fg.exits.Bytes())
 }
 
 // loopPending writes the state before the pending work at the instruction pc,

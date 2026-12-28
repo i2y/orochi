@@ -198,7 +198,7 @@ def replace_some():
             value.__code__ = value.__code__.replace()
         else:
             main[name] = copy(value)
-    elif type(value) is type and value.__flags__ & 1 << 9:  # no builtin class
+    elif type(value) is type and value.__flags__ & 3 << 8 == 1 << 9:  # it can change
         members = [k for k, v in value.__dict__.items() if type(v) is type(copy) and v.__globals__ is main]
         if members:
             member = members[turn % len(members)]

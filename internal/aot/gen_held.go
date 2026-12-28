@@ -185,6 +185,10 @@ func (fg *funcGen) makesObject() bool {
 // siteKey is the heldObject.key of a place, the instruction pc, that asks for the
 // object in register r and finds none held.
 func (fg *funcGen) siteKey(pc, r int) string {
+	of := ""
+	if fg.inlined != nil {
+		of = fg.inlined.of
+	}
 	t := fg.slot(pc, r).Type
 	if t.Kind == KindOptional {
 		t = *t.Elem
@@ -193,25 +197,28 @@ func (fg *funcGen) siteKey(pc, r int) string {
 		key := t.Name
 		switch c := t.class; {
 		case c == nil:
-			key = fmt.Sprintf("%s in %d", key, r)
+			key = fmt.Sprintf("%s in %d%s", key, r, of)
 		case len(c.bases)+len(c.subs) > 0:
 			// Two registers can have objects of two classes all the time.
 			for len(c.bases) > 0 {
 				c = c.bases[0]
 			}
-			key = fmt.Sprintf("%s in %d", c.key, r)
+			key = fmt.Sprintf("%s in %d%s", c.key, r, of)
 		}
 		if !fg.manyMembers[key] {
 			return key
 		}
 	}
-	return fmt.Sprintf("at %d", pc)
+	return fmt.Sprintf("at %d%s", pc, of)
 }
 
 // forgetsObjects reports whether the code has nothing of any object after the
 // instruction pc, since other code can run in it.
 func (fg *funcGen) forgetsObjects(pc int) bool {
 	ti := fg.fn.Instrs[pc]
+	if fg.callsInPlace(pc) != nil {
+		return false
+	}
 	if ti.info.Class != opTyped || ti.rule == nil || ti.info.Flushes || ti.info.NewNames || ti.info.NoNext {
 		return true
 	}
@@ -230,25 +237,14 @@ func (fg *funcGen) asksAgain(pc int) bool {
 // objectsAfter returns what the code has after the instruction pc, where it has
 // held when it has asked for what the instruction wants to know.
 func (fg *funcGen) objectsAfter(pc int, held heldObjects) heldObjects {
+	if fns := fg.callsInPlace(pc); fns != nil {
+		return fg.afterCallInPlace(pc, fns, held)
+	}
 	if len(held) == 0 || fg.forgetsObjects(pc) {
 		return nil
 	}
 	in, out := fg.co.Instrs[pc], maps.Clone(held)
-	forget := func() {
-		_, writes := bytecode.RegEffects(fg.co, in)
-		for _, w := range fg.fn.Instrs[pc].info.Writes {
-			writes = append(writes, w.Reg)
-		}
-		for _, r := range writes {
-			delete(out, int(r))
-		}
-		for r, h := range out {
-			if h.from.reg >= 0 && containsReg(writes, int32(h.from.reg)) {
-				h.from = noAttr
-				out[r] = h
-			}
-		}
-	}
+	forget := func() { fg.forgetWritten(pc, out) }
 	switch {
 	case in.Op == bytecode.OpMove:
 		h, ok := held[int(in.B)]
@@ -288,7 +284,7 @@ func (fg *funcGen) objectsAfter(pc int, held heldObjects) heldObjects {
 		}
 	case in.Op == bytecode.OpStoreAttr:
 		if run := fg.fieldRuns[pc]; run != nil {
-			if pc == run.pcs[len(run.pcs)-1] {
+			if pc == run.pcs[len(run.pcs)-1] && fg.inlined == nil {
 				return nil
 			}
 			break
@@ -323,13 +319,31 @@ func (fg *funcGen) objectsAfter(pc int, held heldObjects) heldObjects {
 	return out
 }
 
+// forgetWritten takes out of held what the code has of the registers that the
+// instruction pc writes.
+func (fg *funcGen) forgetWritten(pc int, held heldObjects) {
+	_, writes := bytecode.RegEffects(fg.co, fg.co.Instrs[pc])
+	for _, w := range fg.fn.Instrs[pc].info.Writes {
+		writes = append(writes, w.Reg)
+	}
+	for _, r := range writes {
+		delete(held, int(r))
+	}
+	for r, h := range held {
+		if h.from.reg >= 0 && containsReg(writes, int32(h.from.reg)) {
+			h.from = noAttr
+			held[r] = h
+		}
+	}
+}
+
 // fits reports whether a variable that has the kind has gives a value of kind k.
 func fits(has, k Kind) bool { return has != KindNever && (has == k || k.IsAny()) }
 
 // keeps reports whether the attribute name of the object h in register r gets a
 // variable. The site has a member for its load then, or room for one.
 func (fg *funcGen) keeps(h heldObject, r int, name int32) bool {
-	return h.key != "" && !strings.HasPrefix(h.key, "at ") && fg.keepsAttr[attrOf{r, name}]
+	return !fg.keepsNone && h.key != "" && !strings.HasPrefix(h.key, "at ") && fg.keepsAttr[attrOf{r, name}]
 }
 
 // with returns attrs with a for name, or without the name for the zero a.
@@ -437,26 +451,44 @@ func (held heldObjects) set(r int, h heldObject) heldObjects {
 	return out
 }
 
-// findObjects finds what the code has at its labels.
-func (fg *funcGen) findObjects() {
-	fg.viewSites = map[string]*siteGen{}
-	members := map[string]map[string]bool{}
+// findObjects finds what the code has at its labels, and returns what the code
+// asks for, by the keys of the sites.
+func (fg *funcGen) findObjects() (members map[string]map[string]bool) {
+	if fg.viewSites == nil {
+		fg.viewSites = map[string]*siteGen{}
+	}
+	members = map[string]map[string]bool{}
+	add := func(key string, more ...string) {
+		if members[key] == nil {
+			members[key] = map[string]bool{}
+		}
+		for _, m := range more {
+			members[key][m] = true
+		}
+	}
 	loads := map[attrOf]int{}
 	asks := false
 	for pc := range fg.co.Instrs {
 		if !fg.reach[pc] {
 			continue
 		}
+		for i, s := range fg.callsInPlace(pc) {
+			for key, m := range s.members {
+				add(strings.Replace(key, ofCall, fg.ofCallee(pc, i), 1), slices.Collect(maps.Keys(m))...)
+			}
+			for p, r := range fg.argRegs(pc, i) {
+				if m := s.params[p]; m != nil && r >= 0 {
+					add(fg.siteKey(pc, r), slices.Collect(maps.Keys(m))...)
+					asks = true
+				}
+			}
+		}
 		a, ok := fg.asksObject(pc)
 		if !ok {
 			continue
 		}
 		asks = true
-		key := fg.siteKey(pc, a.reg)
-		if members[key] == nil {
-			members[key] = map[string]bool{}
-		}
-		members[key][a.member] = true
+		add(fg.siteKey(pc, a.reg), a.member)
 		if fg.loadsObject(pc) && attrKind(fg.fn.Instrs[pc].info.Writes[0].Type.Kind) != KindNever {
 			loads[attrOf{a.reg, fg.co.Instrs[pc].C}]++
 		} else if fg.storesObject(pc) {
@@ -465,7 +497,7 @@ func (fg *funcGen) findObjects() {
 		}
 	}
 	if !asks {
-		return
+		return members
 	}
 	fg.manyMembers, fg.keepsAttr = map[string]bool{}, map[attrOf]bool{}
 	for key, m := range members {
@@ -484,10 +516,10 @@ func (fg *funcGen) findObjects() {
 			}
 		}
 	}
-	if len(fg.labels) == 0 {
-		return
-	}
 	fg.findNeeds()
+	if len(fg.labels) == 0 && fg.inlined == nil {
+		return members
+	}
 	turns, early := fg.loopObjects(), map[int]heldObjects{}
 	for {
 		at, ways := fg.flowObjects(turns, early)
@@ -524,6 +556,7 @@ func (fg *funcGen) findObjects() {
 		}
 		fg.objectsAt[s] = inBoth(held, held)
 	}
+	return members
 }
 
 // findNeeds finds which objects the code asks something about later on before it
@@ -558,6 +591,16 @@ func (fg *funcGen) findNeeds() {
 			} else if a, ok := fg.asksObject(pc); ok {
 				need[a.reg/64] |= 1 << (a.reg % 64)
 			}
+			for _, a := range fg.callAsks(pc) {
+				need[a.reg/64] |= 1 << (a.reg % 64)
+			}
+			if fg.inlined != nil && in.Op == bytecode.OpReturn {
+				for r := range fg.inlined.params {
+					if fg.needsView(len(fg.co.Instrs), r) {
+						need[r/64] |= 1 << (r % 64)
+					}
+				}
+			}
 			if !slices.Equal(need, fg.needs[pc]) {
 				fg.needs[pc], changed = need, true
 			}
@@ -568,12 +611,18 @@ func (fg *funcGen) findNeeds() {
 // needsView reports whether the code asks something about the object in register
 // r at the instruction pc or later.
 func (fg *funcGen) needsView(pc, r int) bool {
+	if fg.inlined != nil && pc == len(fg.co.Instrs) {
+		return r < len(fg.inlined.params) && fg.inlined.params[r] // the caller can
+	}
 	return pc < len(fg.needs) && fg.needs[pc] != nil && fg.needs[pc][r/64]&(1<<(r%64)) != 0
 }
 
 // askedFirst returns the views that the code asks for after the label s before
 // it jumps, for the objects that the registers have at s.
 func (fg *funcGen) askedFirst(s int) map[int]heldView {
+	if s == len(fg.co.Instrs) {
+		return nil
+	}
 	if out, ok := fg.firsts[s]; ok {
 		return out
 	}
@@ -630,7 +679,14 @@ func (fg *funcGen) loopObjects() map[int]heldObjects {
 			if !fg.reach[pc] {
 				continue
 			}
-			if a, ok := fg.asksObject(pc); ok && known(a.reg) {
+			asks := fg.callAsks(pc)
+			if a, ok := fg.asksObject(pc); ok {
+				asks = append(asks, a)
+			}
+			for _, a := range asks {
+				if !known(a.reg) {
+					continue
+				}
 				o, ok := held[a.reg]
 				if !ok {
 					o.key, o.from = fg.siteKey(pc, a.reg), noAttr
@@ -648,7 +704,7 @@ func (fg *funcGen) loopObjects() map[int]heldObjects {
 			if fg.loadsObject(pc) {
 				a := attrOf{int(in.B), in.C}
 				k := attrKind(fg.fn.Instrs[pc].info.Writes[0].Type.Kind)
-				if o, ok := held[a.reg]; ok && !written[a.reg] && in.A != in.B && k != KindNever && !strings.HasPrefix(o.key, "at ") {
+				if o, ok := held[a.reg]; ok && !written[a.reg] && in.A != in.B && k != KindNever && !strings.HasPrefix(o.key, "at ") && !fg.keepsNone {
 					fg.keepsAttr[a] = true
 					o.attrs = with(o.attrs, a.name, heldAttr{kind: k})
 					held[a.reg] = o
@@ -708,16 +764,33 @@ func (fg *funcGen) flowObjects(turns, early map[int]heldObjects) (at map[int]hel
 	if fg.loop != nil {
 		start = fg.loop.Header
 	}
-	come(start, nil)
+	if fg.inlined != nil {
+		come(start, fg.inlined.entry)
+	} else {
+		come(start, nil)
+	}
 	for len(work) > 0 {
 		pc := work[0]
 		work = work[1:]
+		if pc == len(fg.co.Instrs) {
+			continue
+		}
 		for held := at[pc]; ; pc++ {
 			if fg.asksAgain(pc) {
 				held = nil
 			}
 			if a, ok := fg.asksObject(pc); ok {
 				held = fg.ask(pc, a, held)
+			}
+			if fg.inlined != nil && fg.co.Instrs[pc].Op == bytecode.OpReturn {
+				// The label behind the code stands for the return.
+				at := heldObjects{}
+				for r, v := range fg.exitViews(held) {
+					at[r] = heldObject{heldView: v, from: noAttr}
+				}
+				ways[[2]int{pc, len(fg.co.Instrs)}] = at
+				come(len(fg.co.Instrs), at)
+				break
 			}
 			held = fg.objectsAfter(pc, held)
 			next := false
@@ -773,7 +846,12 @@ func (fg *funcGen) atLabel(s int) heldObjects {
 // gives the code what it has there. The way has held. An attribute that the
 // interpreter has to load stops the code before s.
 func (fg *funcGen) provide(s int, held heldObjects) string {
-	return fg.provideOr(s, held, func(kind StopKind, cond string) { fg.stopIf(kind, cond, s) })
+	return fg.provideOr(s, held, func(kind StopKind, cond string) {
+		if fg.inlined != nil && len(fg.inlined.done) > 0 {
+			fg.inlined.late = true
+		}
+		fg.stopIf(kind, cond, s)
+	})
 }
 
 // provideOr is provide with a stop of its own.
@@ -800,7 +878,11 @@ func (fg *funcGen) provideOr(s int, held heldObjects, stopIf func(kind StopKind,
 			if w.key == "" {
 				continue
 			}
-			obj := fg.box(s, r)
+			at := s
+			if s == len(fg.co.Instrs) {
+				at = fg.inlined.at // a return
+			}
+			obj := fg.box(at, r)
 			view(itself(r), w.heldView, h.heldView, obj)
 			for _, name := range slices.Sorted(maps.Keys(w.attrs)) {
 				a, x, has := attrOf{r, name}, w.attrs[name], h.attrs[name]
@@ -828,9 +910,9 @@ func (fg *funcGen) apart(write func()) string {
 // takeAgain returns the code that takes everything again that the code has of
 // objects in held, before the instruction pc, after other code has run. Where an
 // attribute has another type then, the code goes on with stop.
-func (fg *funcGen) takeAgain(pc int, held heldObjects, stop string) string {
+func (fg *funcGen) takeAgain(pc int, held heldObjects, stop func() string) string {
 	return fg.apart(func() {
-		stopIf := func(_ StopKind, cond string) { fg.line("if %s {\n%s\n}", cond, stop) }
+		stopIf := func(_ StopKind, cond string) { fg.line("if %s {\n%s\n}", cond, stop()) }
 		for _, r := range slices.Sorted(maps.Keys(held)) {
 			h := held[r]
 			if h.key == "" || fg.kind(pc, r) == KindNever {
@@ -897,9 +979,7 @@ func (fg *funcGen) takeValues(a attrOf, obj string) {
 // where the interpreter has to load it, and returns the variable of the Value.
 func (fg *funcGen) loadAttr(a attrOf, site *siteGen, obj string, stopIf func(kind StopKind, cond string)) string {
 	k, ok := site.member(loadMember(fg.co.Names[a.name]))
-	if !ok {
-		panic("aot: the site " + site.name + " has no room")
-	}
+	fg.noRoom = fg.noRoom || !ok
 	x, of := fg.temp("aotrt.Value"), itself(a.reg)
 	fg.line("if %s = %s.Load(%s, %d); %s.IsNULL() {", x, fg.viewVar(of), fg.valuesVar(of), k, x)
 	fg.line("%s, %s = aotrt.LoadMember(ts, &%s, %s, %d, %s)", x, fg.scratch("ok"), site.name, fg.viewVar(of), k, obj)

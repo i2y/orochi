@@ -617,6 +617,10 @@ type aotNewState struct {
 	// (aotNewObjectOf), whose first shape is root; or nil.
 	alloc func(t *TypeObject, root *instanceShape) Value
 	root  *instanceShape
+	// full is the shape that the __init__ of the class gives a new object, for
+	// AOTNewFields, and asked is how often that was looked for.
+	full  *instanceShape
+	asked int
 }
 
 // AOTNew returns a new object of the class of s as the call of the class
@@ -648,6 +652,60 @@ func aotNewType(ts *ThreadState, s *AOTNewSite) *TypeObject {
 		env.findNew(ts, s)
 	}
 	return env.news[s.slot].t
+}
+
+// AOTNewFields returns a new object of the class of s with the attributes that
+// the members of run, the site of the stores of its __init__, give it, and where
+// their values go. It has none when the code has to make the object (AOTNew) and
+// call __init__: until that has been done and AOTFieldsLearn has seen it.
+func AOTNewFields[A any](ts *ThreadState, s *AOTNewSite, run *AOTSite) (Value, *A) {
+	env := ts.aotEnv
+	if env == nil || s.slot >= len(env.news) {
+		return NULL, nil
+	}
+	state := &env.news[s.slot]
+	if t := state.t; state.full == nil || state.epoch != env.epoch || t.TpVersionTag != state.version {
+		if !aotFindFull(ts, s, run) {
+			return NULL, nil
+		}
+		state = &ts.aotEnv.news[s.slot]
+	}
+	o := new(aotObject[A])
+	o.base.ObType = state.t
+	o.ext.shape = state.full
+	o.ext.shapeValues = unsafe.Slice((*Value)(unsafe.Pointer(&o.values)), unsafe.Sizeof(o.values)/unsafe.Sizeof(Value{}))
+	return Value{O: &o.base}, &o.values
+}
+
+// aotFindFull finds the shape that AOTNewFields gives an object, and reports
+// whether there is one.
+//
+//go:noinline
+func aotFindFull(ts *ThreadState, s *AOTNewSite, run *AOTSite) bool {
+	t := aotNewType(ts, s)
+	if t == nil {
+		return false
+	}
+	state := &ts.aotEnv.news[s.slot]
+	if state.full != nil {
+		return true
+	}
+	views := ts.AOTViews()
+	if state.alloc == nil || state.asked == aotLearns || run.slot >= len(views) {
+		return false
+	}
+	state.asked++
+	v := views[run.slot]
+	if v == nil || v.site == nil {
+		return false
+	}
+	for _, v := range append(v.site.others[:], v) {
+		if v != nil && v.version == uint64(state.version) && v.shape == unsafe.Pointer(state.root) && v.more != nil && v.more.all != nil && v.more.all.count == len(run.Members) {
+			state.full = v.more.all
+			return true
+		}
+	}
+	return false
 }
 
 // AOTNewInit is the function object of the __init__ of the class of s, or nil

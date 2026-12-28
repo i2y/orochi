@@ -45,7 +45,7 @@ func (fg *funcGen) findRuns() {
 	var run *fieldRun
 	names := map[string]bool{}
 	end := func() {
-		if run != nil && len(run.pcs) > 1 {
+		if run != nil {
 			if fg.fieldRuns == nil {
 				fg.fieldRuns = map[int]*fieldRun{}
 			}
@@ -102,11 +102,11 @@ func (fg *funcGen) findRuns() {
 func (fg *funcGen) storeInRun(run *fieldRun, pc int, in bytecode.Instr) error {
 	k, obj := slices.Index(run.pcs, pc), fg.box(pc, 0)
 	values, shape := fg.use(run.values(), fmt.Sprintf("*[%d]aotrt.Value", len(run.pcs))), fg.use(run.shape(), "*aotrt.Shape")
+	if fg.inlined != nil {
+		return fg.fieldInPlace(run, k, pc, in)
+	}
 	if k == 0 {
-		run.site = fg.g.newSite(fg.gf)
-		for _, at := range run.pcs {
-			run.site.member(fmt.Sprintf("{Kind: aotrt.MemberStore, Name: %q}", fg.co.Names[fg.co.Instrs[at].B]))
-		}
+		run.site = fg.runSite(run)
 		fg.line("%s, %s = aotrt.Fields[[%d]aotrt.Value](ts, &%s, %s)", values, shape, len(run.pcs), run.site.name, obj)
 	}
 	x := fg.temp("aotrt.Value")
@@ -119,6 +119,37 @@ func (fg *funcGen) storeInRun(run *fieldRun, pc int, in bytecode.Instr) error {
 		fg.line("if %s != nil {\naotrt.FieldsDone(%s, %s, 0)\n} else {\naotrt.FieldsLearn(ts, &%s, %s)\n}", shape, obj, shape, run.site.name, obj)
 		fg.dropViews()
 	}
+	return nil
+}
+
+// runSite returns the site of the run: the same one for the function and where
+// the function is in place of a call.
+func (fg *funcGen) runSite(run *fieldRun) *siteGen {
+	key := runKey{fg.gf, run.n}
+	site := fg.g.runSites[key]
+	if site == nil {
+		site = fg.g.newSite(fg.gf)
+		for _, at := range run.pcs {
+			site.member(fmt.Sprintf("{Kind: aotrt.MemberStore, Name: %q}", fg.co.Names[fg.co.Instrs[at].B]))
+		}
+		if fg.g.runSites == nil {
+			fg.g.runSites = map[runKey]*siteGen{}
+		}
+		fg.g.runSites[key] = site
+	}
+	return site
+}
+
+type runKey struct {
+	gf *genFunc
+	n  int
+}
+
+// fieldInPlace writes the store k of the run of an __init__ in place, whose
+// object has the attribute already (aotrt.NewFields).
+func (fg *funcGen) fieldInPlace(run *fieldRun, k, pc int, in bytecode.Instr) error {
+	fg.forcedStop(StopAttr, pc)
+	fg.line("%s[%d] = %s", fg.use(run.values(), fmt.Sprintf("*[%d]aotrt.Value", len(run.pcs))), k, fg.box(pc, int(in.C)))
 	return nil
 }
 

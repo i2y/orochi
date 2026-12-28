@@ -202,6 +202,14 @@ func RegisterNew(s *NewSite) { vm.AOTRegisterNew(s) }
 // has the object (Rec.Init).
 func New(ts *Thread, s *NewSite) Value { return vm.AOTNew(ts, s) }
 
+// NewFields is New and Fields in one, for a class whose __init__ does nothing but
+// give its object the attributes of the members of run, in their order: the code
+// writes the values to the array at once. It returns nil when the code has to
+// call New and __init__, as the first time.
+func NewFields[A any](ts *Thread, s *NewSite, run *Site) (Value, *A) {
+	return vm.AOTNewFields[A](ts, s, run)
+}
+
 // NewInit is the function object of the __init__ that New finds for s, for code
 // with a frame that calls one that has a frame too, or nil when the interpreter
 // has to make the call. While no Python code runs, New has an object then.

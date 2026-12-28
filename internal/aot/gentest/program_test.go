@@ -721,6 +721,7 @@ func TestProgramSites(t *testing.T) {
 	mixedIn("progmixed", corpus)
 	emitted := map[aot.StopKind]bool{}
 	check := func(pkg string, names []string, sites func(int) [][2]int) {
+		framed := pkg == "compiled" || pkg == "progcompiled"
 		seen := map[string]int{}
 		for i, name := range names {
 			fn := byName[key(seen, pkg+" "+name)]
@@ -756,6 +757,11 @@ func TestProgramSites(t *testing.T) {
 							continue
 						}
 					default:
+						continue
+					}
+					if c := in.Call; !framed && c != nil && (c.Kind == aot.CallFunc || c.Kind == aot.CallMethod || c.Kind == aot.CallNew) {
+						// The code can have a small function in place of its call. One
+						// that never stops leaves no call.
 						continue
 					}
 					if !at[[2]int{pc, int(kind)}] {

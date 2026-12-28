@@ -55,6 +55,10 @@ var (
 	aotSite_forms_SMoved_0norm_0 = aotrt.Site{Members: []aotrt.SiteMember{
 		{Kind: aotrt.MemberSuper, Name: "norm", In: &aotFunc_forms_SMoved_0norm, Funcs: []*aotrt.Func{&aotFunc_forms_SPoint_0norm}},
 	}}
+	aotSite_forms_SPoint_0norm_1 = aotrt.Site{Members: []aotrt.SiteMember{
+		{Kind: aotrt.MemberLoad, Name: "x"},
+		{Kind: aotrt.MemberLoad, Name: "y"},
+	}}
 	aotSite_forms_SMoved_0norm_1 = aotrt.Site{Members: []aotrt.SiteMember{
 		{Kind: aotrt.MemberLoad, Name: "by"},
 	}}
@@ -289,6 +293,7 @@ func init() {
 	aotrt.RegisterSite(&aotSite_forms_SMoved_0____init_____0)
 	aotrt.RegisterSite(&aotSite_forms_SMoved_0____init_____1)
 	aotrt.RegisterSite(&aotSite_forms_SMoved_0norm_0)
+	aotrt.RegisterSite(&aotSite_forms_SPoint_0norm_1)
 	aotrt.RegisterSite(&aotSite_forms_SMoved_0norm_1)
 	aotrt.RegisterSite(&aotSite_forms_Sfar_0)
 	aotrt.RegisterSite(&aotSite_forms_Sfar_1)
@@ -332,7 +337,7 @@ func aotFast_forms_SPoint_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 		iv0[0] = x0v
 	} else {
 		if !aotrt.StoreField(ts, &aotSite_forms_SPoint_0____init_____0, 0, l0_self, x0v) {
-			goto s1
+			goto s0
 		}
 	}
 	x0v = aotrt.Float(l2_y)
@@ -349,17 +354,17 @@ func aotFast_forms_SPoint_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 		aotrt.FieldsLearn(ts, &aotSite_forms_SPoint_0____init_____0, l0_self)
 	}
 	return aotrt.Returned
-s1:
-	return aotStop_forms_SPoint_0____init_____s1(ts, l0_self, [2]float64{l1_x, l2_y})
+s0:
+	return aotStop_forms_SPoint_0____init_____s0(ts, l0_self, [2]float64{l1_x, l2_y})
 s2:
 	return aotStop_forms_SPoint_0____init_____s2(ts, sh0, l0_self, [2]float64{l1_x, l2_y})
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
+func aotStop_forms_SPoint_0____init_____s0(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
 	l1_x := floats[0]
 	l2_y := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0____init____, 1)
+	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0____init____, 0)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
 	rec.Float(2, l2_y)
@@ -444,127 +449,58 @@ func aotFast_forms_SPoint_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	if x0v = vw0.Load(vs0, 0); x0v.IsNULL() {
 		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_SPoint_0norm_0, vw0, 0, l0_self)
 		if !ok {
-			goto s3
+			goto s0
 		}
 	}
 	x0f, ok = aotrt.AsFloat(x0v)
 	if !ok {
-		goto s3
+		goto s0
 	}
 	a0_2f = x0f
 	t3f = x0f
 	t4f = a0_2f
 	xf = float64(t3f * t4f)
 	if xf != xf {
-		goto s5
+		goto s0
 	}
 	t3f = xf
 	if x0v = vw0.Load(vs0, 1); x0v.IsNULL() {
 		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_SPoint_0norm_0, vw0, 1, l0_self)
 		if !ok {
-			goto s6
+			goto s0
 		}
 	}
 	x0f, ok = aotrt.AsFloat(x0v)
 	if !ok {
-		goto s6
+		goto s0
 	}
 	a0_3f = x0f
 	t4f = x0f
 	t5f = a0_3f
 	xf = float64(t4f * t5f)
 	if xf != xf {
-		goto s8
+		goto s0
 	}
 	t4f = xf
 	xf = t3f + t4f
 	if xf != xf && t3f != t3f && t4f != t4f {
-		goto s9
+		goto s0
 	}
 	t3f = xf
 	xf, ok = aotrt.FastSqrt(t3f)
 	if !ok {
-		goto s10
+		goto s0
 	}
 	t1f = xf
 	return t1f, aotrt.Returned
-s3:
-	return 0, aotStop_forms_SPoint_0norm_s3(ts, l0_self)
-s5:
-	return 0, aotStop_forms_SPoint_0norm_s5(ts, l0_self, [2]float64{t3f, t4f})
-s6:
-	return 0, aotStop_forms_SPoint_0norm_s6(ts, l0_self, [2]float64{t3f})
-s8:
-	return 0, aotStop_forms_SPoint_0norm_s8(ts, l0_self, [3]float64{t3f, t4f, t5f})
-s9:
-	return 0, aotStop_forms_SPoint_0norm_s9(ts, l0_self, [2]float64{t3f, t4f})
-s10:
-	return 0, aotStop_forms_SPoint_0norm_s10(ts, l0_self, [2]float64{t3f})
+s0:
+	return 0, aotStop_forms_SPoint_0norm_s0(ts, l0_self)
 }
 
 //go:noinline
-func aotStop_forms_SPoint_0norm_s3(ts *aotrt.Thread, l0_self aotrt.Value) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 3)
+func aotStop_forms_SPoint_0norm_s0(ts *aotrt.Thread, l0_self aotrt.Value) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 0)
 	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SPoint_0norm_s5(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
-	t3f := floats[0]
-	t4f := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 5)
-	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	rec.Float(3, t3f)
-	rec.Float(4, t4f)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SPoint_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
-	t3f := floats[0]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 6)
-	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	rec.Float(3, t3f)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SPoint_0norm_s8(ts *aotrt.Thread, l0_self aotrt.Value, floats [3]float64) aotrt.Status {
-	t3f := floats[0]
-	t4f := floats[1]
-	t5f := floats[2]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 8)
-	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	rec.Float(3, t3f)
-	rec.Float(4, t4f)
-	rec.Float(5, t5f)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SPoint_0norm_s9(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
-	t3f := floats[0]
-	t4f := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 9)
-	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	rec.Float(3, t3f)
-	rec.Float(4, t4f)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SPoint_0norm_s10(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
-	t3f := floats[0]
-	rec := aotrt.Before(ts, &aotFunc_forms_SPoint_0norm, 10)
-	rec.Value(0, l0_self)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_1))
-	rec.Float(3, t3f)
 	return aotrt.Deopt
 }
 
@@ -719,45 +655,30 @@ func aotFast_forms_Smean(ts *aotrt.Thread, room int, l0_a float64, l1_b float64,
 	_ = xf
 	xf = l0_a + l1_b
 	if xf != xf && l0_a != l0_a && l1_b != l1_b {
-		goto s1
+		goto s0
 	}
 	t3f = xf
 	if l2_n == 0 {
-		goto s2
+		goto s0
 	}
 	xf = float64(t3f / float64(l2_n))
 	if xf != xf {
-		goto s2
+		goto s0
 	}
 	t3f = xf
 	return t3f, aotrt.Returned
-s1:
-	return 0, aotStop_forms_Smean_s1(ts, l2_n, [2]float64{l0_a, l1_b})
-s2:
-	return 0, aotStop_forms_Smean_s2(ts, l2_n, [3]float64{l0_a, l1_b, t3f})
+s0:
+	return 0, aotStop_forms_Smean_s0(ts, l2_n, [2]float64{l0_a, l1_b})
 }
 
 //go:noinline
-func aotStop_forms_Smean_s1(ts *aotrt.Thread, l2_n int64, floats [2]float64) aotrt.Status {
+func aotStop_forms_Smean_s0(ts *aotrt.Thread, l2_n int64, floats [2]float64) aotrt.Status {
 	l0_a := floats[0]
 	l1_b := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_Smean, 1)
+	rec := aotrt.Before(ts, &aotFunc_forms_Smean, 0)
 	rec.Float(0, l0_a)
 	rec.Float(1, l1_b)
 	rec.Int(2, l2_n)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Smean_s2(ts *aotrt.Thread, l2_n int64, floats [3]float64) aotrt.Status {
-	l0_a := floats[0]
-	l1_b := floats[1]
-	t3f := floats[2]
-	rec := aotrt.Before(ts, &aotFunc_forms_Smean, 2)
-	rec.Float(0, l0_a)
-	rec.Float(1, l1_b)
-	rec.Int(2, l2_n)
-	rec.Float(3, t3f)
 	return aotrt.Deopt
 }
 
@@ -821,7 +742,7 @@ L5:
 	xi = l0_n - t3i
 	t3i = xi
 	if !aotrt.MayCall(ts, room) {
-		goto s9
+		goto s5
 	}
 	xi, st = aotFast_forms_Sfib(ts, room-1, t3i)
 	if st != aotrt.Returned {
@@ -832,7 +753,7 @@ L5:
 	xi = l0_n - t3i
 	t3i = xi
 	if !aotrt.MayCall(ts, room) {
-		goto s14
+		goto s10
 	}
 	xi, st = aotFast_forms_Sfib(ts, room-1, t3i)
 	if st != aotrt.Returned {
@@ -849,10 +770,10 @@ c9:
 	return 0, aotStop_forms_Sfib_c9(ts, l0_n)
 c14:
 	return 0, aotStop_forms_Sfib_c14(ts, l0_n, t4i)
-s9:
-	return 0, aotStop_forms_Sfib_s9(ts, l0_n, t3i)
-s14:
-	return 0, aotStop_forms_Sfib_s14(ts, l0_n, t3i, t4i)
+s5:
+	return 0, aotStop_forms_Sfib_s5(ts, l0_n)
+s10:
+	return 0, aotStop_forms_Sfib_s10(ts, l0_n, t4i)
 s15:
 	return 0, aotStop_forms_Sfib_s15(ts, l0_n, t1i, t4i)
 }
@@ -873,20 +794,16 @@ func aotStop_forms_Sfib_c14(ts *aotrt.Thread, l0_n int64, t4i int64) aotrt.Statu
 }
 
 //go:noinline
-func aotStop_forms_Sfib_s9(ts *aotrt.Thread, l0_n int64, t3i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 9)
+func aotStop_forms_Sfib_s5(ts *aotrt.Thread, l0_n int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 5)
 	rec.Int(0, l0_n)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
-	rec.Int(3, t3i)
 	return aotrt.Deopt
 }
 
 //go:noinline
-func aotStop_forms_Sfib_s14(ts *aotrt.Thread, l0_n int64, t3i int64, t4i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 14)
+func aotStop_forms_Sfib_s10(ts *aotrt.Thread, l0_n int64, t4i int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Sfib, 10)
 	rec.Int(0, l0_n)
-	rec.Value(1, aotrt.GlobalValue(ts, &aotG_3))
-	rec.Int(3, t3i)
 	rec.Int(4, t4i)
 	return aotrt.Deopt
 }
@@ -963,18 +880,18 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 	if x0v = vw0.Load(vs0, 0); x0v.IsNULL() {
 		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_Smove_0, vw0, 0, l0_p)
 		if !ok {
-			goto s2
+			goto s0
 		}
 	}
 	x0f, ok = aotrt.AsFloat(x0v)
 	if !ok {
-		goto s2
+		goto s0
 	}
 	a0_0f = x0f
 	t3f = x0f
 	xf = t3f + l1_dx
 	if xf != xf && t3f != t3f && l1_dx != l1_dx {
-		goto s3
+		goto s0
 	}
 	t3f = xf
 	if vw2 = aotrt.ViewHit(views, &aotSite_forms_Smove_1, t2v); vw2 == nil {
@@ -986,11 +903,9 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 		if !aotrt.StoreMember(ts, &aotSite_forms_Smove_1, vw2, 0, t2v, x0v) {
 			goto s4
 		}
-	}
-	if vw0 = aotrt.ViewHit(views, &aotSite_forms_Smove_0, l0_p); vw0 == nil {
 		vw0 = aotrt.FindView(ts, &aotSite_forms_Smove_0, l0_p)
+		vs0 = vw0.Values(l0_p)
 	}
-	vs0 = vw0.Values(l0_p)
 	if x0v = vw0.Load(vs0, 0); x0v.IsNULL() {
 		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_Smove_0, vw0, 0, l0_p)
 		if !ok {
@@ -1006,53 +921,34 @@ func aotFast_forms_Smove(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_dx flo
 	if x0v = vw0.Load(vs0, 1); x0v.IsNULL() {
 		x0v, ok = aotrt.LoadMember(ts, &aotSite_forms_Smove_0, vw0, 1, l0_p)
 		if !ok {
-			goto s6
+			goto s5
 		}
 	}
 	x0f, ok = aotrt.AsFloat(x0v)
 	if !ok {
-		goto s6
+		goto s5
 	}
 	t3f = x0f
 	xf = t2f - t3f
 	if xf != xf && t2f != t2f && t3f != t3f {
-		goto s7
+		goto s5
 	}
 	t2f = xf
 	return t2f, aotrt.Returned
-s2:
-	return 0, aotStop_forms_Smove_s2(ts, l0_p, t2v, [2]float64{l1_dx})
-s3:
-	return 0, aotStop_forms_Smove_s3(ts, l0_p, t2v, [2]float64{l1_dx, t3f})
+s0:
+	return 0, aotStop_forms_Smove_s0(ts, l0_p, [2]float64{l1_dx})
 s4:
 	return 0, aotStop_forms_Smove_s4(ts, l0_p, t2v, [2]float64{l1_dx, t3f})
 s5:
 	return 0, aotStop_forms_Smove_s5(ts, l0_p, [2]float64{l1_dx})
-s6:
-	return 0, aotStop_forms_Smove_s6(ts, l0_p, [2]float64{l1_dx, t2f})
-s7:
-	return 0, aotStop_forms_Smove_s7(ts, l0_p, [3]float64{l1_dx, t2f, t3f})
 }
 
 //go:noinline
-func aotStop_forms_Smove_s2(ts *aotrt.Thread, l0_p aotrt.Value, t2v aotrt.Value, floats [2]float64) aotrt.Status {
+func aotStop_forms_Smove_s0(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
 	l1_dx := floats[0]
-	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 2)
+	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 0)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
-	rec.Value(2, t2v)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Smove_s3(ts *aotrt.Thread, l0_p aotrt.Value, t2v aotrt.Value, floats [2]float64) aotrt.Status {
-	l1_dx := floats[0]
-	t3f := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 3)
-	rec.Value(0, l0_p)
-	rec.Float(1, l1_dx)
-	rec.Value(2, t2v)
-	rec.Float(3, t3f)
 	return aotrt.Deopt
 }
 
@@ -1074,30 +970,6 @@ func aotStop_forms_Smove_s5(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float6
 	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 5)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_dx)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Smove_s6(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
-	l1_dx := floats[0]
-	t2f := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 6)
-	rec.Value(0, l0_p)
-	rec.Float(1, l1_dx)
-	rec.Float(2, t2f)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Smove_s7(ts *aotrt.Thread, l0_p aotrt.Value, floats [3]float64) aotrt.Status {
-	l1_dx := floats[0]
-	t2f := floats[1]
-	t3f := floats[2]
-	rec := aotrt.Before(ts, &aotFunc_forms_Smove, 7)
-	rec.Value(0, l0_p)
-	rec.Float(1, l1_dx)
-	rec.Float(2, t2f)
-	rec.Float(3, t3f)
 	return aotrt.Deopt
 }
 
@@ -1181,14 +1053,14 @@ L5:
 		goto L10
 	}
 	if aotrt.Breaker(ts) {
-		goto s9
+		goto s6
 	}
 	goto L5
 L10:
 	t4i = 1
 	xi = l1_n + t4i
 	if xi < 0 {
-		goto s11
+		goto s10
 	}
 	l1_n = xi
 	if aotrt.Breaker(ts) {
@@ -1197,17 +1069,17 @@ L10:
 	goto L5
 L13:
 	return l1_n, aotrt.Returned
-s9:
-	return 0, aotStop_forms_Svowels_s9(ts, l0_text, l1_n, l2_c, t3sq, t3ix)
-s11:
-	return 0, aotStop_forms_Svowels_s11(ts, l0_text, l1_n, l2_c, t3sq, t3ix, t4i)
+s6:
+	return 0, aotStop_forms_Svowels_s6(ts, l0_text, l1_n, l2_c, t3sq, t3ix)
+s10:
+	return 0, aotStop_forms_Svowels_s10(ts, l0_text, l1_n, l2_c, t3sq, t3ix)
 s12:
 	return 0, aotStop_forms_Svowels_s12(ts, l0_text, l1_n, l2_c, t3sq, t3ix)
 }
 
 //go:noinline
-func aotStop_forms_Svowels_s9(ts *aotrt.Thread, l0_text aotrt.Value, l1_n int64, l2_c aotrt.Value, t3sq aotrt.Value, t3ix int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 9)
+func aotStop_forms_Svowels_s6(ts *aotrt.Thread, l0_text aotrt.Value, l1_n int64, l2_c aotrt.Value, t3sq aotrt.Value, t3ix int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 6)
 	rec.Value(0, l0_text)
 	rec.Int(1, l1_n)
 	rec.Value(2, l2_c)
@@ -1216,13 +1088,12 @@ func aotStop_forms_Svowels_s9(ts *aotrt.Thread, l0_text aotrt.Value, l1_n int64,
 }
 
 //go:noinline
-func aotStop_forms_Svowels_s11(ts *aotrt.Thread, l0_text aotrt.Value, l1_n int64, l2_c aotrt.Value, t3sq aotrt.Value, t3ix int64, t4i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 11)
+func aotStop_forms_Svowels_s10(ts *aotrt.Thread, l0_text aotrt.Value, l1_n int64, l2_c aotrt.Value, t3sq aotrt.Value, t3ix int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Svowels, 10)
 	rec.Value(0, l0_text)
 	rec.Int(1, l1_n)
 	rec.Value(2, l2_c)
 	rec.StrIter(3, t3sq, t3ix)
-	rec.Int(4, t4i)
 	return aotrt.Deopt
 }
 
@@ -1337,14 +1208,14 @@ L9:
 	t4i = 2
 	xi = t3i * t4i
 	if uint64(t3i+4611404543450677248) > 9222809086901354496 {
-		goto s12
+		goto s10
 	}
 	t3i = xi
 	t4v = l0_xs
 	x0l = aotrt.ListItems(t4v)
 	x0i = l1_i
 	if uint64(x0i) >= uint64(len(x0l)) {
-		goto s14
+		goto s10
 	}
 	x0l[x0i] = aotrt.Int(t3i)
 	if aotrt.Breaker(ts) {
@@ -1357,10 +1228,6 @@ s8:
 	return aotStop_forms_Sdouble_s8(ts, l0_xs, t2lo, t2hi, t2st)
 s10:
 	return aotStop_forms_Sdouble_s10(ts, l0_xs, l1_i, t2nx, t2sp, t2ln)
-s12:
-	return aotStop_forms_Sdouble_s12(ts, l0_xs, l1_i, t2nx, t2sp, t2ln, t3i, t4i)
-s14:
-	return aotStop_forms_Sdouble_s14(ts, l0_xs, l1_i, t2nx, t2sp, t2ln, t3i, t4v)
 s15:
 	return aotStop_forms_Sdouble_s15(ts, l0_xs, l1_i, t2nx, t2sp, t2ln)
 }
@@ -1379,28 +1246,6 @@ func aotStop_forms_Sdouble_s10(ts *aotrt.Thread, l0_xs aotrt.Value, l1_i int64, 
 	rec.Value(0, l0_xs)
 	rec.Int(1, l1_i)
 	rec.RangeIter(2, t2nx, t2sp, t2ln)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Sdouble_s12(ts *aotrt.Thread, l0_xs aotrt.Value, l1_i int64, t2nx int64, t2sp int64, t2ln int64, t3i int64, t4i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 12)
-	rec.Value(0, l0_xs)
-	rec.Int(1, l1_i)
-	rec.RangeIter(2, t2nx, t2sp, t2ln)
-	rec.Int(3, t3i)
-	rec.Int(4, t4i)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Sdouble_s14(ts *aotrt.Thread, l0_xs aotrt.Value, l1_i int64, t2nx int64, t2sp int64, t2ln int64, t3i int64, t4v aotrt.Value) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sdouble, 14)
-	rec.Value(0, l0_xs)
-	rec.Int(1, l1_i)
-	rec.RangeIter(2, t2nx, t2sp, t2ln)
-	rec.Int(3, t3i)
-	rec.Value(4, t4v)
 	return aotrt.Deopt
 }
 
@@ -1473,12 +1318,12 @@ func aotFast_forms_Slargest(ts *aotrt.Thread, room int, l0_xs aotrt.Value) (int6
 	x0l = aotrt.ListItems(l0_xs)
 	x0i = t3i
 	if uint64(x0i) >= uint64(len(x0l)) {
-		goto s2
+		goto s0
 	}
 	x0v = x0l[x0i]
 	x1i, ok = aotrt.AsInt(x0v)
 	if !ok {
-		goto s2
+		goto s0
 	}
 	l1_best = x1i
 	t3v = l0_xs
@@ -1502,7 +1347,7 @@ L5:
 		goto L9
 	}
 	if aotrt.Breaker(ts) {
-		goto s8
+		goto s6
 	}
 	goto L5
 L9:
@@ -1513,21 +1358,20 @@ L9:
 	goto L5
 L11:
 	return l1_best, aotrt.Returned
-s2:
-	return 0, aotStop_forms_Slargest_s2(ts, l0_xs, t3i)
+s0:
+	return 0, aotStop_forms_Slargest_s0(ts, l0_xs)
 s5:
 	return 0, aotStop_forms_Slargest_s5(ts, l0_xs, l1_best, l2_xok, l2_x, t3sq, t3ix)
-s8:
-	return 0, aotStop_forms_Slargest_s8(ts, l0_xs, l1_best, l2_x, t3sq, t3ix)
+s6:
+	return 0, aotStop_forms_Slargest_s6(ts, l0_xs, l1_best, l2_x, t3sq, t3ix)
 s10:
 	return 0, aotStop_forms_Slargest_s10(ts, l0_xs, l1_best, l2_x, t3sq, t3ix)
 }
 
 //go:noinline
-func aotStop_forms_Slargest_s2(ts *aotrt.Thread, l0_xs aotrt.Value, t3i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 2)
+func aotStop_forms_Slargest_s0(ts *aotrt.Thread, l0_xs aotrt.Value) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 0)
 	rec.Value(0, l0_xs)
-	rec.Int(3, t3i)
 	return aotrt.Deopt
 }
 
@@ -1544,8 +1388,8 @@ func aotStop_forms_Slargest_s5(ts *aotrt.Thread, l0_xs aotrt.Value, l1_best int6
 }
 
 //go:noinline
-func aotStop_forms_Slargest_s8(ts *aotrt.Thread, l0_xs aotrt.Value, l1_best int64, l2_x int64, t3sq aotrt.Value, t3ix int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 8)
+func aotStop_forms_Slargest_s6(ts *aotrt.Thread, l0_xs aotrt.Value, l1_best int64, l2_x int64, t3sq aotrt.Value, t3ix int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Slargest, 6)
 	rec.Value(0, l0_xs)
 	rec.Int(1, l1_best)
 	rec.Int(2, l2_x)
@@ -1597,10 +1441,10 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 		t7f   float64
 		t7v   aotrt.Value
 		t8f   float64
+		iv0   *[1]aotrt.Value
+		sh0   *aotrt.Shape
 		st    aotrt.Status
 		views []*aotrt.View
-		vs0   []aotrt.Value
-		vw0   *aotrt.View
 		vw7   *aotrt.View
 		x0v   aotrt.Value
 	)
@@ -1608,10 +1452,10 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 	_ = t7f
 	_ = t7v
 	_ = t8f
+	_ = iv0
+	_ = sh0
 	_ = st
 	_ = views
-	_ = vs0
-	_ = vw0
 	_ = vw7
 	_ = x0v
 	views = ts.AOTViews()
@@ -1620,35 +1464,39 @@ func aotFast_forms_SMoved_0____init____(ts *aotrt.Thread, room int, l0_self aotr
 		vw7 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____0, t7v)
 	}
 	if vw7.Super(0) != 0 {
-		goto s1
+		goto s0
 	}
 	t6v = t7v
 	t7f = l1_x
 	t8f = l2_y
 	if !aotrt.MayCall(ts, room) {
-		goto s7
+		goto s5
 	}
 	st = aotFast_forms_SPoint_0____init____(ts, room-1, t6v, t7f, t8f)
 	if st != aotrt.Returned {
 		goto c7
 	}
-	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0____init_____1, l0_self); vw0 == nil {
-		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0____init_____1, l0_self)
-	}
-	vs0 = vw0.Values(l0_self)
+	iv0, sh0 = aotrt.Fields[[1]aotrt.Value](ts, &aotSite_forms_SMoved_0____init_____1, l0_self)
 	x0v = aotrt.Float(l3_by)
-	if !vw0.Store(vs0, 0, x0v) {
-		if !aotrt.StoreMember(ts, &aotSite_forms_SMoved_0____init_____1, vw0, 0, l0_self, x0v) {
+	if sh0 != nil {
+		iv0[0] = x0v
+	} else {
+		if !aotrt.StoreField(ts, &aotSite_forms_SMoved_0____init_____1, 0, l0_self, x0v) {
 			goto s8
 		}
+	}
+	if sh0 != nil {
+		aotrt.FieldsDone(l0_self, sh0, 0)
+	} else {
+		aotrt.FieldsLearn(ts, &aotSite_forms_SMoved_0____init_____1, l0_self)
 	}
 	return aotrt.Returned
 c7:
 	return aotStop_forms_SMoved_0____init_____c7(ts, l0_self, [3]float64{l1_x, l2_y, l3_by})
-s1:
-	return aotStop_forms_SMoved_0____init_____s1(ts, l0_self, [3]float64{l1_x, l2_y, l3_by})
-s7:
-	return aotStop_forms_SMoved_0____init_____s7(ts, l0_self, t6v, [5]float64{l1_x, l2_y, l3_by, t7f, t8f})
+s0:
+	return aotStop_forms_SMoved_0____init_____s0(ts, l0_self, [3]float64{l1_x, l2_y, l3_by})
+s5:
+	return aotStop_forms_SMoved_0____init_____s5(ts, l0_self, t6v, [3]float64{l1_x, l2_y, l3_by})
 s8:
 	return aotStop_forms_SMoved_0____init_____s8(ts, l0_self, [3]float64{l1_x, l2_y, l3_by})
 }
@@ -1667,11 +1515,11 @@ func aotStop_forms_SMoved_0____init_____c7(ts *aotrt.Thread, l0_self aotrt.Value
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value, floats [3]float64) aotrt.Status {
+func aotStop_forms_SMoved_0____init_____s0(ts *aotrt.Thread, l0_self aotrt.Value, floats [3]float64) aotrt.Status {
 	l1_x := floats[0]
 	l2_y := floats[1]
 	l3_by := floats[2]
-	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 1)
+	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 0)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
 	rec.Float(2, l2_y)
@@ -1680,21 +1528,17 @@ func aotStop_forms_SMoved_0____init_____s1(ts *aotrt.Thread, l0_self aotrt.Value
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0____init_____s7(ts *aotrt.Thread, l0_self aotrt.Value, t6v aotrt.Value, floats [5]float64) aotrt.Status {
+func aotStop_forms_SMoved_0____init_____s5(ts *aotrt.Thread, l0_self aotrt.Value, t6v aotrt.Value, floats [3]float64) aotrt.Status {
 	l1_x := floats[0]
 	l2_y := floats[1]
 	l3_by := floats[2]
-	t7f := floats[3]
-	t8f := floats[4]
-	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 7)
+	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0____init____, 5)
 	rec.Value(0, l0_self)
 	rec.Float(1, l1_x)
 	rec.Float(2, l2_y)
 	rec.Float(3, l3_by)
 	rec.Value(5, aotrt.MethodValue(ts, &aotFunc_forms_SPoint_0____init____))
 	rec.Value(6, t6v)
-	rec.Float(7, t7f)
-	rec.Float(8, t8f)
 	return aotrt.Deopt
 }
 
@@ -1737,24 +1581,52 @@ func aotEntry_forms_SMoved_0norm(ts *aotrt.Thread, fn *aotrt.Function, args []ao
 
 func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value) (float64, aotrt.Status) {
 	var (
-		t2f   float64
-		t3f   float64
-		t3v   aotrt.Value
-		t4v   aotrt.Value
-		ok    bool
-		st    aotrt.Status
-		views []*aotrt.View
-		vs0   []aotrt.Value
-		vw0   *aotrt.View
-		vw4   *aotrt.View
-		x0f   float64
-		x0v   aotrt.Value
-		xf    float64
+		t2f        float64
+		t3f        float64
+		t3v        aotrt.Value
+		t4v        aotrt.Value
+		i5_a0_2f   float64
+		i5_a0_3f   float64
+		i5_l0_self aotrt.Value
+		i5_ok      bool
+		i5_result  float64
+		i5_t1f     float64
+		i5_t3f     float64
+		i5_t4f     float64
+		i5_t5f     float64
+		i5_vs0     []aotrt.Value
+		i5_vw0     *aotrt.View
+		i5_x0f     float64
+		i5_x0v     aotrt.Value
+		i5_xf      float64
+		ok         bool
+		st         aotrt.Status
+		views      []*aotrt.View
+		vs0        []aotrt.Value
+		vw0        *aotrt.View
+		vw4        *aotrt.View
+		x0f        float64
+		x0v        aotrt.Value
+		xf         float64
 	)
 	_ = t2f
 	_ = t3f
 	_ = t3v
 	_ = t4v
+	_ = i5_a0_2f
+	_ = i5_a0_3f
+	_ = i5_l0_self
+	_ = i5_ok
+	_ = i5_result
+	_ = i5_t1f
+	_ = i5_t3f
+	_ = i5_t4f
+	_ = i5_t5f
+	_ = i5_vs0
+	_ = i5_vw0
+	_ = i5_x0f
+	_ = i5_x0v
+	_ = i5_xf
 	_ = ok
 	_ = st
 	_ = views
@@ -1770,17 +1642,68 @@ func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 		vw4 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_0, t4v)
 	}
 	if vw4.Super(0) != 0 {
-		goto s1
+		goto s0
 	}
 	t3v = t4v
 	if !aotrt.MayCall(ts, room) {
 		goto s5
 	}
-	xf, st = aotFast_forms_SPoint_0norm(ts, room-1, t3v)
-	if st != aotrt.Returned {
-		goto c5
+	i5_l0_self = t3v
+	if i5_vw0 = aotrt.ViewHit(views, &aotSite_forms_SPoint_0norm_1, i5_l0_self); i5_vw0 == nil {
+		i5_vw0 = aotrt.FindView(ts, &aotSite_forms_SPoint_0norm_1, i5_l0_self)
 	}
-	t2f = xf
+	i5_vs0 = i5_vw0.Values(i5_l0_self)
+	if i5_x0v = i5_vw0.Load(i5_vs0, 0); i5_x0v.IsNULL() {
+		i5_x0v, i5_ok = aotrt.LoadMember(ts, &aotSite_forms_SPoint_0norm_1, i5_vw0, 0, i5_l0_self)
+		if !i5_ok {
+			goto i5_stopped
+		}
+	}
+	i5_x0f, i5_ok = aotrt.AsFloat(i5_x0v)
+	if !i5_ok {
+		goto i5_stopped
+	}
+	i5_a0_2f = i5_x0f
+	i5_t3f = i5_x0f
+	i5_t4f = i5_a0_2f
+	i5_xf = float64(i5_t3f * i5_t4f)
+	if i5_xf != i5_xf {
+		goto i5_stopped
+	}
+	i5_t3f = i5_xf
+	if i5_x0v = i5_vw0.Load(i5_vs0, 1); i5_x0v.IsNULL() {
+		i5_x0v, i5_ok = aotrt.LoadMember(ts, &aotSite_forms_SPoint_0norm_1, i5_vw0, 1, i5_l0_self)
+		if !i5_ok {
+			goto i5_stopped
+		}
+	}
+	i5_x0f, i5_ok = aotrt.AsFloat(i5_x0v)
+	if !i5_ok {
+		goto i5_stopped
+	}
+	i5_a0_3f = i5_x0f
+	i5_t4f = i5_x0f
+	i5_t5f = i5_a0_3f
+	i5_xf = float64(i5_t4f * i5_t5f)
+	if i5_xf != i5_xf {
+		goto i5_stopped
+	}
+	i5_t4f = i5_xf
+	i5_xf = i5_t3f + i5_t4f
+	if i5_xf != i5_xf && i5_t3f != i5_t3f && i5_t4f != i5_t4f {
+		goto i5_stopped
+	}
+	i5_t3f = i5_xf
+	i5_xf, i5_ok = aotrt.FastSqrt(i5_t3f)
+	if !i5_ok {
+		goto i5_stopped
+	}
+	i5_t1f = i5_xf
+	i5_result = i5_t1f
+	goto i5_returned
+i5_returned:
+	t2f = i5_result
+i5_called:
 	if vw0 = aotrt.ViewHit(views, &aotSite_forms_SMoved_0norm_1, l0_self); vw0 == nil {
 		vw0 = aotrt.FindView(ts, &aotSite_forms_SMoved_0norm_1, l0_self)
 	}
@@ -1798,20 +1721,25 @@ func aotFast_forms_SMoved_0norm(ts *aotrt.Thread, room int, l0_self aotrt.Value)
 	t3f = x0f
 	xf = t2f + t3f
 	if xf != xf && t2f != t2f && t3f != t3f {
-		goto s7
+		goto s6
 	}
 	t2f = xf
 	return t2f, aotrt.Returned
 c5:
 	return 0, aotStop_forms_SMoved_0norm_c5(ts, l0_self)
-s1:
-	return 0, aotStop_forms_SMoved_0norm_s1(ts, l0_self)
+i5_stopped:
+	xf, st = aotFast_forms_SPoint_0norm(ts, room-1, t3v)
+	if st != aotrt.Returned {
+		goto c5
+	}
+	t2f = xf
+	goto i5_called
+s0:
+	return 0, aotStop_forms_SMoved_0norm_s0(ts, l0_self)
 s5:
 	return 0, aotStop_forms_SMoved_0norm_s5(ts, l0_self, t3v)
 s6:
 	return 0, aotStop_forms_SMoved_0norm_s6(ts, l0_self, [2]float64{t2f})
-s7:
-	return 0, aotStop_forms_SMoved_0norm_s7(ts, l0_self, [2]float64{t2f, t3f})
 }
 
 //go:noinline
@@ -1822,8 +1750,8 @@ func aotStop_forms_SMoved_0norm_c5(ts *aotrt.Thread, l0_self aotrt.Value) aotrt.
 }
 
 //go:noinline
-func aotStop_forms_SMoved_0norm_s1(ts *aotrt.Thread, l0_self aotrt.Value) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 1)
+func aotStop_forms_SMoved_0norm_s0(ts *aotrt.Thread, l0_self aotrt.Value) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 0)
 	rec.Value(0, l0_self)
 	return aotrt.Deopt
 }
@@ -1843,17 +1771,6 @@ func aotStop_forms_SMoved_0norm_s6(ts *aotrt.Thread, l0_self aotrt.Value, floats
 	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 6)
 	rec.Value(0, l0_self)
 	rec.Float(2, t2f)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_SMoved_0norm_s7(ts *aotrt.Thread, l0_self aotrt.Value, floats [2]float64) aotrt.Status {
-	t2f := floats[0]
-	t3f := floats[1]
-	rec := aotrt.Before(ts, &aotFunc_forms_SMoved_0norm, 7)
-	rec.Value(0, l0_self)
-	rec.Float(2, t2f)
-	rec.Float(3, t3f)
 	return aotrt.Deopt
 }
 
@@ -1913,7 +1830,7 @@ func aotFast_forms_Sfar(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_limit f
 		vw4 = aotrt.FindView(ts, &aotSite_forms_Sfar_0, t4v)
 	}
 	if vw4.Which(0) > 1 {
-		goto s5
+		goto s0
 	}
 	t2b = vw4.Which(0) == 1
 	if !(t2b) {
@@ -1924,7 +1841,7 @@ func aotFast_forms_Sfar(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_limit f
 	}
 	t2m = vw0.Which(0)
 	if t2m >= 2 {
-		goto s7
+		goto s0
 	}
 	t3v = l0_p
 	if t2m == 0 {
@@ -1933,7 +1850,7 @@ func aotFast_forms_Sfar(ts *aotrt.Thread, room int, l0_p aotrt.Value, l1_limit f
 	goto i8b
 i8a:
 	if !aotrt.MayCall(ts, room) {
-		goto s8
+		goto s0
 	}
 	xf, st = aotFast_forms_SPoint_0norm(ts, room-1, t3v)
 	if st != aotrt.Returned {
@@ -1943,7 +1860,7 @@ i8a:
 	goto e8
 i8b:
 	if !aotrt.MayCall(ts, room) {
-		goto s8
+		goto s0
 	}
 	xf, st = aotFast_forms_SMoved_0norm(ts, room-1, t3v)
 	if st != aotrt.Returned {
@@ -1958,12 +1875,8 @@ c8a:
 	return false, aotStop_forms_Sfar_c8a(ts, l0_p, [2]float64{l1_limit})
 c8b:
 	return false, aotStop_forms_Sfar_c8b(ts, l0_p, [2]float64{l1_limit})
-s5:
-	return false, aotStop_forms_Sfar_s5(ts, l0_p, t4v, [2]float64{l1_limit})
-s7:
-	return false, aotStop_forms_Sfar_s7(ts, l0_p, [2]float64{l1_limit})
-s8:
-	return false, aotStop_forms_Sfar_s8(ts, l0_p, t2m, t3v, [2]float64{l1_limit})
+s0:
+	return false, aotStop_forms_Sfar_s0(ts, l0_p, [2]float64{l1_limit})
 }
 
 //go:noinline
@@ -1985,34 +1898,11 @@ func aotStop_forms_Sfar_c8b(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float6
 }
 
 //go:noinline
-func aotStop_forms_Sfar_s5(ts *aotrt.Thread, l0_p aotrt.Value, t4v aotrt.Value, floats [2]float64) aotrt.Status {
+func aotStop_forms_Sfar_s0(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
 	l1_limit := floats[0]
-	rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 5)
+	rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 0)
 	rec.Value(0, l0_p)
 	rec.Float(1, l1_limit)
-	rec.Value(2, aotrt.GlobalValue(ts, &aotG_7))
-	rec.Value(4, t4v)
-	rec.Value(5, aotrt.GlobalValue(ts, &aotG_8))
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Sfar_s7(ts *aotrt.Thread, l0_p aotrt.Value, floats [2]float64) aotrt.Status {
-	l1_limit := floats[0]
-	rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 7)
-	rec.Value(0, l0_p)
-	rec.Float(1, l1_limit)
-	return aotrt.Deopt
-}
-
-//go:noinline
-func aotStop_forms_Sfar_s8(ts *aotrt.Thread, l0_p aotrt.Value, t2m uint16, t3v aotrt.Value, floats [2]float64) aotrt.Status {
-	l1_limit := floats[0]
-	rec := aotrt.Before(ts, &aotFunc_forms_Sfar, 8)
-	rec.Value(0, l0_p)
-	rec.Float(1, l1_limit)
-	rec.Value(2, aotrt.MethodValue(ts, []*aotrt.Func{&aotFunc_forms_SPoint_0norm, &aotFunc_forms_SMoved_0norm}[t2m]))
-	rec.Value(3, t3v)
 	return aotrt.Deopt
 }
 
@@ -2064,18 +1954,18 @@ func aotFast_forms_Smoved(ts *aotrt.Thread, room int, l0_x float64, l1_y float64
 	t5f = l1_y
 	callee = aotrt.NewInit(ts, &aotN_0)
 	if callee == nil {
-		goto s5
+		goto s0
 	}
 	if !aotrt.MayCall(ts, room) {
-		goto s5
+		goto s0
 	}
 	x0f, ok = aotrt.AsFloat(aotrt.Default(callee, 3))
 	if !ok {
-		goto s5
+		goto s0
 	}
 	x0v = aotrt.New(ts, &aotN_0)
 	if x0v.IsNULL() {
-		goto s5
+		goto s0
 	}
 	st = aotFast_forms_SMoved_0____init____(ts, room-1, x0v, t4f, t5f, x0f)
 	xl = x0v
@@ -2086,8 +1976,8 @@ func aotFast_forms_Smoved(ts *aotrt.Thread, room int, l0_x float64, l1_y float64
 	return t2v, aotrt.Returned
 c5:
 	return aotrt.Value{}, aotStop_forms_Smoved_c5(ts, x0v, [2]float64{l0_x, l1_y})
-s5:
-	return aotrt.Value{}, aotStop_forms_Smoved_s5(ts, [4]float64{l0_x, l1_y, t4f, t5f})
+s0:
+	return aotrt.Value{}, aotStop_forms_Smoved_s0(ts, [2]float64{l0_x, l1_y})
 }
 
 //go:noinline
@@ -2102,17 +1992,12 @@ func aotStop_forms_Smoved_c5(ts *aotrt.Thread, x0v aotrt.Value, floats [2]float6
 }
 
 //go:noinline
-func aotStop_forms_Smoved_s5(ts *aotrt.Thread, floats [4]float64) aotrt.Status {
+func aotStop_forms_Smoved_s0(ts *aotrt.Thread, floats [2]float64) aotrt.Status {
 	l0_x := floats[0]
 	l1_y := floats[1]
-	t4f := floats[2]
-	t5f := floats[3]
-	rec := aotrt.Before(ts, &aotFunc_forms_Smoved, 5)
+	rec := aotrt.Before(ts, &aotFunc_forms_Smoved, 0)
 	rec.Float(0, l0_x)
 	rec.Float(1, l1_y)
-	rec.Value(2, aotrt.GlobalValue(ts, &aotG_8))
-	rec.Float(4, t4f)
-	rec.Float(5, t5f)
 	return aotrt.Deopt
 }
 
@@ -2171,7 +2056,7 @@ func aotFast_forms_Sscaled(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_k 
 	c0 = aotrt.NewCell(aotrt.Int(l0_k))
 	made = aotrt.NewFunction(ts, fn, aotrt.ConstOf(fn, 0))
 	if made == nil {
-		goto s1
+		goto s0
 	}
 	t4v = aotrt.FunctionValue(made)
 	t3v = aotrt.CellObject(c0)
@@ -2188,10 +2073,10 @@ func aotFast_forms_Sscaled(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_k 
 	t5i = l1_x
 	callee = aotrt.CalleeWith(t3v, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, fn)
 	if callee == nil {
-		goto s11
+		goto s8
 	}
 	if !aotrt.MayCall(ts, room) {
-		goto s11
+		goto s8
 	}
 	xi, st = aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts, room-1, callee, t5i)
 	if st != aotrt.Returned {
@@ -2201,12 +2086,12 @@ func aotFast_forms_Sscaled(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_k 
 	return t3i, aotrt.Returned
 c11:
 	return 0, aotStop_forms_Sscaled_c11(ts, fn, c0, l1_x, l2_scale)
-s1:
-	return 0, aotStop_forms_Sscaled_s1(ts, fn, c0, l1_x)
+s0:
+	return 0, aotStop_forms_Sscaled_s0(ts, fn, c0, l1_x)
 s6:
 	return 0, aotStop_forms_Sscaled_s6(ts, fn, c0, l1_x, t3v, t4v)
-s11:
-	return 0, aotStop_forms_Sscaled_s11(ts, fn, c0, l1_x, l2_scale, t3v, t5i)
+s8:
+	return 0, aotStop_forms_Sscaled_s8(ts, fn, c0, l1_x, l2_scale)
 }
 
 //go:noinline
@@ -2219,8 +2104,8 @@ func aotStop_forms_Sscaled_c11(ts *aotrt.Thread, fn *aotrt.Function, c0 *aotrt.C
 }
 
 //go:noinline
-func aotStop_forms_Sscaled_s1(ts *aotrt.Thread, fn *aotrt.Function, c0 *aotrt.Cell, l1_x int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled, 1).Of(fn)
+func aotStop_forms_Sscaled_s0(ts *aotrt.Thread, fn *aotrt.Function, c0 *aotrt.Cell, l1_x int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled, 0).Of(fn)
 	rec.Cell(0, c0)
 	rec.Int(1, l1_x)
 	return aotrt.Deopt
@@ -2237,13 +2122,11 @@ func aotStop_forms_Sscaled_s6(ts *aotrt.Thread, fn *aotrt.Function, c0 *aotrt.Ce
 }
 
 //go:noinline
-func aotStop_forms_Sscaled_s11(ts *aotrt.Thread, fn *aotrt.Function, c0 *aotrt.Cell, l1_x int64, l2_scale aotrt.Value, t3v aotrt.Value, t5i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled, 11).Of(fn)
+func aotStop_forms_Sscaled_s8(ts *aotrt.Thread, fn *aotrt.Function, c0 *aotrt.Cell, l1_x int64, l2_scale aotrt.Value) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled, 8).Of(fn)
 	rec.Cell(0, c0)
 	rec.Int(1, l1_x)
 	rec.Value(2, l2_scale)
-	rec.Value(3, t3v)
-	rec.Int(5, t5i)
 	return aotrt.Deopt
 }
 
@@ -2289,20 +2172,20 @@ func aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts *aotrt.Thread, room int, 
 	c1 = aotrt.FreeCell(fn, 0)
 	x0i, ok = aotrt.AsInt(aotrt.CellGet(c1))
 	if !ok {
-		goto s1
+		goto s0
 	}
 	t2i = x0i
 	t3i = 1
 	xi = t2i + t3i
 	if xi < t2i {
-		goto s3
+		goto s2
 	}
 	t2i = xi
 	aotrt.CellSet(c1, aotrt.Int(t2i))
 	t2i = l0_y
 	x0i, ok = aotrt.AsInt(aotrt.CellGet(c1))
 	if !ok {
-		goto s6
+		goto s5
 	}
 	t3i = x0i
 	xi, ok = aotrt.MulInt(t2i, t3i)
@@ -2311,37 +2194,35 @@ func aotFast_forms_Sscaled_0_u3c_locals_u3e__0scale(ts *aotrt.Thread, room int, 
 	}
 	t2i = xi
 	return t2i, aotrt.Returned
-s1:
-	return 0, aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s1(ts, fn, l0_y)
-s3:
-	return 0, aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s3(ts, fn, l0_y, t2i, t3i)
-s6:
-	return 0, aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s6(ts, fn, l0_y, t2i)
+s0:
+	return 0, aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s0(ts, fn, l0_y)
+s2:
+	return 0, aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s2(ts, fn, l0_y, t2i)
+s5:
+	return 0, aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s5(ts, fn, l0_y)
 s7:
 	return 0, aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s7(ts, fn, l0_y, t2i, t3i)
 }
 
 //go:noinline
-func aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s1(ts *aotrt.Thread, fn *aotrt.Function, l0_y int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 1).Of(fn)
+func aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s0(ts *aotrt.Thread, fn *aotrt.Function, l0_y int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 0).Of(fn)
 	rec.Int(0, l0_y)
 	return aotrt.Deopt
 }
 
 //go:noinline
-func aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s3(ts *aotrt.Thread, fn *aotrt.Function, l0_y int64, t2i int64, t3i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 3).Of(fn)
+func aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s2(ts *aotrt.Thread, fn *aotrt.Function, l0_y int64, t2i int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 2).Of(fn)
 	rec.Int(0, l0_y)
 	rec.Int(2, t2i)
-	rec.Int(3, t3i)
 	return aotrt.Deopt
 }
 
 //go:noinline
-func aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s6(ts *aotrt.Thread, fn *aotrt.Function, l0_y int64, t2i int64) aotrt.Status {
-	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 6).Of(fn)
+func aotStop_forms_Sscaled_0_u3c_locals_u3e__0scale_s5(ts *aotrt.Thread, fn *aotrt.Function, l0_y int64) aotrt.Status {
+	rec := aotrt.Before(ts, &aotFunc_forms_Sscaled_0_u3c_locals_u3e__0scale, 5).Of(fn)
 	rec.Int(0, l0_y)
-	rec.Int(2, t2i)
 	return aotrt.Deopt
 }
 
@@ -2436,10 +2317,10 @@ func aotFast_forms_Sweighted(ts *aotrt.Thread, room int, fn *aotrt.Function, l0_
 	_ = xi
 	t6v = l0_xs
 	if aotrt.FoldWatched(&aotF_0) && !aotrt.FoldEnter(ts, &aotF_0) {
-		goto s10
+		goto s8
 	}
 	if room < 1 {
-		goto s10
+		goto s8
 	}
 	goto L13
 L12:
@@ -2501,8 +2382,22 @@ L27:
 r10:
 	aotrt.FoldStopped(ts, &aotF_0)
 	goto s10
+s8:
+	return 0, aotStop_forms_Sweighted_s8(ts, l1_k, fn, l0_xs)
 s10:
 	return 0, aotStop_forms_Sweighted_s10(ts, l1_k, fn, l0_xs, t6v)
+}
+
+//go:noinline
+func aotStop_forms_Sweighted_s8(ts *aotrt.Thread, l1_k int64, fn *aotrt.Function, l0_xs aotrt.Value) aotrt.Status {
+	cell1 := aotrt.NewCell(aotrt.Int(l1_k))
+	made4 := aotrt.Genexp(ts, fn, aotrt.ConstOf(fn, 0), cell1)
+	rec := aotrt.Before(ts, &aotFunc_forms_Sweighted, 8).Of(fn)
+	rec.Value(0, l0_xs)
+	rec.Cell(1, cell1)
+	rec.Value(2, aotrt.GlobalValue(ts, &aotG_9))
+	rec.Value(4, made4)
+	return aotrt.Deopt
 }
 
 //go:noinline
@@ -2580,9 +2475,7 @@ L11:
 	aotrt.SetRangeIterFields(t3it, t3nx, t3ln)
 	return 11
 p10:
-	aotrt.SetInt(f, 1, l1_total_i)
-	aotrt.SetInt(f, 2, l2_i_i)
-	aotrt.SetRangeIterFields(t3it, t3nx, t3ln)
+	aotState_forms_Striangle_8_p10(ts, f, l1_total_i, l2_i_i, t3it, t3nx, t3ln)
 	switch aotrt.DoPending(ts, f, 10, 3) {
 	case aotrt.PendingRaised:
 		return aotrt.Raised(f, 10)
@@ -2598,6 +2491,18 @@ p10:
 w10:
 	return 8
 s9:
+	return aotStop_forms_Striangle_8_s9(ts, f, l1_total_i, l2_i_i, t3it, t3nx, t3ln)
+}
+
+//go:noinline
+func aotState_forms_Striangle_8_p10(ts *aotrt.Thread, f *aotrt.Frame, l1_total_i int64, l2_i_i int64, t3it aotrt.Value, t3nx int64, t3ln int64) {
+	aotrt.SetInt(f, 1, l1_total_i)
+	aotrt.SetInt(f, 2, l2_i_i)
+	aotrt.SetRangeIterFields(t3it, t3nx, t3ln)
+}
+
+//go:noinline
+func aotStop_forms_Striangle_8_s9(ts *aotrt.Thread, f *aotrt.Frame, l1_total_i int64, l2_i_i int64, t3it aotrt.Value, t3nx int64, t3ln int64) int {
 	aotrt.SetInt(f, 1, l1_total_i)
 	aotrt.SetInt(f, 2, l2_i_i)
 	aotrt.SetRangeIterFields(t3it, t3nx, t3ln)
@@ -2677,7 +2582,7 @@ L10:
 	t4i = 1
 	xi = l1_n_i + t4i
 	if xi < l1_n_i {
-		goto s11
+		goto s10
 	}
 	l1_n_i = xi
 	if aotrt.Breaker(ts) {
@@ -2693,9 +2598,7 @@ L13:
 	aotrt.SetStrIterIndex(t3it, t3ix)
 	return 13
 p9:
-	aotrt.SetInt(f, 1, l1_n_i)
-	aotrt.SetValue(f, 2, l2_c_v)
-	aotrt.SetStrIterIndex(t3it, t3ix)
+	aotState_forms_Svowels_5_p9(ts, f, l1_n_i, l2_c_v, t3it, t3ix)
 	switch aotrt.DoPending(ts, f, 9, 3) {
 	case aotrt.PendingRaised:
 		return aotrt.Raised(f, 9)
@@ -2711,9 +2614,7 @@ p9:
 w9:
 	return 5
 p12:
-	aotrt.SetInt(f, 1, l1_n_i)
-	aotrt.SetValue(f, 2, l2_c_v)
-	aotrt.SetStrIterIndex(t3it, t3ix)
+	aotState_forms_Svowels_5_p12(ts, f, l1_n_i, l2_c_v, t3it, t3ix)
 	switch aotrt.DoPending(ts, f, 12, 3) {
 	case aotrt.PendingRaised:
 		return aotrt.Raised(f, 12)
@@ -2728,12 +2629,30 @@ p12:
 	goto r12
 w12:
 	return 5
-s11:
+s10:
+	return aotStop_forms_Svowels_5_s10(ts, f, l1_n_i, l2_c_v, t3it, t3ix)
+}
+
+//go:noinline
+func aotState_forms_Svowels_5_p9(ts *aotrt.Thread, f *aotrt.Frame, l1_n_i int64, l2_c_v aotrt.Value, t3it aotrt.Value, t3ix int64) {
 	aotrt.SetInt(f, 1, l1_n_i)
 	aotrt.SetValue(f, 2, l2_c_v)
 	aotrt.SetStrIterIndex(t3it, t3ix)
-	aotrt.SetInt(f, 4, t4i)
-	return 11
+}
+
+//go:noinline
+func aotState_forms_Svowels_5_p12(ts *aotrt.Thread, f *aotrt.Frame, l1_n_i int64, l2_c_v aotrt.Value, t3it aotrt.Value, t3ix int64) {
+	aotrt.SetInt(f, 1, l1_n_i)
+	aotrt.SetValue(f, 2, l2_c_v)
+	aotrt.SetStrIterIndex(t3it, t3ix)
+}
+
+//go:noinline
+func aotStop_forms_Svowels_5_s10(ts *aotrt.Thread, f *aotrt.Frame, l1_n_i int64, l2_c_v aotrt.Value, t3it aotrt.Value, t3ix int64) int {
+	aotrt.SetInt(f, 1, l1_n_i)
+	aotrt.SetValue(f, 2, l2_c_v)
+	aotrt.SetStrIterIndex(t3it, t3ix)
+	return 10
 }
 
 // The loop at line 52 of forms.double (forms.py), from the instruction 9 on:
@@ -2812,14 +2731,14 @@ L9:
 	t4i = 2
 	xi = t3i * t4i
 	if uint64(t3i+4611404543450677248) > 9222809086901354496 {
-		goto s12
+		goto s10
 	}
 	t3i = xi
 	t4v = l0_xs_v
 	x0l = aotrt.ListItems(t4v)
 	x0i = aotrt.Index(l1_i_i, len(x0l))
 	if uint64(x0i) >= uint64(len(x0l)) {
-		goto s14
+		goto s10
 	}
 	x0l[x0i] = aotrt.Int(t3i)
 	if aotrt.Breaker(ts) {
@@ -2851,21 +2770,14 @@ p15:
 w15:
 	return 9
 s10:
+	return aotStop_forms_Sdouble_9_s10(ts, f, l1_i_i, t2it, t2nx, t2ln)
+}
+
+//go:noinline
+func aotStop_forms_Sdouble_9_s10(ts *aotrt.Thread, f *aotrt.Frame, l1_i_i int64, t2it aotrt.Value, t2nx int64, t2ln int64) int {
 	aotrt.SetInt(f, 1, l1_i_i)
 	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
 	return 10
-s12:
-	aotrt.SetInt(f, 1, l1_i_i)
-	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetInt(f, 4, t4i)
-	return 12
-s14:
-	aotrt.SetInt(f, 1, l1_i_i)
-	aotrt.SetRangeIterFields(t2it, t2nx, t2ln)
-	aotrt.SetInt(f, 3, t3i)
-	aotrt.SetValue(f, 4, t4v)
-	return 14
 }
 
 // The loop at line 59 of forms.largest (forms.py), from the instruction 5 on:
@@ -2949,9 +2861,7 @@ L11:
 	aotrt.SetListIterIndex(t3it, t3ix)
 	return 11
 p8:
-	aotrt.SetInt(f, 1, l1_best_i)
-	aotrt.SetInt(f, 2, l2_x_i)
-	aotrt.SetListIterIndex(t3it, t3ix)
+	aotState_forms_Slargest_5_p8(ts, f, l1_best_i, l2_x_i, t3it, t3ix)
 	switch aotrt.DoPending(ts, f, 8, 3) {
 	case aotrt.PendingRaised:
 		return aotrt.Raised(f, 8)
@@ -2967,9 +2877,7 @@ p8:
 w8:
 	return 5
 p10:
-	aotrt.SetInt(f, 1, l1_best_i)
-	aotrt.SetInt(f, 2, l2_x_i)
-	aotrt.SetListIterIndex(t3it, t3ix)
+	aotState_forms_Slargest_5_p10(ts, f, l1_best_i, l2_x_i, t3it, t3ix)
 	switch aotrt.DoPending(ts, f, 10, 3) {
 	case aotrt.PendingRaised:
 		return aotrt.Raised(f, 10)
@@ -2985,6 +2893,25 @@ p10:
 w10:
 	return 5
 s5:
+	return aotStop_forms_Slargest_5_s5(ts, f, l1_best_i, l2_xok, l2_x_i, t3it, t3ix)
+}
+
+//go:noinline
+func aotState_forms_Slargest_5_p8(ts *aotrt.Thread, f *aotrt.Frame, l1_best_i int64, l2_x_i int64, t3it aotrt.Value, t3ix int64) {
+	aotrt.SetInt(f, 1, l1_best_i)
+	aotrt.SetInt(f, 2, l2_x_i)
+	aotrt.SetListIterIndex(t3it, t3ix)
+}
+
+//go:noinline
+func aotState_forms_Slargest_5_p10(ts *aotrt.Thread, f *aotrt.Frame, l1_best_i int64, l2_x_i int64, t3it aotrt.Value, t3ix int64) {
+	aotrt.SetInt(f, 1, l1_best_i)
+	aotrt.SetInt(f, 2, l2_x_i)
+	aotrt.SetListIterIndex(t3it, t3ix)
+}
+
+//go:noinline
+func aotStop_forms_Slargest_5_s5(ts *aotrt.Thread, f *aotrt.Frame, l1_best_i int64, l2_xok bool, l2_x_i int64, t3it aotrt.Value, t3ix int64) int {
 	aotrt.SetInt(f, 1, l1_best_i)
 	if l2_xok {
 		aotrt.SetInt(f, 2, l2_x_i)

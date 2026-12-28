@@ -182,7 +182,16 @@ func (fg *funcGen) record(w *bytes.Buffer, method, at string, pc int, temps []in
 // the register in which a call takes it, and moved it there and back in every
 // turn of a loop.
 func (fg *funcGen) exit(at, code string) string {
+	return fg.outside("aotStop_"+fg.gf.id+"_"+at, code+"return aotrt.Deopt\n", "aotrt.Status")
+}
+
+// outside writes the function name with the code and the type of the result, and
+// returns the call of it.
+func (fg *funcGen) outside(name, code, result string) string {
 	types := map[string]string{"fn": "*aotrt.Function"}
+	if fg.framed() {
+		types["f"] = "*aotrt.Frame"
+	}
 	for i, p := range fg.fn.Params {
 		types[fg.localName(i)] = goType(p.Kind)
 	}
@@ -208,8 +217,7 @@ func (fg *funcGen) exit(at, code string) string {
 			fmt.Fprintf(&unpack, "%s := floats[%d]\n", name, i)
 		}
 	}
-	name := "aotStop_" + fg.gf.id + "_" + at
-	fmt.Fprintf(&fg.exits, "//go:noinline\nfunc %s(%s) aotrt.Status {\n%s%sreturn aotrt.Deopt\n}\n\n", name, strings.Join(params, ", "), unpack.Bytes(), code)
+	fmt.Fprintf(&fg.exits, "//go:noinline\nfunc %s(%s) %s {\n%s%s}\n\n", name, strings.Join(params, ", "), result, unpack.Bytes(), code)
 	return name + "(" + strings.Join(args, ", ") + ")"
 }
 

@@ -875,6 +875,10 @@ func (fg *funcGen) callLen(pc int, in bytecode.Instr, arg int) {
 
 // ret writes Return A.
 func (fg *funcGen) ret(pc, A int) {
+	if fg.inlined != nil {
+		fg.returnInPlace(pc, A)
+		return
+	}
 	if !fg.framed() {
 		x := ""
 		switch goType(fg.fn.Return.Kind) {

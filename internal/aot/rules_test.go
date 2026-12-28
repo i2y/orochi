@@ -86,7 +86,8 @@ func TestGenericOperation(t *testing.T) {
 			"g3:\n\taotrt.SetValue(f, 3, x0v)\n\treturn aotrt.Continue(ts, f, 4)\n",
 			"\tif aotrt.IsNone(t3v) {\n",
 			"\taotrt.SetInt(f, 1, l1_i)\n\taotrt.SetPC(f, 8)\n",
-			"g8:\n\taotrt.SetInt(f, 3, t3i)\n\taotrt.SetValue(f, 5, x0v)\n\treturn aotrt.Continue(ts, f, 9)\n",
+			"g8:\n\treturn aotStop_m_Sf_g8(ts, f, t3i, x0v)\n",
+			"\taotrt.SetInt(f, 3, t3i)\n\taotrt.SetValue(f, 5, x0v)\n\treturn aotrt.Continue(ts, f, 9)\n",
 			"\tt4b = aotrt.IsNone(t5v)\n",
 		} {
 			if !strings.Contains(string(src), want) {

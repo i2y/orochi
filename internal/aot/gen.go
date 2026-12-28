@@ -239,6 +239,8 @@ type GenOptions struct {
 	// any stop to the same result. It also has the code test the ranges of the
 	// ints (ranges.go). For tests.
 	ForceStops bool
+	// NoInline makes all calls, also those of small functions. For tests.
+	NoInline bool
 }
 
 // Generate returns the Go source of the accepted functions of the modules
@@ -333,8 +335,8 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 		if gf.wideOf != nil && gf.wideOf.wide == nil {
 			continue // the loop was dropped
 		}
-		fg := newFuncGen(g, gf)
-		if err := fg.generate(); err != nil {
+		fg, err := g.generate(gf)
+		if err != nil {
 			if gf.loop != nil && !opts.AllLoops {
 				g.dropLoop(gf) // the interpreter runs it
 				continue
@@ -378,6 +380,31 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	return out, nil
 }
 
+// generate generates the code of gf, again where it finds out that it has to
+// do without something.
+func (g *generator) generate(gf *genFunc) (*funcGen, error) {
+	fg := newFuncGen(g, gf)
+	for {
+		if err := fg.generate(); err != nil {
+			return nil, err
+		}
+		called := fg.tooBig()
+		if (!fg.noRoom || fg.keepsNone) && len(called) == 0 {
+			return fg, nil
+		}
+		again := newFuncGen(g, gf)
+		again.keepsNone = fg.keepsNone || fg.noRoom
+		again.called = maps.Clone(fg.called)
+		if again.called == nil {
+			again.called = map[int]bool{}
+		}
+		for _, pc := range called {
+			again.called[pc] = true
+		}
+		fg = again
+	}
+}
+
 // NotGenerated is the error of Generate about an accepted function for which it
 // has no code: a fault of this package, not of the program. The code of others
 // can refer to the function, so that the program has to be picked again without
@@ -414,6 +441,8 @@ type generator struct {
 	sites        []*siteGen
 	news         []string // the fields of the aotrt.NewSites
 	folds        int      // the number of the aotrt.Folds
+	smalls       map[*genFunc]*smallFunc
+	runSites     map[runKey]*siteGen
 	// inPlace are the functions that the generator expressions in place call, and
 	// those that these call, with GenOptions.Framed.
 	inPlace map[*Function]bool
@@ -648,6 +677,15 @@ func aotCountKind(i, kind int) {
 	}
 }
 
+// aotCountEarlier counts a stop before the instruction pc there: the interpreter
+// goes on before at, and what follows counts one there.
+func aotCountEarlier(i, pc, at int) {
+	if aotCounting {
+		aotStopsAt[i][pc].Add(1)
+		aotStopsAt[i][at].Add(-1)
+	}
+}
+
 func aotCountAfter(i int, ts *aotrt.Thread, f *aotrt.Frame, pc, at int) aotrt.Value {
 	if aotCounting {
 		aotCounts[i][1].Add(1)
@@ -750,6 +788,19 @@ type funcGen struct {
 	labelled    map[int]bool             // the labels of objectsAt that have the sites
 	firsts      map[int]map[int]heldView // what askedFirst has found
 	needs       [][]uint64               // the registers with an object of which the code asks something later (needsView)
+	// keepsNone says that no attribute gets a variable, and noRoom that a site
+	// had no room for one that has.
+	keepsNone, noRoom bool
+
+	// smalls are the functions that the calls have in place, nsmall is the number
+	// of these calls, callExits what they leave of their arguments, and inlined
+	// is the call that has this code in place, or nil (gen_inline.go).
+	smalls    map[int][]*smallFunc
+	nsmall    int
+	callExits map[int]map[int]heldView
+	called    map[int]bool // the calls that are not to be in place, since the code would be too big
+	costs     map[int]int  // how much bigger the calls in place make it (tooBig)
+	inlined   *inlined
 
 	// wides has the last one of the instructions that can go on with an int of
 	// two words, by the first one, and wideEnds the register with that int
@@ -766,18 +817,20 @@ type funcGen struct {
 	fieldRuns map[int]*fieldRun // the stores of an __init__ that add attributes in a run (findRuns)
 	nruns     int
 
-	vars     map[string]string // declared variables: their Go types
-	params   map[string]bool
-	ntemps   map[string]int  // the temps of the instruction, by Go type
-	stops    map[int]bool    // the states whose stop blocks are used
-	reloads  []*reloadBlock  // the blocks that take the locals again (reload)
-	nreloads int             // the instructions that use them
-	sites    map[[2]int]bool // the stops by instruction and kind
-	tail     bytes.Buffer    // the blocks after the code: stops, after-call and pending
-	made     bytes.Buffer    // the objects that a record needs, made before it (record)
-	foldVars map[int]string  // the variables of the generator expressions in place (foldOf)
-	restarts map[int]bool    // those with a stop in them (jumpToStop)
-	exits    bytes.Buffer    // the functions of the stops of frameless code (exit)
+	vars   map[string]string // declared variables: their Go types
+	params map[string]bool
+	ntemps map[string]int // the temps of the instruction, by Go type
+	stops  map[int]bool   // the states whose stop blocks are used
+	// stopHomes are the states for the stops before each instruction (stopsAt).
+	stopHomes []int
+	reloads   []*reloadBlock  // the blocks that take the locals again (reload)
+	nreloads  int             // the instructions that use them
+	sites     map[[2]int]bool // the stops by instruction and kind
+	tail      bytes.Buffer    // the blocks after the code: stops, after-call and pending
+	made      bytes.Buffer    // the objects that a record needs, made before it (record)
+	foldVars  map[int]string  // the variables of the generator expressions in place (foldOf)
+	restarts  map[int]bool    // those with a stop in them (jumpToStop)
+	exits     bytes.Buffer    // the functions of the stops of frameless code (exit)
 }
 
 func newFuncGen(g *generator, gf *genFunc) *funcGen {
@@ -1484,6 +1537,9 @@ func (fg *funcGen) generate() error {
 		fg.tail.WriteString("p0:\n")
 		fg.pendingWork(0, 0, first, "q0", nil)
 	}
+	if fg.inlined != nil {
+		fg.objects = fg.inlined.entry
+	}
 	done := -1   // the last instruction that has its code already
 	before := -1 // the instruction that was written last
 	for pc := range fg.co.Instrs {
@@ -1498,6 +1554,9 @@ func (fg *funcGen) generate() error {
 			fg.objects = maps.Clone(fg.atLabel(pc))
 		}
 		before = pc
+		if fg.inlined != nil {
+			fg.inlined.at = pc
+		}
 		clear(fg.ntemps)
 		fg.asked, fg.folding = false, fg.inPlace(pc)
 		if b := fg.words[pc]; b != nil {
@@ -1585,6 +1644,9 @@ func (fg *funcGen) generate() error {
 		}
 		fg.writeState(&fg.tail, q, fn.Instrs[q].Live)
 		fmt.Fprintf(&fg.tail, "return %s\n", fg.cont(q))
+	}
+	if fg.framed() {
+		fg.moveOut()
 	}
 	return nil
 }
@@ -1825,6 +1887,7 @@ func (fg *funcGen) assemble() {
 	}
 	w.WriteString("f := aotrt.Push(ts, fn)\n")
 	fg.writeCode(w)
+	w.Write(fg.exits.Bytes())
 }
 
 // writeCode writes the variables, the code of the instructions and the blocks
@@ -1950,7 +2013,7 @@ func (fg *funcGen) pendingWork(pc, state, next int, resume string, result *waiti
 	if state != next && result == nil {
 		held = inBoth(held, fg.atLabel(next)) // it jumps there
 	}
-	same += fg.takeAgain(state, held, fg.gotoStop(StopPendingLocals, pc, stop))
+	same += fg.takeAgain(state, held, func() string { return fg.gotoStop(StopPendingLocals, pc, stop) })
 	fmt.Fprintf(w, "switch aotrt.DoPending(ts, f, %d, %d) {\ncase aotrt.PendingRaised:\n%s\ncase aotrt.PendingLocals:\n%s\ncase aotrt.PendingBreaker:\n%s\n}\n%sgoto %s\n",
 		pc, fg.nloc, fg.raised(pc), fg.gotoStop(StopPendingLocals, pc, stop), fg.gotoStop(StopPendingBreaker, pc, stop), same, resume)
 	fmt.Fprintf(w, "%s:\n", stop)

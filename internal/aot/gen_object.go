@@ -471,8 +471,7 @@ func (fg *funcGen) callNew(pc int, in bytecode.Instr, call *Call, n *newObject) 
 	if err != nil {
 		return err
 	}
-	fg.line("%s = aotrt.New(ts, &%s)", obj, site)
-	fg.stopIf(StopNew, obj+".IsNULL()", pc)
+	callee.site = site
 	return fg.callCompiled(pc, int(in.A), callee, args)
 }
 

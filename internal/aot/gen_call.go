@@ -31,6 +31,8 @@ type calledFunc struct {
 	// obj is the Go of the new object when the callee is its __init__: the
 	// result of the call.
 	obj string
+	// site is the aotrt.NewSite of obj, which the code of the call makes.
+	site string
 	// op is the operator whose method the callee is, or nil, and regs are then
 	// the registers of the arguments, which are not those of a Call.
 	op   *operator
@@ -135,9 +137,9 @@ func (fg *funcGen) beforeCall(pc int, callee calledFunc, other string) {
 			// waits as at the jumps back (foldTurns).
 			return
 		}
-		full := "!aotrt.MayCall(ts, room)"
+		full := fmt.Sprintf("!aotrt.MayCall(ts, %s)", fg.roomInside())
 		if callee.op != nil {
-			full += " || !aotrt.MayOperate(ts, room)"
+			full += fmt.Sprintf(" || !aotrt.MayOperate(ts, %s)", fg.roomInside())
 		}
 		fg.stopIf(StopCallRoom, full, pc)
 	case !callee.gf.fast:
@@ -165,6 +167,24 @@ func anyOf(conds ...string) string {
 // parameters (callArgs), after beforeCall, and what follows the call. The
 // result goes into register A.
 func (fg *funcGen) callCompiled(pc, A int, callee calledFunc, args []string) error {
+	if fg.callsInPlace(pc) != nil {
+		if ok, err := fg.inline(pc, A, callee, args); ok || err != nil {
+			return err
+		}
+	}
+	return fg.makeCall(pc, A, callee, args)
+}
+
+// makeCall is callCompiled for a call that is not in place.
+func (fg *funcGen) makeCall(pc, A int, callee calledFunc, args []string) error {
+	if fg.inlined != nil {
+		fg.inlined.late = true // the call around it leaves no record
+		return nil
+	}
+	if callee.site != "" {
+		fg.line("%s = aotrt.New(ts, &%s)", callee.obj, callee.site)
+		fg.stopIf(StopNew, callee.obj+".IsNULL()", pc)
+	}
 	if callee.gf.fast {
 		if callee.name != nil || callee.value {
 			fg.gf.addCall(callee.gf)

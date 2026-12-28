@@ -218,7 +218,21 @@ func (fg *funcGen) inPlace(pc int) bool { return fg.fn.folded.inPlace(pc) }
 // instruction q: that of the call of the generator function where q is in a
 // generator expression in place, after the stop there is counted.
 func (fg *funcGen) jumpToStop(kind StopKind, q int) string {
+	if fg.inlined != nil {
+		fg.inlined.stops = true
+		fg.inlined.late = fg.inlined.late || fg.inlined.done[fg.inlined.at]
+		return "goto " + inlineStopped
+	}
 	home, label := fg.fn.folded.home(q), "s"
+	if home == q {
+		home = fg.stopsAt(q)
+		fg.stops[home] = true
+		count := ""
+		if home != q && fg.g.opts.Counters {
+			count = fmt.Sprintf("aotCountEarlier(%d, %d, %d)\n", fg.gf.index, q, home)
+		}
+		return count + fg.gotoStop(kind, q, label+strconv.Itoa(home))
+	}
 	fg.stops[home] = true
 	if home != q {
 		label = "r"

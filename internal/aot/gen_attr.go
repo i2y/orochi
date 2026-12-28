@@ -203,6 +203,9 @@ func emitObjectStore(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 		return nil
 	}
 	fg.findViews(pc)
+	if fg.inlined != nil {
+		fg.body.WriteString(addedHere)
+	}
 	fg.line("}")
 	a := attrOf{A, in.B}
 	if x := fg.objectsAfter(pc, fg.objects)[A].attrs[a.name]; x.kind != KindNever {
