@@ -76,7 +76,7 @@ hide:
 
     ---
 
-    `orochi-compile` translates the functions and loops of a program to Go and builds one executable, with the packages and data files that it needs. It finds the types itself, so programs compile as they are. On [27 small programs](benchmarks.md#compiled-programs) the result is five times as fast as CPython on average, and up to 40 times for loops of arithmetic.
+    `orochi-compile` translates the functions and loops of a program to Go and builds one executable, with the packages and data files that it needs. It finds the types itself, so programs compile as they are. On [44 small programs](benchmarks.md#compiled-programs) the result is five times as fast as CPython on average, and up to 65 times for loops of arithmetic.
 
     [:lucide-arrow-right: Compile a program](guide/compile.md)
 

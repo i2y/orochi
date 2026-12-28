@@ -116,7 +116,7 @@ func main() {
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/compiled-dark.svg">
-  <img alt="Dot plot of the 27 programs of bench/compiled/plain on a log scale: the time in orochi's interpreter and the time compiled with orochi-compile, each divided by CPython's. Compiled, from 0.026 for loop arithmetic to 0.95 for dataclasses; in the interpreter, from 0.35 to 1.1. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
+  <img alt="Dot plot of the 44 programs of bench/compiled/plain on a log scale: the time in orochi's interpreter and the time compiled with orochi-compile, each divided by CPython's. Compiled, from 0.015 for loop arithmetic to 1.1 for grouping; in the interpreter, from 0.34 to 1.1. docs/benchmarks.md has every value." src="docs/images/compiled-light.svg" width="760">
 </picture>
 
 Each value is orochi's time divided by CPython 3.15.3's on the same machine.
@@ -130,10 +130,10 @@ Lower is faster: below 1, orochi is faster than CPython.
   and programs whose work is in CPython's C modules (Go translations in
   orochi) at 0.98. Over the 89 benchmarks that run the same code on both, the
   geometric mean is 0.95. In v0.14.0 it was 0.99.
-- **Compiled programs**: compiled with `orochi-compile`, 27 small programs
-  without annotations take 0.18 of CPython's time and 0.26 of the
-  interpreter's. Loops of arithmetic run 11 to 40 times as fast as in CPython,
-  programs that work with objects, lists, dicts and strings about 2 to 9 times
+- **Compiled programs**: compiled with `orochi-compile`, 44 small programs
+  without annotations take 0.19 of CPython's time and 0.27 of the
+  interpreter's. Loops of arithmetic run 14 to 65 times as fast as in CPython,
+  programs that work with objects, lists, dicts and strings about 2 to 12 times
   ([table](docs/benchmarks.md#compiled-programs)).
 
 <picture>

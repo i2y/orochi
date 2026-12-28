@@ -1,186 +1,288 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="721" viewBox="0 0 760 721" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="1078" viewBox="0 0 760 1078" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">bench/compiled: time relative to CPython 3.15.3, in the interpreter and compiled</title>
-<desc id="d">Two dots for each of the 27 bench/compiled programs, on a log scale: orochi's time and the time of the binary that orochi-compile built, each divided by CPython 3.15.3's. Compiled, from 0.026 for loop arithmetic to 0.95 for dataclasses; in the interpreter, from 0.35 to 1.1. The benchmarks page lists every value.</desc>
-<rect x="0.5" y="0.5" width="759" height="720" rx="8" fill="#191919" stroke="rgba(255,255,255,0.10)"/>
+<desc id="d">Two dots for each of the 44 bench/compiled programs, on a log scale: orochi's time and the time of the binary that orochi-compile built, each divided by CPython 3.15.3's. Compiled, from 0.015 for loop arithmetic to 1.1 for grouping; in the interpreter, from 0.34 to 1.1. The benchmarks page lists every value.</desc>
+<rect x="0.5" y="0.5" width="759" height="1077" rx="8" fill="#191919" stroke="rgba(255,255,255,0.10)"/>
 <text x="24.0" y="32.0" font-size="15" fill="#efefef" text-anchor="start" font-weight="600">bench/compiled: time ÷ CPython 3.15.3's time</text>
-<text x="24.0" y="52.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">27 programs without annotations, median of 7 runs each; log scale, left of 1 means faster than CPython</text>
+<text x="24.0" y="52.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">44 programs without annotations, median of two tables; log scale, left of 1 means faster than CPython</text>
 <circle cx="29.0" cy="72.0" r="4.5" fill="#9c9c9c"/>
 <text x="40.0" y="76.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">orochi's interpreter</text>
 <circle cx="199.0" cy="72.0" r="4.5" fill="#338ced"/>
 <text x="210.0" y="76.0" font-size="12" fill="#9c9c9c" text-anchor="start" font-weight="400">compiled with orochi-compile</text>
-<line x1="198.0" y1="86" x2="198.0" y2="661" stroke="#303030" stroke-width="1"/>
-<text x="198.0" y="677.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.02</text>
-<line x1="311.0" y1="86" x2="311.0" y2="661" stroke="#303030" stroke-width="1"/>
-<text x="311.0" y="677.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.05</text>
-<line x1="396.4" y1="86" x2="396.4" y2="661" stroke="#303030" stroke-width="1"/>
-<text x="396.4" y="677.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.1</text>
-<line x1="481.9" y1="86" x2="481.9" y2="661" stroke="#303030" stroke-width="1"/>
-<text x="481.9" y="677.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.2</text>
-<line x1="594.9" y1="86" x2="594.9" y2="661" stroke="#303030" stroke-width="1"/>
-<text x="594.9" y="677.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.5</text>
-<line x1="680.3" y1="86" x2="680.3" y2="661" stroke="#474747" stroke-width="1"/>
-<text x="680.3" y="677.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">1</text>
-<text x="680.3" y="695.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400">1 = CPython's time</text>
+<line x1="252.0" y1="86" x2="252.0" y2="1018" stroke="#303030" stroke-width="1"/>
+<text x="252.0" y="1034.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.02</text>
+<line x1="352.8" y1="86" x2="352.8" y2="1018" stroke="#303030" stroke-width="1"/>
+<text x="352.8" y="1034.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.05</text>
+<line x1="429.2" y1="86" x2="429.2" y2="1018" stroke="#303030" stroke-width="1"/>
+<text x="429.2" y="1034.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.1</text>
+<line x1="505.5" y1="86" x2="505.5" y2="1018" stroke="#303030" stroke-width="1"/>
+<text x="505.5" y="1034.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.2</text>
+<line x1="606.3" y1="86" x2="606.3" y2="1018" stroke="#303030" stroke-width="1"/>
+<text x="606.3" y="1034.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">0.5</text>
+<line x1="682.7" y1="86" x2="682.7" y2="1018" stroke="#474747" stroke-width="1"/>
+<text x="682.7" y="1034.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400" style="font-variant-numeric: tabular-nums">1</text>
+<text x="682.7" y="1052.0" font-size="12" fill="#9c9c9c" text-anchor="middle" font-weight="400">1 = CPython's time</text>
 <text x="160.0" y="106.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">loop arithmetic</text>
-<line x1="230.0" y1="102.5" x2="595.7" y2="102.5" stroke="#474747" stroke-width="2"/>
-<circle cx="595.7" cy="102.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="230.0" cy="102.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="127.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">module loops</text>
-<line x1="268.9" y1="123.5" x2="549.3" y2="123.5" stroke="#474747" stroke-width="2"/>
-<circle cx="549.3" cy="123.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="268.9" cy="123.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="148.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">leibniz</text>
-<line x1="283.7" y1="144.5" x2="584.3" y2="144.5" stroke="#474747" stroke-width="2"/>
-<circle cx="584.3" cy="144.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="283.7" cy="144.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<line x1="223.7" y1="102.5" x2="606.2" y2="102.5" stroke="#474747" stroke-width="2"/>
+<circle cx="606.2" cy="102.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="223.7" cy="102.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="127.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">leibniz</text>
+<line x1="271.4" y1="123.5" x2="592.5" y2="123.5" stroke="#474747" stroke-width="2"/>
+<circle cx="592.5" cy="123.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="271.4" cy="123.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="148.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">module loops</text>
+<line x1="300.7" y1="144.5" x2="562.4" y2="144.5" stroke="#474747" stroke-width="2"/>
+<circle cx="562.4" cy="144.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="300.7" cy="144.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
 <text x="160.0" y="169.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">collatz</text>
-<line x1="305.3" y1="165.5" x2="577.9" y2="165.5" stroke="#474747" stroke-width="2"/>
-<circle cx="577.9" cy="165.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="305.3" cy="165.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="190.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">mandelbrot</text>
-<line x1="330.5" y1="186.5" x2="639.0" y2="186.5" stroke="#474747" stroke-width="2"/>
-<circle cx="639.0" cy="186.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="330.5" cy="186.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="211.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">fib</text>
-<line x1="354.9" y1="207.5" x2="663.0" y2="207.5" stroke="#474747" stroke-width="2"/>
-<circle cx="663.0" cy="207.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="354.9" cy="207.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="232.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">helpers</text>
-<line x1="373.7" y1="228.5" x2="590.7" y2="228.5" stroke="#474747" stroke-width="2"/>
-<circle cx="590.7" cy="228.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="373.7" cy="228.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="253.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">recursion</text>
-<line x1="385.4" y1="249.5" x2="647.6" y2="249.5" stroke="#474747" stroke-width="2"/>
-<circle cx="647.6" cy="249.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="385.4" cy="249.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="274.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">dynamic programming</text>
-<line x1="416.0" y1="270.5" x2="657.3" y2="270.5" stroke="#474747" stroke-width="2"/>
-<circle cx="657.3" cy="270.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="416.0" cy="270.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="295.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">closures</text>
-<line x1="423.6" y1="291.5" x2="641.0" y2="291.5" stroke="#474747" stroke-width="2"/>
-<circle cx="641.0" cy="291.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="423.6" cy="291.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="316.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">matmul</text>
-<line x1="437.7" y1="312.5" x2="624.0" y2="312.5" stroke="#474747" stroke-width="2"/>
-<circle cx="624.0" cy="312.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="437.7" cy="312.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="337.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">nbody lists</text>
-<line x1="464.1" y1="333.5" x2="606.9" y2="333.5" stroke="#474747" stroke-width="2"/>
-<circle cx="606.9" cy="333.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="464.1" cy="333.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="358.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">integrate</text>
-<line x1="467.9" y1="354.5" x2="642.7" y2="354.5" stroke="#474747" stroke-width="2"/>
-<circle cx="642.7" cy="354.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="467.9" cy="354.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="379.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">sieve</text>
-<line x1="504.3" y1="375.5" x2="632.8" y2="375.5" stroke="#474747" stroke-width="2"/>
-<circle cx="632.8" cy="375.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="504.3" cy="375.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="400.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">nbody objects</text>
-<line x1="504.7" y1="396.5" x2="625.3" y2="396.5" stroke="#474747" stroke-width="2"/>
-<circle cx="625.3" cy="396.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="504.7" cy="396.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="421.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">exceptions</text>
-<line x1="515.6" y1="417.5" x2="632.9" y2="417.5" stroke="#474747" stroke-width="2"/>
-<circle cx="632.9" cy="417.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="515.6" cy="417.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="442.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">heap</text>
-<line x1="522.0" y1="438.5" x2="622.4" y2="438.5" stroke="#474747" stroke-width="2"/>
-<circle cx="622.4" cy="438.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="522.0" cy="438.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<line x1="303.7" y1="165.5" x2="590.0" y2="165.5" stroke="#474747" stroke-width="2"/>
+<circle cx="590.0" cy="165.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="303.7" cy="165.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="190.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">power iteration</text>
+<line x1="358.5" y1="186.5" x2="634.8" y2="186.5" stroke="#474747" stroke-width="2"/>
+<circle cx="634.8" cy="186.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="358.5" cy="186.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="211.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">nbody lists</text>
+<line x1="365.3" y1="207.5" x2="617.3" y2="207.5" stroke="#474747" stroke-width="2"/>
+<circle cx="617.3" cy="207.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="365.3" cy="207.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="232.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">mandelbrot</text>
+<line x1="371.0" y1="228.5" x2="643.9" y2="228.5" stroke="#474747" stroke-width="2"/>
+<circle cx="643.9" cy="228.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="371.0" cy="228.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="253.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">helpers</text>
+<line x1="380.0" y1="249.5" x2="600.1" y2="249.5" stroke="#474747" stroke-width="2"/>
+<circle cx="600.1" cy="249.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="380.0" cy="249.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="274.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">fib</text>
+<line x1="381.4" y1="270.5" x2="666.9" y2="270.5" stroke="#474747" stroke-width="2"/>
+<circle cx="666.9" cy="270.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="381.4" cy="270.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="295.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">recursion</text>
+<line x1="392.9" y1="291.5" x2="651.2" y2="291.5" stroke="#474747" stroke-width="2"/>
+<circle cx="651.2" cy="291.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="392.9" cy="291.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="316.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">nbody objects</text>
+<line x1="409.5" y1="312.5" x2="633.5" y2="312.5" stroke="#474747" stroke-width="2"/>
+<circle cx="633.5" cy="312.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="409.5" cy="312.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="337.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">matmul</text>
+<line x1="420.7" y1="333.5" x2="629.1" y2="333.5" stroke="#474747" stroke-width="2"/>
+<circle cx="629.1" cy="333.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="420.7" cy="333.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="358.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">dynamic programming</text>
+<line x1="421.0" y1="354.5" x2="659.0" y2="354.5" stroke="#474747" stroke-width="2"/>
+<circle cx="659.0" cy="354.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="421.0" cy="354.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="379.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">closures</text>
+<line x1="442.6" y1="375.5" x2="648.1" y2="375.5" stroke="#474747" stroke-width="2"/>
+<circle cx="648.1" cy="375.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="442.6" cy="375.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="400.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">raytracer</text>
+<line x1="480.5" y1="396.5" x2="659.1" y2="396.5" stroke="#474747" stroke-width="2"/>
+<circle cx="659.1" cy="396.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="480.5" cy="396.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="421.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">integrate</text>
+<line x1="488.1" y1="417.5" x2="647.9" y2="417.5" stroke="#474747" stroke-width="2"/>
+<circle cx="647.9" cy="417.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="488.1" cy="417.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="442.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">permutations</text>
+<line x1="488.7" y1="438.5" x2="655.0" y2="438.5" stroke="#474747" stroke-width="2"/>
+<circle cx="655.0" cy="438.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="488.7" cy="438.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
 <text x="160.0" y="463.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">messages</text>
-<line x1="543.8" y1="459.5" x2="610.0" y2="459.5" stroke="#474747" stroke-width="2"/>
-<circle cx="610.0" cy="459.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="543.8" cy="459.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="484.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">stack machine</text>
-<line x1="570.6" y1="480.5" x2="692.5" y2="480.5" stroke="#474747" stroke-width="2"/>
-<circle cx="692.5" cy="480.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="570.6" cy="480.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="505.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">tokenizer</text>
-<line x1="579.5" y1="501.5" x2="678.6" y2="501.5" stroke="#474747" stroke-width="2"/>
-<circle cx="678.6" cy="501.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="579.5" cy="501.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="526.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">graph search</text>
-<line x1="581.2" y1="522.5" x2="672.2" y2="522.5" stroke="#474747" stroke-width="2"/>
-<circle cx="672.2" cy="522.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="581.2" cy="522.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="547.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">raytracer</text>
-<line x1="583.3" y1="543.5" x2="656.6" y2="543.5" stroke="#474747" stroke-width="2"/>
-<circle cx="656.6" cy="543.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="583.3" cy="543.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="568.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">parser</text>
-<line x1="583.9" y1="564.5" x2="681.0" y2="564.5" stroke="#474747" stroke-width="2"/>
-<circle cx="681.0" cy="564.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="583.9" cy="564.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="589.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">vectors</text>
-<line x1="593.4" y1="585.5" x2="668.9" y2="585.5" stroke="#474747" stroke-width="2"/>
-<circle cx="668.9" cy="585.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="593.4" cy="585.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="610.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">generators</text>
-<line x1="599.1" y1="606.5" x2="594.9" y2="606.5" stroke="#474747" stroke-width="2"/>
-<circle cx="594.9" cy="606.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="599.1" cy="606.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="631.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">wordcount</text>
-<line x1="607.0" y1="627.5" x2="663.6" y2="627.5" stroke="#474747" stroke-width="2"/>
-<circle cx="663.6" cy="627.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="607.0" cy="627.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="160.0" y="652.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">dataclasses</text>
-<line x1="674.1" y1="648.5" x2="690.6" y2="648.5" stroke="#474747" stroke-width="2"/>
-<circle cx="690.6" cy="648.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
-<circle cx="674.1" cy="648.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
-<text x="221.0" y="106.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.026</text>
-<text x="604.7" y="106.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.50</text>
-<text x="259.9" y="127.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.036</text>
-<text x="558.3" y="127.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.35</text>
-<text x="274.7" y="148.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.040</text>
-<text x="593.3" y="148.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.46</text>
-<text x="296.3" y="169.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.048</text>
-<text x="586.9" y="169.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.44</text>
-<text x="321.5" y="190.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.059</text>
-<text x="648.0" y="190.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.72</text>
-<text x="345.9" y="211.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.071</text>
-<text x="672.0" y="211.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.87</text>
-<text x="364.7" y="232.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.083</text>
-<text x="599.7" y="232.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.48</text>
-<text x="376.4" y="253.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.091</text>
-<text x="656.6" y="253.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.77</text>
-<text x="407.0" y="274.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.12</text>
-<text x="666.3" y="274.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.83</text>
-<text x="414.6" y="295.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.12</text>
-<text x="650.0" y="295.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.73</text>
-<text x="428.7" y="316.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.14</text>
-<text x="633.0" y="316.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.63</text>
-<text x="455.1" y="337.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.17</text>
-<text x="615.9" y="337.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.55</text>
-<text x="458.9" y="358.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.18</text>
-<text x="651.7" y="358.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.74</text>
-<text x="495.3" y="379.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.24</text>
-<text x="641.8" y="379.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.68</text>
-<text x="495.7" y="400.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.24</text>
-<text x="634.3" y="400.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.64</text>
-<text x="506.6" y="421.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.26</text>
-<text x="641.9" y="421.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.68</text>
-<text x="513.0" y="442.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.28</text>
-<text x="631.4" y="442.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.62</text>
-<text x="534.8" y="463.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.33</text>
-<text x="619.0" y="463.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.57</text>
-<text x="561.6" y="484.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.41</text>
-<text x="701.5" y="484.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.1</text>
-<text x="570.5" y="505.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.44</text>
-<text x="687.6" y="505.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.99</text>
-<text x="572.2" y="526.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.45</text>
-<text x="681.2" y="526.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.94</text>
-<text x="574.3" y="547.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.46</text>
-<text x="665.6" y="547.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.82</text>
-<text x="574.9" y="568.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.46</text>
-<text x="690.0" y="568.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.0</text>
-<text x="584.4" y="589.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.49</text>
-<text x="677.9" y="589.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.91</text>
-<text x="585.9" y="610.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.50</text>
-<text x="608.1" y="610.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.52</text>
-<text x="598.0" y="631.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.55</text>
-<text x="672.6" y="631.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.87</text>
-<text x="665.1" y="652.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.95</text>
-<text x="699.6" y="652.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.1</text>
+<line x1="510.5" y1="459.5" x2="618.3" y2="459.5" stroke="#474747" stroke-width="2"/>
+<circle cx="618.3" cy="459.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="510.5" cy="459.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="484.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">sieve</text>
+<line x1="514.4" y1="480.5" x2="639.1" y2="480.5" stroke="#474747" stroke-width="2"/>
+<circle cx="639.1" cy="480.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="514.4" cy="480.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="505.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">binary trees</text>
+<line x1="517.6" y1="501.5" x2="664.1" y2="501.5" stroke="#474747" stroke-width="2"/>
+<circle cx="664.1" cy="501.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="517.6" cy="501.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="526.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">shapes</text>
+<line x1="519.9" y1="522.5" x2="644.5" y2="522.5" stroke="#474747" stroke-width="2"/>
+<circle cx="644.5" cy="522.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="519.9" cy="522.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="547.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">exceptions</text>
+<line x1="520.8" y1="543.5" x2="636.2" y2="543.5" stroke="#474747" stroke-width="2"/>
+<circle cx="636.2" cy="543.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="520.8" cy="543.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="568.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">stack machine</text>
+<line x1="533.4" y1="564.5" x2="690.5" y2="564.5" stroke="#474747" stroke-width="2"/>
+<circle cx="690.5" cy="564.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="533.4" cy="564.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="589.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">heap</text>
+<line x1="534.0" y1="585.5" x2="629.9" y2="585.5" stroke="#474747" stroke-width="2"/>
+<circle cx="629.9" cy="585.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="534.0" cy="585.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="610.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">queues</text>
+<line x1="538.6" y1="606.5" x2="672.8" y2="606.5" stroke="#474747" stroke-width="2"/>
+<circle cx="672.8" cy="606.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="538.6" cy="606.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="631.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">hashes</text>
+<line x1="543.3" y1="627.5" x2="667.1" y2="627.5" stroke="#474747" stroke-width="2"/>
+<circle cx="667.1" cy="627.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="543.3" cy="627.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="652.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">red black tree</text>
+<line x1="546.1" y1="648.5" x2="656.6" y2="648.5" stroke="#474747" stroke-width="2"/>
+<circle cx="656.6" cy="648.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="546.1" cy="648.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="673.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">splay tree</text>
+<line x1="551.2" y1="669.5" x2="646.8" y2="669.5" stroke="#474747" stroke-width="2"/>
+<circle cx="646.8" cy="669.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="551.2" cy="669.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="694.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">vectors</text>
+<line x1="569.5" y1="690.5" x2="668.1" y2="690.5" stroke="#474747" stroke-width="2"/>
+<circle cx="668.1" cy="690.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="569.5" cy="690.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="715.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">linked lists</text>
+<line x1="577.9" y1="711.5" x2="657.8" y2="711.5" stroke="#474747" stroke-width="2"/>
+<circle cx="657.8" cy="711.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="577.9" cy="711.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="736.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">parser</text>
+<line x1="578.2" y1="732.5" x2="680.3" y2="732.5" stroke="#474747" stroke-width="2"/>
+<circle cx="680.3" cy="732.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="578.2" cy="732.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="757.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">graph search</text>
+<line x1="584.1" y1="753.5" x2="675.8" y2="753.5" stroke="#474747" stroke-width="2"/>
+<circle cx="675.8" cy="753.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="584.1" cy="753.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="778.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">huffman</text>
+<line x1="585.9" y1="774.5" x2="646.6" y2="774.5" stroke="#474747" stroke-width="2"/>
+<circle cx="646.6" cy="774.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="585.9" cy="774.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="799.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">sudoku</text>
+<line x1="586.9" y1="795.5" x2="654.7" y2="795.5" stroke="#474747" stroke-width="2"/>
+<circle cx="654.7" cy="795.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="586.9" cy="795.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="820.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">tokenizer</text>
+<line x1="587.4" y1="816.5" x2="676.3" y2="816.5" stroke="#474747" stroke-width="2"/>
+<circle cx="676.3" cy="816.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="587.4" cy="816.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="841.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">csv records</text>
+<line x1="588.8" y1="837.5" x2="669.7" y2="837.5" stroke="#474747" stroke-width="2"/>
+<circle cx="669.7" cy="837.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="588.8" cy="837.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="862.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">generators</text>
+<line x1="602.9" y1="858.5" x2="612.5" y2="858.5" stroke="#474747" stroke-width="2"/>
+<circle cx="612.5" cy="858.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="602.9" cy="858.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="883.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">life</text>
+<line x1="611.3" y1="879.5" x2="667.0" y2="879.5" stroke="#474747" stroke-width="2"/>
+<circle cx="667.0" cy="879.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="611.3" cy="879.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="904.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">wordcount</text>
+<line x1="613.3" y1="900.5" x2="663.7" y2="900.5" stroke="#474747" stroke-width="2"/>
+<circle cx="663.7" cy="900.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="613.3" cy="900.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="925.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">templates</text>
+<line x1="617.3" y1="921.5" x2="677.7" y2="921.5" stroke="#474747" stroke-width="2"/>
+<circle cx="677.7" cy="921.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="617.3" cy="921.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="946.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">big ints</text>
+<line x1="636.0" y1="942.5" x2="643.8" y2="942.5" stroke="#474747" stroke-width="2"/>
+<circle cx="643.8" cy="942.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="636.0" cy="942.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="967.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">sets</text>
+<line x1="660.7" y1="963.5" x2="666.4" y2="963.5" stroke="#474747" stroke-width="2"/>
+<circle cx="666.4" cy="963.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="660.7" cy="963.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="988.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">dataclasses</text>
+<line x1="674.8" y1="984.5" x2="690.6" y2="984.5" stroke="#474747" stroke-width="2"/>
+<circle cx="690.6" cy="984.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="674.8" cy="984.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="160.0" y="1009.5" font-size="12" fill="#efefef" text-anchor="end" font-weight="400">grouping</text>
+<line x1="689.7" y1="1005.5" x2="695.4" y2="1005.5" stroke="#474747" stroke-width="2"/>
+<circle cx="695.4" cy="1005.5" r="4.5" fill="#9c9c9c" stroke="#191919" stroke-width="2"/>
+<circle cx="689.7" cy="1005.5" r="4.5" fill="#338ced" stroke="#191919" stroke-width="2"/>
+<text x="214.7" y="106.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.015</text>
+<text x="615.2" y="106.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.50</text>
+<text x="262.4" y="127.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.024</text>
+<text x="601.5" y="127.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.44</text>
+<text x="291.7" y="148.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.031</text>
+<text x="571.4" y="148.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.34</text>
+<text x="294.7" y="169.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.032</text>
+<text x="599.0" y="169.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.43</text>
+<text x="349.5" y="190.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.053</text>
+<text x="643.8" y="190.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.65</text>
+<text x="356.3" y="211.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.056</text>
+<text x="626.3" y="211.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.55</text>
+<text x="362.0" y="232.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.059</text>
+<text x="652.9" y="232.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.70</text>
+<text x="371.0" y="253.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.064</text>
+<text x="609.1" y="253.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.47</text>
+<text x="372.4" y="274.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.065</text>
+<text x="675.9" y="274.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.87</text>
+<text x="383.9" y="295.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.072</text>
+<text x="660.2" y="295.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.75</text>
+<text x="400.5" y="316.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.084</text>
+<text x="642.5" y="316.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.64</text>
+<text x="411.7" y="337.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.093</text>
+<text x="638.1" y="337.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.61</text>
+<text x="412.0" y="358.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.093</text>
+<text x="668.0" y="358.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.81</text>
+<text x="433.6" y="379.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.11</text>
+<text x="657.1" y="379.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.73</text>
+<text x="471.5" y="400.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.16</text>
+<text x="668.1" y="400.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.81</text>
+<text x="479.1" y="421.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.17</text>
+<text x="656.9" y="421.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.73</text>
+<text x="479.7" y="442.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.17</text>
+<text x="664.0" y="442.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.78</text>
+<text x="501.5" y="463.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.21</text>
+<text x="627.3" y="463.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.56</text>
+<text x="505.4" y="484.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.22</text>
+<text x="648.1" y="484.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.67</text>
+<text x="508.6" y="505.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.22</text>
+<text x="673.1" y="505.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.85</text>
+<text x="510.9" y="526.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.23</text>
+<text x="653.5" y="526.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.71</text>
+<text x="511.8" y="547.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.23</text>
+<text x="645.2" y="547.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.66</text>
+<text x="524.4" y="568.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.26</text>
+<text x="699.5" y="568.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.1</text>
+<text x="525.0" y="589.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.26</text>
+<text x="638.9" y="589.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.62</text>
+<text x="529.6" y="610.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.27</text>
+<text x="681.8" y="610.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.91</text>
+<text x="534.3" y="631.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.28</text>
+<text x="676.1" y="631.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.87</text>
+<text x="537.1" y="652.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.29</text>
+<text x="665.6" y="652.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.79</text>
+<text x="542.2" y="673.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.30</text>
+<text x="655.8" y="673.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.72</text>
+<text x="560.5" y="694.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.36</text>
+<text x="677.1" y="694.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.88</text>
+<text x="568.9" y="715.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.39</text>
+<text x="666.8" y="715.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.80</text>
+<text x="569.2" y="736.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.39</text>
+<text x="689.3" y="736.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.98</text>
+<text x="575.1" y="757.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.41</text>
+<text x="684.8" y="757.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.94</text>
+<text x="576.9" y="778.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.42</text>
+<text x="655.6" y="778.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.72</text>
+<text x="577.9" y="799.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.42</text>
+<text x="663.7" y="799.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.78</text>
+<text x="578.4" y="820.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.42</text>
+<text x="685.3" y="820.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.94</text>
+<text x="579.8" y="841.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.43</text>
+<text x="678.7" y="841.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.89</text>
+<text x="593.9" y="862.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.48</text>
+<text x="621.5" y="862.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.53</text>
+<text x="602.3" y="883.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.52</text>
+<text x="676.0" y="883.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.87</text>
+<text x="604.3" y="904.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.53</text>
+<text x="672.7" y="904.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.84</text>
+<text x="608.3" y="925.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.55</text>
+<text x="686.7" y="925.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.96</text>
+<text x="627.0" y="946.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.65</text>
+<text x="652.8" y="946.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.70</text>
+<text x="651.7" y="967.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.82</text>
+<text x="675.4" y="967.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.86</text>
+<text x="665.8" y="988.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">0.93</text>
+<text x="699.6" y="988.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.1</text>
+<text x="680.7" y="1009.5" font-size="11.5" fill="#9c9c9c" text-anchor="end" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.1</text>
+<text x="704.4" y="1009.5" font-size="11.5" fill="#9c9c9c" text-anchor="start" font-weight="400" style="font-variant-numeric: tabular-nums" stroke="#191919" stroke-width="4" stroke-linejoin="round" paint-order="stroke">1.1</text>
 </svg>
