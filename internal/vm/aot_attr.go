@@ -161,7 +161,7 @@ var aotNoView = AOTView{version: aotNoVersion, index: [aotMembers]uint16{
 // site sees objects of a few types.
 type aotSiteViews struct {
 	names  [aotMembers]*StrObject
-	others [3]*AOTView
+	others [7]*AOTView
 	none   AOTView // aotNoView for the site
 	next   uint8   // the view that the next new one replaces, when all are used
 	fails  uint8   // how often in a row a plan failed or replaced a view

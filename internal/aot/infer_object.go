@@ -26,7 +26,7 @@ var objectRules = []rule{
 }
 
 // maxOverrides is the most functions that a method call chooses between.
-const maxOverrides = 4
+const maxOverrides = 8
 
 // boundMethod is a method that LoadMethod loads from an instance: opInfo.Data.
 type boundMethod struct {

@@ -333,7 +333,7 @@ func (fg *funcGen) callsInPlace(pc int) []*smallFunc {
 		fns = append(fns, s)
 		size += s.size
 	}
-	if len(fns) == 0 || len(fns) > 3 || fg.nsmall+size > inlineRoom {
+	if len(fns) == 0 || len(fns) > 4 || fg.nsmall+size > inlineRoom {
 		return nil
 	}
 	if fg.loop != nil {

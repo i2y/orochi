@@ -44,7 +44,7 @@ var objectForms = []formTest{
 		[]string{"Call(class C, NULL) -> C", "Call(class D, NULL) -> D", "BuildTuple(C, D) -> tuple[C, D]", "GetIter(tuple[C, D]) -> tuple iterator[A]", "ForIter(tuple iterator[A]) -> A", "LoadMethod(A) -> method A.f, A", "Call(method A.f, A) -> int"}, "int"},
 	{"method-with-one-type", "class A:\n    def f(self): raise NotImplementedError\nclass B(A):\n    def f(self): return 2\nclass C(A):\n    def f(self): return 3\ndef f(a: A):\n    return a.f()\n", "f",
 		[]string{"LoadMethod(A) -> method A.f, A", "Call(method A.f, A) -> int"}, "int"},
-	{"method-with-many-overrides", "class A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return 1\nclass C(A):\n    def f(self): return 1\nclass D(A):\n    def f(self): return 1\nclass E(A):\n    def f(self): return 1\ndef f(a: A):\n    return a.f()\n", "f",
+	{"method-with-many-overrides", "class A:\n    def f(self): return 1\nclass B(A):\n    def f(self): return 1\nclass C(A):\n    def f(self): return 1\nclass D(A):\n    def f(self): return 1\nclass E(A):\n    def f(self): return 1\nclass F(A):\n    def f(self): return 1\nclass G(A):\n    def f(self): return 1\nclass H(A):\n    def f(self): return 1\nclass I(A):\n    def f(self): return 1\ndef f(a: A):\n    return a.f()\n", "f",
 		[]string{"LoadMethod(A) -> object, self slot generic", "Call(object, self slot) -> object generic"}, "object"},
 	{"method-of-an-unknown-object", "class A:\n    def area(self): return 1\nclass B(A):\n    def area(self): return 2\ndef f(a):\n    n = a.area()\n    return n, a\n", "f",
 		[]string{"LoadMethod(object) -> method A.area, A", "Call(method A.area, A) -> int"}, "tuple[int, A]"},
