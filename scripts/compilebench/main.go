@@ -75,6 +75,23 @@ var about = map[string]string{
 	"25_exceptions":          "exceptions raised and caught in loops",
 	"26_heap":                "a binary heap, heapsort, shortest paths",
 	"27_parser":              "a recursive descent parser of JSON",
+	"28_binary_trees":        "binary trees as objects, most of them short-lived",
+	"29_red_black_tree":      "insertions and searches in a red-black tree",
+	"30_splay_tree":          "a map as a splay tree",
+	"31_linked_lists":        "merge sort and reversal of linked lists",
+	"32_queues":              "queues with collections.deque",
+	"33_life":                "the Game of Life, with lists and with sets of tuples",
+	"34_big_ints":            "digits of pi, Fibonacci numbers, square roots of big ints",
+	"35_hashes":              "FNV-1a, CRC-32, Adler-32, a random number generator",
+	"36_huffman":             "Huffman codes, with heapq",
+	"37_sudoku":              "a sudoku solver with bit masks",
+	"38_permutations":        "reversals of all permutations of a list",
+	"39_power_iteration":     "power iteration with generator expressions",
+	"40_shapes":              "method calls on objects of four classes",
+	"41_templates":           "an HTML template engine",
+	"42_csv_records":         "parsing and adding up of CSV records",
+	"43_sets":                "triangles and groups of a graph, with set operators",
+	"44_grouping":            "defaultdict, Counter and sorting with keys",
 }
 
 // program is a program and what is known about its two forms.
