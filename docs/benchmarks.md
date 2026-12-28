@@ -191,63 +191,63 @@ too. Across the ten runs, the throughput of four interpreters varied from
 
 ## Compiled programs
 
-[`orochi-compile`](guide/compile.md) builds an executable of a program and translates its functions and loops to Go. The 44 programs of [`bench/compiled/plain/`](https://github.com/i2y/orochi/tree/main/bench/compiled/plain) are ordinary Python without annotations: loops of arithmetic, recursion, classes, trees, containers, strings, big ints, closures, exceptions and generators. Like those of `bench/`, each times its own work and prints the milliseconds, so start-up is not counted. `go run ./scripts/compilebench -n 7 -short` runs each program seven times in the interpreter, compiled and on CPython, and takes the median of each. The table gives the medians of two such runs of 2026-12-28, with the code of that day on the same machine.
+[`orochi-compile`](guide/compile.md) builds an executable of a program and translates its functions and loops to Go. The 44 programs of [`bench/compiled/plain/`](https://github.com/i2y/orochi/tree/main/bench/compiled/plain) are ordinary Python without annotations: loops of arithmetic, recursion, classes, trees, containers, strings, big ints, closures, exceptions and generators. Like those of `bench/`, each times its own work and prints the milliseconds, so start-up is not counted. `go run ./scripts/compilebench -short` runs each program five times in the interpreter, compiled and on CPython, and takes the median of each. The table gives the medians of three such runs of v0.20.0 on 2026-12-28, on the same machine.
 
 ![Dot plot of the 44 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.015 for loop arithmetic to 1.1 for grouping; in the interpreter, from 0.34 to 1.1. The table below has every value.](images/compiled-light.svg#only-light)
 ![Dot plot of the 44 programs on a log scale: the time in orochi's interpreter and the time compiled, each divided by CPython's. Compiled, from 0.015 for loop arithmetic to 1.1 for grouping; in the interpreter, from 0.34 to 1.1. The table below has every value.](images/compiled-dark.svg#only-dark)
 
-Compiled, 43 of the 44 are faster than on CPython 3.15.3. They take 0.19 of CPython's time and 0.27 of the interpreter's (geometric means), so they run 5.2 times as fast as on CPython and 3.8 times as fast as in the interpreter. Loops over ints and floats and calls of small functions gain the most: 14 to 65 times CPython's speed. Programs that work with objects, lists, dicts and strings run about 2 to 12 times as fast. Little is gained where the work stays in the interpreter or in the runtime: `generators` runs in the interpreter, because generators do not compile, `dataclasses`, `wordcount` and `grouping` spend much of their time in sorting and in methods of `str` and `dict`, and `sets` in the operators of sets. The first 27 programs of the list in `bench/compiled/`, which this page had alone before, take 0.14 of CPython's time; with v0.16.0 it was 0.18.
+Compiled, 43 of the 44 are faster than on CPython 3.15.3. They take 0.19 of CPython's time and 0.27 of the interpreter's (geometric means), so they run 5.2 times as fast as on CPython and 3.8 times as fast as in the interpreter. Loops over ints and floats and calls of small functions gain the most: most of them run 14 to 66 times as fast as on CPython. Programs that work with objects, lists, dicts and strings run about 2 to 12 times as fast. Little is gained where the work stays in the interpreter or in the runtime: `generators` runs in the interpreter, because generators do not compile, `dataclasses`, `wordcount` and `grouping` spend much of their time in sorting and in methods of `str` and `dict`, and `sets` in the operators of sets. The first 27 programs of the list in `bench/compiled/`, which this page had alone before, take 0.13 of CPython's time; with v0.16.0 it was 0.18.
 
 Times in milliseconds:
 
 | program | what it does | interpreter | compiled | CPython | CPython / compiled |
 |---|---|---:|---:|---:|---:|
-| loop arithmetic | sums of ints in a loop | 50.0 | 1.6 | 100.2 | 65 |
-| leibniz | a series for pi | 37.0 | 2.0 | 83.8 | 42 |
-| module loops | loops outside of functions | 30.1 | 2.8 | 89.9 | 32 |
-| collatz | the longest Collatz sequence | 166.4 | 12.4 | 386.1 | 31 |
-| power iteration | power iteration with generator expressions | 30.8 | 2.5 | 47.5 | 19 |
-| nbody lists | planets as lists | 36.0 | 3.7 | 65.2 | 18 |
-| mandelbrot | the Mandelbrot set, floats in nested loops | 50.6 | 4.2 | 72.0 | 17 |
-| helpers | small functions called in loops | 39.1 | 5.3 | 82.8 | 16 |
-| fib | recursive Fibonacci numbers | 21.4 | 1.6 | 24.7 | 15 |
-| recursion | tak, Ackermann, Hanoi and other recursive functions | 25.1 | 2.4 | 33.4 | 14 |
-| nbody objects | planets as objects of a class | 39.0 | 5.1 | 61.0 | 12 |
-| matmul | matrix multiplication with lists of lists | 47.5 | 7.2 | 77.2 | 11 |
-| dynamic programming | tables of dynamic programming | 43.5 | 5.0 | 53.8 | 11 |
-| closures | closures, nonlocal, lambdas, eight queens | 30.4 | 4.7 | 41.6 | 8.9 |
-| raytracer | a ray tracer: classes, inheritance, floats | 47.1 | 9.3 | 58.4 | 6.3 |
-| integrate | numerical integration by Simpson's rule | 31.4 | 7.3 | 43.0 | 5.9 |
-| permutations | reversals of all permutations of a list | 20.1 | 4.5 | 25.9 | 5.8 |
-| messages | a simulated scheduler: objects that pass messages | 37.0 | 13.9 | 66.4 | 4.8 |
-| sieve | prime sieves | 44.7 | 14.4 | 66.4 | 4.6 |
-| binary trees | binary trees as objects, most of them short-lived | 28.9 | 7.7 | 34.2 | 4.5 |
-| shapes | method calls on objects of four classes | 39.2 | 12.6 | 55.5 | 4.4 |
-| exceptions | exceptions raised and caught in loops | 26.1 | 9.1 | 39.8 | 4.3 |
-| stack machine | an interpreter of a stack machine | 64.3 | 15.4 | 60.0 | 3.9 |
-| heap | a binary heap, heapsort, shortest paths | 42.9 | 18.0 | 69.2 | 3.9 |
-| queues | queues with collections.deque | 41.1 | 12.2 | 45.0 | 3.7 |
-| hashes | FNV-1a, CRC-32, Adler-32, a random number generator | 49.2 | 16.0 | 56.8 | 3.5 |
-| red black tree | insertions and searches in a red-black tree | 36.2 | 13.2 | 45.8 | 3.5 |
-| splay tree | a map as a splay tree | 42.3 | 17.8 | 58.6 | 3.3 |
-| vectors | a vector class with operators | 58.2 | 23.8 | 66.5 | 2.8 |
-| linked lists | merge sort and reversal of linked lists | 43.5 | 21.1 | 54.5 | 2.6 |
-| parser | a recursive descent parser of JSON | 38.7 | 15.3 | 39.5 | 2.6 |
-| graph search | breadth-first searches in a grid | 53.3 | 23.2 | 56.8 | 2.4 |
-| huffman | Huffman codes, with heapq | 35.5 | 20.4 | 49.2 | 2.4 |
-| sudoku | a sudoku solver with bit masks | 29.4 | 15.9 | 38.0 | 2.4 |
-| tokenizer | a tokenizer, character by character | 51.3 | 22.9 | 54.4 | 2.4 |
-| csv records | parsing and adding up of CSV records | 49.6 | 23.8 | 55.8 | 2.3 |
-| generators | chains of generators | 29.5 | 27.0 | 55.7 | 2.1 |
-| life | the Game of Life, with lists and with sets of tuples | 43.5 | 26.2 | 50.1 | 1.9 |
-| wordcount | word and letter counts of a text | 51.9 | 32.8 | 61.6 | 1.9 |
-| templates | an HTML template engine | 42.4 | 24.5 | 44.3 | 1.8 |
-| big ints | digits of pi, Fibonacci numbers, square roots of big ints | 22.6 | 21.1 | 32.2 | 1.5 |
-| sets | triangles and groups of a graph, with set operators | 37.5 | 35.6 | 43.5 | 1.2 |
-| dataclasses | records as data classes | 49.8 | 43.2 | 46.3 | 1.1 |
-| grouping | defaultdict, Counter and sorting with keys | 50.2 | 47.7 | 44.7 | 0.9 |
+| loop arithmetic | sums of ints in a loop | 49.8 | 1.5 | 99.7 | 66 |
+| leibniz | a series for pi | 36.7 | 1.9 | 84.3 | 44 |
+| module loops | loops outside of functions | 30.2 | 2.8 | 89.3 | 32 |
+| collatz | the longest Collatz sequence | 167.3 | 12.3 | 384.2 | 31 |
+| power iteration | power iteration with generator expressions | 30.7 | 2.6 | 47.5 | 18 |
+| nbody lists | planets as lists | 35.8 | 3.7 | 64.9 | 18 |
+| mandelbrot | the Mandelbrot set, floats in nested loops | 50.9 | 4.2 | 71.9 | 17 |
+| helpers | small functions called in loops | 38.0 | 5.3 | 82.4 | 16 |
+| fib | recursive Fibonacci numbers | 21.1 | 1.6 | 24.8 | 16 |
+| recursion | tak, Ackermann, Hanoi and other recursive functions | 24.9 | 2.4 | 33.3 | 14 |
+| nbody objects | planets as objects of a class | 39.3 | 4.9 | 60.8 | 12 |
+| matmul | matrix multiplication with lists of lists | 47.7 | 7.1 | 77.3 | 11 |
+| dynamic programming | tables of dynamic programming | 43.8 | 5.0 | 54.1 | 11 |
+| closures | closures, nonlocal, lambdas, eight queens | 30.3 | 4.7 | 41.6 | 8.9 |
+| raytracer | a ray tracer: classes, inheritance, floats | 47.2 | 9.4 | 58.2 | 6.2 |
+| integrate | numerical integration by Simpson's rule | 31.7 | 7.2 | 42.9 | 6.0 |
+| permutations | reversals of all permutations of a list | 20.5 | 4.4 | 25.9 | 5.9 |
+| messages | a simulated scheduler: objects that pass messages | 37.0 | 13.7 | 66.5 | 4.9 |
+| binary trees | binary trees as objects, most of them short-lived | 28.9 | 7.6 | 34.3 | 4.5 |
+| sieve | prime sieves | 43.4 | 14.7 | 65.6 | 4.5 |
+| shapes | method calls on objects of four classes | 38.9 | 12.5 | 55.6 | 4.4 |
+| exceptions | exceptions raised and caught in loops | 25.9 | 9.1 | 40.0 | 4.4 |
+| stack machine | an interpreter of a stack machine | 64.9 | 15.3 | 59.9 | 3.9 |
+| heap | a binary heap, heapsort, shortest paths | 42.4 | 17.8 | 69.2 | 3.9 |
+| queues | queues with collections.deque | 40.9 | 12.2 | 44.8 | 3.7 |
+| hashes | FNV-1a, CRC-32, Adler-32, a random number generator | 49.4 | 15.9 | 56.9 | 3.6 |
+| red black tree | insertions and searches in a red-black tree | 36.1 | 13.5 | 45.7 | 3.4 |
+| splay tree | a map as a splay tree | 42.2 | 17.9 | 58.6 | 3.3 |
+| vectors | a vector class with operators | 58.2 | 24.2 | 66.3 | 2.7 |
+| parser | a recursive descent parser of JSON | 38.8 | 15.3 | 39.4 | 2.6 |
+| linked lists | merge sort and reversal of linked lists | 43.7 | 21.1 | 54.2 | 2.6 |
+| graph search | breadth-first searches in a grid | 53.4 | 22.7 | 56.4 | 2.5 |
+| huffman | Huffman codes, with heapq | 35.5 | 19.9 | 48.8 | 2.5 |
+| sudoku | a sudoku solver with bit masks | 29.3 | 15.8 | 38.2 | 2.4 |
+| tokenizer | a tokenizer, character by character | 51.7 | 22.4 | 54.1 | 2.4 |
+| csv records | parsing and adding up of CSV records | 49.4 | 24.1 | 55.6 | 2.3 |
+| generators | chains of generators | 28.6 | 26.4 | 55.5 | 2.1 |
+| life | the Game of Life, with lists and with sets of tuples | 43.2 | 26.1 | 49.7 | 1.9 |
+| wordcount | word and letter counts of a text | 51.6 | 32.2 | 59.8 | 1.9 |
+| templates | an HTML template engine | 42.3 | 24.4 | 44.1 | 1.8 |
+| big ints | digits of pi, Fibonacci numbers, square roots of big ints | 22.5 | 21.0 | 32.3 | 1.5 |
+| sets | triangles and groups of a graph, with set operators | 36.9 | 35.7 | 43.3 | 1.2 |
+| dataclasses | records as data classes | 49.4 | 42.7 | 46.3 | 1.1 |
+| grouping | defaultdict, Counter and sorting with keys | 49.8 | 47.9 | 44.3 | 0.9 |
 
-The programs also exist [with annotations](https://github.com/i2y/orochi/tree/main/bench/compiled). They run at the same speed, within 11% in both directions, because the compiler finds these types itself. Only `hashes` gains: 11.1 ms with annotations, 16.0 ms without.
+The programs also exist [with annotations](https://github.com/i2y/orochi/tree/main/bench/compiled). They run at the same speed, within 10% in both directions, because the compiler finds these types itself. Only `hashes` gains: 11.1 ms with annotations, 16.0 ms without.
 
 ## Running them
 

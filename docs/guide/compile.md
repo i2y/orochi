@@ -2,7 +2,7 @@
 
 `orochi-compile` translates the functions of a Python program to Go ahead of time and builds one executable of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. What does not compile runs in the interpreter, in the same program, so every program can be built, and none has to be changed for it.
 
-Compiled code is fastest where a program computes. On [44 small programs](../benchmarks.md#compiled-programs) without annotations it runs five times as fast as CPython 3.15 on average: up to 65 times for loops of arithmetic, and about 2 to 12 times for programs that work with objects, lists, dicts and strings. A program that mostly calls the standard library, or waits, gains little.
+Compiled code is fastest where a program computes. On [44 small programs](../benchmarks.md#compiled-programs) without annotations it runs five times as fast as CPython 3.15 on average: up to 66 times for loops of arithmetic, and about 2 to 12 times for programs that work with objects, lists, dicts and strings. A program that mostly calls the standard library, or waits, gains little.
 
 ## Build an executable
 
@@ -44,7 +44,7 @@ $ ./balls
 6.118 m
 ```
 
-The executable takes 0.4 s on an Apple M4 Max. The same program takes 1.2 s with `orochi balls.py`, and 1.3 s with CPython 3.15.
+The executable takes 0.2 s on an Apple M4 Max. The same program takes 1.1 s with `orochi balls.py`, and 1.3 s with CPython 3.15.
 
 `orochi-compile -version` prints its version, which is the version of orochi that `-o` builds the executable with.
 
@@ -168,17 +168,17 @@ These are some of the [44 programs](../benchmarks.md#compiled-programs) that mea
 
 | Program | orochi, interpreted | orochi, compiled | CPython 3.15.3 |
 |---|---:|---:|---:|
-| sums of ints in a loop | 50.0 | 1.6 | 100.2 |
-| recursive Fibonacci numbers | 21.4 | 1.6 | 24.7 |
-| matrix multiplication with lists of lists | 47.5 | 7.2 | 77.2 |
-| planets as objects of a class | 39.0 | 5.1 | 61.0 |
-| a binary heap, heapsort, shortest paths | 42.9 | 18.0 | 69.2 |
-| a ray tracer: classes, inheritance, floats | 47.1 | 9.3 | 58.4 |
-| a tokenizer, character by character | 51.3 | 22.9 | 54.4 |
-| word and letter counts of a text | 51.9 | 32.8 | 61.6 |
-| insertions and searches in a red-black tree | 36.2 | 13.2 | 45.8 |
-| queues with `collections.deque` | 41.1 | 12.2 | 45.0 |
-| records as data classes, mostly sorted | 49.8 | 43.2 | 46.3 |
+| sums of ints in a loop | 49.8 | 1.5 | 99.7 |
+| recursive Fibonacci numbers | 21.1 | 1.6 | 24.8 |
+| matrix multiplication with lists of lists | 47.7 | 7.1 | 77.3 |
+| planets as objects of a class | 39.3 | 4.9 | 60.8 |
+| a binary heap, heapsort, shortest paths | 42.4 | 17.8 | 69.2 |
+| a ray tracer: classes, inheritance, floats | 47.2 | 9.4 | 58.2 |
+| a tokenizer, character by character | 51.7 | 22.4 | 54.1 |
+| word and letter counts of a text | 51.6 | 32.2 | 59.8 |
+| insertions and searches in a red-black tree | 36.1 | 13.5 | 45.7 |
+| queues with `collections.deque` | 40.9 | 12.2 | 44.8 |
+| records as data classes, mostly sorted | 49.4 | 42.7 | 46.3 |
 
 Compiled code does not make the interpreter's own work faster: a sort with a key function, a method of `str` or `dict` on a large object, or a call into the standard library takes the time that it takes in the interpreter. To see where a program spends its time, run it with `orochi -m profiling.tracing app.py`.
 

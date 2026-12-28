@@ -132,7 +132,7 @@ Lower is faster: below 1, orochi is faster than CPython.
   geometric mean is 0.95. In v0.14.0 it was 0.99.
 - **Compiled programs**: compiled with `orochi-compile`, 44 small programs
   without annotations take 0.19 of CPython's time and 0.27 of the
-  interpreter's. Loops of arithmetic run 14 to 65 times as fast as in CPython,
+  interpreter's. Most loops of arithmetic run 14 to 66 times as fast as in CPython,
   programs that work with objects, lists, dicts and strings about 2 to 12 times
   ([table](docs/benchmarks.md#compiled-programs)).
 
