@@ -36,6 +36,7 @@ flowchart LR
 - **The types come from the whole program.** An analysis follows the values through the functions, the classes and the calls between them, until nothing changes any more. Where it finds an `int`, the Go code has an `int64` in a variable, and an addition is one machine instruction with a test for overflow.
 - **What is assumed is tested.** The Go code tests the types of values that come from outside, that a class has not changed, and that a name still holds the function that it was compiled for.
 - **The interpreter is always there.** When a test fails, or an operation raises, the compiled code hands its registers to the interpreter, which goes on from the same instruction. So the compiled code needs only the common cases, and exceptions, tracebacks and debuggers work as they always do.
+- **Small functions disappear into their callers.** The code of a small function, method or constructor stands in place of its call, and an object of which that code only reads and sets attributes often need not be made at all.
 - **Loops compile on their own.** Code that does not compile as a whole, such as the code of a module, still enters its compiled loops.
 
 ## Objects and memory

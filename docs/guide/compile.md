@@ -85,13 +85,15 @@ Functions, methods and the loops of a module compile, with or without annotation
 - **Numbers**: all operators of `int`, `float` and `bool`, `abs`, `divmod`, `round`, `pow`, `min`, `max`, `sum`, conversions such as `int(s)` and `float(n)`, and 33 functions of `math`, such as `sqrt`, `sin`, `exp` and `floor`.
 - **Strings**: all operators, indexing and slices, f-strings, `%`, `format`, `ord`, `chr`, and all methods except `format_map` and `maketrans`. Of `bytes` and `bytearray`, the operators and the methods that search, split, strip, replace, join and decode.
 - **Containers**: lists, tuples, dicts and sets with items of any type: displays, comprehensions, items, slices, unpacking without a star, `in`, `+`, `*`, comparisons of lists and of tuples, the methods, `len`, `sorted`, `any` and `all`, and loops over them, also with `enumerate`, `zip`, `reversed`, `keys()`, `values()` and `items()`. Not yet: `popitem`, comparisons of dicts and of sets, and the operators and methods that combine two sets.
+- **Deques**, where the program has `from collections import deque`: making one, indexing, `len`, loops, comparisons, and all methods except `count`, `index`, `insert` and `remove`.
 - **Classes of the program**: making instances, attributes, methods, properties made with `@property`, the arithmetic and comparison operators that a class defines, `super()` and `isinstance`. Classes derived from `abc.ABC` count too. Of data classes, those whose fields have at most a default value.
 - **Functions**: calls across the program's modules, defaults and keyword arguments, recursion, nested functions, lambdas, and closures that read and change the variables around them.
+- **Generator expressions** that `sum`, `any`, `all`, `min`, `max`, `sorted`, `str.join` or a container such as `list` takes. They run as loops, without a generator.
 - **Control flow**: `if`, `while`, `for`, `break`, `continue`, `raise`, `assert`, and `try` with `except`, `else` and `finally`.
 
 An operation that is not in this list, such as an `import`, an assignment to a property or a call of a function of the standard library, runs in the interpreter, in the middle of the compiled function. Where such operations are most of a function or a loop, the whole function or loop runs in the interpreter, because that is faster.
 
-These always run in the interpreter: generators and `async` functions, class bodies, code that `exec` or `eval` makes, and the packages that `-path` adds.
+These always run in the interpreter: functions with `yield`, other generator expressions, `async` functions, class bodies, code that `exec` or `eval` makes, and the packages that `-path` adds.
 
 ## Types without annotations
 
@@ -149,7 +151,7 @@ At its end, the report names the imports that it did not follow, such as those o
 
 Compiled code computes what the interpreter computes. When it meets a case that it does not handle, it hands over to the interpreter, which goes on from the same instruction. Such a stop costs speed, never the result. The report lists each function's stops by kind. These are the common ones:
 
-- An int result outside 64 bits. Python's ints have no limit, so the interpreter computes it.
+- An int result outside 64 bits. Python's ints have no limit, so the interpreter computes it. Hashes, random numbers and checksums, which a mask or a remainder keeps small, stay in compiled code.
 - An operation that raises, such as a division by zero or a key that is not in the dict, and a path of the function that ends in `raise`. The interpreter raises the exception, with the same traceback, and runs the handler. So a loop that raises and catches an exception in each turn gains little.
 - A value of another type than the compiler expects.
 - A global, a method or a class that changed since the code was compiled. If the program assigns another function to a name, the calls of the new one run in the interpreter.
@@ -204,7 +206,7 @@ OROCHI_COMPILE_COUNTS=counts.txt ./app
 cat counts.txt
 ```
 
-Each line has a function's module and qualified name, then the three counts. A compiled loop has a line of its own, with `loop` and a number after the name. A function whose stops are close to its runs spends its time in the interpreter. With `-counters`, the package of `-out` has a function `WriteCounts` for the same.
+Each line has a function's module and qualified name, then the three counts. A compiled loop has a line of its own, with `loop` and a number after the name. A second line for the same loop, with `wide` after the number, is for its code for larger ints. A function whose stops are close to its runs spends its time in the interpreter. With `-counters`, the package of `-out` has a function `WriteCounts` for the same.
 
 ## Limits
 
