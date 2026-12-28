@@ -14,9 +14,9 @@ import (
 //
 // orochi: none of this is CPython's.
 
-// AOTQuickBinary is a op b for two ints whose result fits in an int64, two
-// floats, or an int and a float. The in-place operations are the others: ints
-// and floats are immutable. ok is false for two NaNs (see aot.go), where the
+// AOTQuickBinary is a op b for two ints of a few words, two floats, or an int
+// of one word and a float. The in-place operations are the others: ints and
+// floats are immutable. ok is false for two NaNs (see aot.go), where the
 // interpreter raises, and for the quotient of ints past 2**53.
 func AOTQuickBinary(op bytecode.Op, a, b Value) (r Value, ok bool) {
 	if op >= bytecode.OpInplaceAdd {
@@ -25,7 +25,10 @@ func AOTQuickBinary(op bytecode.Op, a, b Value) (r Value, ok bool) {
 	var x, y float64
 	switch {
 	case a.O == smallIntObject && b.O == smallIntObject:
-		return aotQuickInt(op, int64(a.N), int64(b.N))
+		if r, ok := aotQuickInt(op, int64(a.N), int64(b.N)); ok {
+			return r, true
+		}
+		return aotQuickLong(op, a, b)
 	case a.O == floatObject && b.O == floatObject:
 		x, y = a.inlineFloat(), b.inlineFloat()
 		if x != x && y != y {
@@ -35,6 +38,8 @@ func AOTQuickBinary(op bytecode.Op, a, b Value) (r Value, ok bool) {
 		x, y = a.inlineFloat(), float64(int64(b.N))
 	case a.O == smallIntObject && b.O == floatObject:
 		x, y = float64(int64(a.N)), b.inlineFloat()
+	case aotIsInt(a) && aotIsInt(b):
+		return aotQuickLong(op, a, b)
 	default:
 		return NULL, false
 	}
@@ -61,6 +66,41 @@ func AOTQuickBinary(op bytecode.Op, a, b Value) (r Value, ok bool) {
 		return MakeFloat(p), ok
 	}
 	return NULL, false
+}
+
+// aotIsInt reports whether v is an exact int.
+func aotIsInt(v Value) bool { return v.O != nil && v.O.ObType == &PyLong_Type || v.O == smallIntObject }
+
+// aotQuickLong is AOTQuickBinary for ints of which one, or the result, does not
+// fit in an int64.
+func aotQuickLong(op bytecode.Op, a, b Value) (r Value, ok bool) {
+	switch op {
+	case bytecode.OpAdd, bytecode.OpSubtract:
+		if longIsFew(a) && longIsFew(b) {
+			return longSum(a, b, op == bytecode.OpSubtract), true
+		}
+	case bytecode.OpMultiply:
+		return longProduct(a, b)
+	case bytecode.OpFloorDivide:
+		ok = !_PyLong_IsZero(b) && longDivmod(a, b, &r, nil)
+	case bytecode.OpRemainder:
+		ok = !_PyLong_IsZero(b) && longDivmod(a, b, nil, &r)
+	case bytecode.OpLshift:
+		if n := int64(b.N); b.O == smallIntObject && n >= 0 && !_PyLong_IsZero(a) {
+			return longShiftLeft(a, n)
+		}
+	case bytecode.OpRshift:
+		if n := int64(b.N); b.O == smallIntObject && n >= 0 {
+			return longShiftRight(a, n)
+		}
+	case bytecode.OpAnd:
+		return longBits('&', a, b)
+	case bytecode.OpOr:
+		return longBits('|', a, b)
+	case bytecode.OpXor:
+		return longBits('^', a, b)
+	}
+	return r, ok
 }
 
 // aotQuickInt is AOTQuickBinary for the ints a and b.
@@ -141,6 +181,8 @@ func AOTQuickCompare(op int, a, b Value) (r, ok bool) {
 		x, y = float64(int64(a.N)), b.inlineFloat()
 	case (op == Py_EQ || op == Py_NE) && a.O != nil && b.O != nil && a.O.ObType == &PyUnicode_Type && b.O.ObType == &PyUnicode_Type:
 		return unicode_eq(asStr(a), asStr(b)) == (op == Py_EQ), true
+	case aotIsInt(a) && aotIsInt(b):
+		return aotOrdered(op, int64(long_compare(a, b)), 0), true
 	default:
 		return false, false
 	}

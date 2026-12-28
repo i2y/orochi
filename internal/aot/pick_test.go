@@ -337,10 +337,10 @@ func checkTyped(t *testing.T, f *Function) {
 	}
 }
 
-// TestAcceptedFoldedConstants: an operation of constants whose result is
-// outside int64 stops where the folded constant is loaded, and the types go
-// on after it. The literal itself is not accepted (TestRejected).
-func TestAcceptedFoldedConstants(t *testing.T) {
+// TestAcceptedLongConstants: a constant outside int64, which the compiler folded
+// or not, is an object, and so is what is computed with it. What a mask or a
+// modulus brings back is an int.
+func TestAcceptedLongConstants(t *testing.T) {
 	rep := mustPickTyped(t, `
 def f(a: int) -> int:
     if a > 5:
@@ -354,15 +354,18 @@ def h(a: int) -> int:
     if a > 5:
         return a & ((1 << 64) - 1)
     return a & 18446744073709551615
+def i(a: int, m: int) -> int:
+    if a > 5:
+        return (a + 18446744073709551615) % m
+    return a + 18446744073709551615 & 1023
 `)
-	f := accepted(t, rep, "f", "(a: int) -> int")
-	wantStops(t, f, bytecode.OpLoadConst, 4, StopIntOverflow)
-	wantStops(t, f, bytecode.OpLoadConst, 6, StopIntOverflow)
-	wantStops(t, f, bytecode.OpLoadConst, 7)
-	accepted(t, rep, "g", "(a: int) -> int")
-	if v := rep.Verdict("h"); v == nil || v.Accepted || v.Reason != ReasonConst {
-		t.Errorf("h, with a literal outside int64: %v", v)
+	f := accepted(t, rep, "f", "(a: int) -> object")
+	for _, line := range []int{4, 6, 7} {
+		wantStops(t, f, bytecode.OpLoadConst, line)
 	}
+	accepted(t, rep, "g", "(a: int) -> object")
+	accepted(t, rep, "h", "(a: int) -> object")
+	accepted(t, rep, "i", "(a: int, m: int) -> int")
 }
 
 func TestAcceptedFib(t *testing.T) {
@@ -1421,7 +1424,6 @@ func TestRejected(t *testing.T) {
 		{"invert-bool", "def f(b: bool) -> int:\n    return ~b\n", "f", ReasonOperandTypes, 2},
 		{"shift-float", "def f(x: float) -> float:\n    return x << 1\n", "f", ReasonOperandTypes, 2},
 		{"order-none", "def f(a: int) -> bool:\n    return a < None\n", "f", ReasonOperandTypes, 2},
-		{"big-int", "def f() -> int:\n    return 100000000000000000000\n", "f", ReasonConst, 2},
 		{"complex", "def f() -> float:\n    x = 1j\n    return 1.0\n", "f", ReasonConst, 2},
 		// The globals and the calls.
 		{"call-arg-types", "def g(x: float) -> float:\n    return x\ndef f(n: int) -> float:\n    return g(n)\n", "f", ReasonCallArgs, 4},

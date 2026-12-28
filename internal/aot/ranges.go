@@ -646,7 +646,17 @@ func (a *rangeFinder) step(pc int, st *rangeState, jumped, both bool) bool {
 	case op == bytecode.OpIntrinsic1 && isInt(in.B):
 		x, known = of(in.B), true
 	case bytecode.OpAdd <= op && op <= bytecode.OpXor && isInt(in.B) && isInt(in.C):
-		x, _ = of(in.B).binary(op, of(in.C))
+		y := of(in.C)
+		x = of(in.B)
+		if r, ok := fg.wideEnds[pc]; ok {
+			// The second form of the instructions before can have any int there.
+			if in.B == r {
+				x = anyInt
+			} else {
+				y = anyInt
+			}
+		}
+		x, _ = x.binary(op, y)
 		known = true
 	}
 	if in.Op == bytecode.OpForIter && !jumped && known && x.lo > x.hi {
@@ -691,6 +701,16 @@ func (a *rangeFinder) step(pc int, st *rangeState, jumped, both bool) bool {
 	}
 	if known {
 		st.regs[in.A] = x
+	}
+	if b := fg.wordEnds[pc]; b != nil {
+		// What the word block says of the registers that it writes, beside the
+		// instructions one by one.
+		for _, o := range b.outs {
+			y, _ := b.wordResult(o.reg)
+			if o.reg != in.A || known {
+				st.regs[o.reg] = st.regs[o.reg].join(y)
+			}
+		}
 	}
 	if copied >= 0 && copied != in.A {
 		st.same[in.A] = st.same[copied]

@@ -350,10 +350,16 @@ type Type struct {
 	// some places and floats in others, so that neither is a guess. Equal does
 	// not look at it either.
 	num bool
+	// long says of any object that the program is seen to have ints for it, of
+	// which some are outside the int64s. Equal does not look at it either.
+	long bool
 }
 
 // isNumber reports whether what is seen of a t are numbers.
 func (t Type) isNumber() bool { return isNum(t.Kind) || t.num }
+
+// typeLong is the type of an int outside the int64s.
+var typeLong = Type{Kind: KindObject, num: true, long: true}
 
 // The data types.
 var (
@@ -526,7 +532,7 @@ func Join(t, u Type) Type {
 		key := Join(*t.Key, *u.Key)
 		return typeOf(t.Kind, &elem, &key).sameSite(t).sameSite(u)
 	}
-	return Type{Kind: KindObject, num: t.isNumber() && u.isNumber()}
+	return Type{Kind: KindObject, num: t.isNumber() && u.isNumber(), long: t.long && (u.long || isIndex(u.Kind)) || u.long && isIndex(t.Kind)}
 }
 
 // sameSite returns t, which is equal to u or a join with it, with the site of
@@ -535,7 +541,7 @@ func (t Type) sameSite(u Type) Type {
 	if t.site == nil {
 		t.site = u.site
 	}
-	t.none, t.num = t.none && u.none, t.num || u.num
+	t.none, t.num, t.long = t.none && u.none, t.num || u.num, t.long || u.long
 	return t
 }
 

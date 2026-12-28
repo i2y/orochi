@@ -559,7 +559,11 @@ func (fg *funcGen) insideLoop(pc int) bool {
 // happened.
 func (fg *funcGen) loopEntry(w *bytes.Buffer) {
 	l := fg.loop
-	refuse := func(cond string) { fmt.Fprintf(w, "if %s {\nreturn aotrt.LoopRefused\n}\n", cond) }
+	refused := "aotrt.LoopRefused"
+	if wide := fg.gf.wide; wide != nil {
+		refused = wide.loopName() + "(ts, f)"
+	}
+	refuse := func(cond string) { fmt.Fprintf(w, "if %s {\nreturn %s\n}\n", cond, refused) }
 	if l.module {
 		refuse("!aotrt.IsModuleFrame(f)")
 	}
@@ -678,6 +682,12 @@ func (g *generator) addLoops(mods []GenModule) error {
 			gf.statics = g.staticsOf(gf)
 			code.loops = append(code.loops, gf)
 			g.loops = append(g.loops, gf)
+			if l.Wide != nil {
+				w := &genFunc{mod: m, fn: l.Wide.Func, id: gf.id + "_wide", index: len(g.funcs) + len(g.loops), hash: code.hash, loop: l.Wide, code: code, wideOf: gf}
+				w.statics = g.staticsOf(w)
+				gf.wide = w
+				g.loops = append(g.loops, w)
+			}
 		}
 	}
 	return nil
@@ -685,6 +695,11 @@ func (g *generator) addLoops(mods []GenModule) error {
 
 // dropLoop takes the loop gf out of the generated code.
 func (g *generator) dropLoop(gf *genFunc) {
+	if gf.wideOf != nil {
+		gf.wideOf.wide = nil
+		return
+	}
+	gf.wide = nil
 	code := gf.code
 	code.loops = slices.DeleteFunc(code.loops, func(l *genFunc) bool { return l == gf })
 	if len(code.loops) == 0 {
@@ -729,6 +744,9 @@ func (gf *genFunc) countName() string {
 	name := gf.mod.Name + "." + gf.fn.QualName
 	if gf.loop != nil {
 		name += fmt.Sprintf(" loop %d", gf.loop.Header)
+		if gf.wideOf != nil {
+			name += " wide"
+		}
 	}
 	return name
 }

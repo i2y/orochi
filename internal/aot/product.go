@@ -378,6 +378,9 @@ func (l *Loop) saves() int {
 				reads, _ := bytecode.RegEffects(f.Code, f.Code.Instrs[pc])
 				if slices.ContainsFunc(reads, func(r int32) bool { return r >= 0 && ti.In[r].Type.Kind.IsAny() }) {
 					saved = savedGuess
+					if slices.ContainsFunc(reads, func(r int32) bool { return r >= 0 && ti.In[r].Type.long }) {
+						saved = savedUnknown // they are ints
+					}
 				}
 			}
 		case ti.info.Class == opGeneric && ti.rule == nil:

@@ -23,9 +23,7 @@ func emitConst(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 		return fmt.Errorf("the common constant %d", in.B)
 	}
 	if c.Kind == bytecode.ConstInt && c.Big != nil {
-		// The condition keeps the code after the stop reachable for vet.
-		fg.stopIf(StopIntOverflow, "true", pc)
-		fg.assign(int(in.A), KindInt, "0")
+		fg.assign(int(in.A), KindObject, fg.loopConst(pc, int(in.B)))
 		return nil
 	}
 	return fg.loadConst(int(in.A), c)
@@ -454,11 +452,11 @@ func emitBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 			case y.hi <= 62 && !wide.any():
 				fg.line("%s = %s << (uint64(%s) & 63)", xi, a, b)
 			case x.constant() && x.lo > 0:
-				fg.stopIf(StopIntOverflow, fmt.Sprintf("%s >= %d", b, 64-bits.Len64(uint64(x.lo))), pc)
+				fg.tooWide(fmt.Sprintf("%s >= %d", b, 64-bits.Len64(uint64(x.lo))), pc)
 				fg.line("%s = %s << (uint64(%s) & 63)", xi, a, b)
 			default:
 				fg.line("%s, %s = aotrt.LshiftInt(%s, %s)", xi, fg.scratch("ok"), a, b)
-				fg.stopIf(StopIntOverflow, "!ok", pc)
+				fg.tooWide("!ok", pc)
 			}
 		case bytecode.OpRshift:
 			fg.negativeShift(pc, b, y)
@@ -542,12 +540,12 @@ func (fg *funcGen) addInts(pc int, op bytecode.Op, a, b string, x, y intRange) {
 		wrong = xi + " > " + b
 	default:
 		fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
-		fg.stopIf(StopIntOverflow, "!ok", pc)
+		fg.tooWide("!ok", pc)
 		return
 	}
 	fg.line("%s = %s %s %s", xi, a, goOp, b)
 	if wrong != "" {
-		fg.stopIf(StopIntOverflow, wrong, pc)
+		fg.tooWide(wrong, pc)
 	}
 }
 
@@ -564,7 +562,7 @@ func (fg *funcGen) mulInts(pc int, a, b string, x, y intRange) {
 		fg.line("%s = %s * %s", xi, a, b)
 	case c.constant() && c.lo > 1 && ox.lo >= 0:
 		fg.line("%s = %s * %s", xi, a, b)
-		fg.stopIf(StopIntOverflow, fmt.Sprintf("%s > %d", other, math.MaxInt64/c.lo), pc)
+		fg.tooWide(fmt.Sprintf("%s > %d", other, math.MaxInt64/c.lo), pc)
 	case c.constant() && c.lo > 1 && c.lo < 1<<16:
 		// One test of the other operand: that it is no wider than the constant
 		// allows. A limit of few bits is one instruction less, and the interpreter
@@ -572,14 +570,14 @@ func (fg *funcGen) mulInts(pc int, a, b string, x, y intRange) {
 		limit := math.MaxInt64 / c.lo
 		limit &^= 1<<(bits.Len64(uint64(limit))-14) - 1
 		fg.line("%s = %s * %s", xi, a, b)
-		fg.stopIf(StopIntOverflow, fmt.Sprintf("uint64(%s+%d) > %d", other, limit, 2*limit), pc)
+		fg.tooWide(fmt.Sprintf("uint64(%s+%d) > %d", other, limit, 2*limit), pc)
 	default:
 		name := "MulInt"
 		if x.lo >= 0 && y.lo >= 0 {
 			name = "MulPositive"
 		}
 		fg.line("%s, %s = aotrt.%s(%s, %s)", xi, fg.scratch("ok"), name, a, b)
-		fg.stopIf(StopIntOverflow, "!ok", pc)
+		fg.tooWide("!ok", pc)
 	}
 }
 

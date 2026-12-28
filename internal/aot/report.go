@@ -215,7 +215,11 @@ func (l *Loop) format(w io.Writer, file string) {
 	if !l.Worth {
 		what = "left to the interpreter, too little of it is typed"
 	}
-	fmt.Fprintf(w, "%s:%d: %s: loop %s: %d instructions typed, %d generic\n", file, l.Line, l.Key.QualName, what, typed, generic)
+	fmt.Fprintf(w, "%s:%d: %s: loop %s: %d instructions typed, %d generic", file, l.Line, l.Key.QualName, what, typed, generic)
+	if l.Wide != nil {
+		fmt.Fprint(w, "; a second time for ints past int64")
+	}
+	fmt.Fprintln(w)
 }
 
 // String returns the report as Format writes it.

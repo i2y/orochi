@@ -386,6 +386,9 @@ func finishPickUnits(units []*pickUnit) {
 			}
 			for _, l := range makeLoops(c) {
 				l.Func.link()
+				if l.Wide != nil {
+					l.Wide.Func.link()
+				}
 				unit.rep.Loops = append(unit.rep.Loops, l)
 				if c.fn != nil && l.Worth {
 					c.fn.Loops = append(c.fn.Loops, l.Header)

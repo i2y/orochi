@@ -2,13 +2,10 @@ package aot
 
 import (
 	"fmt"
-	"math/big"
-	"reflect"
 	"slices"
 	"sort"
 	"strings"
 
-	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
 )
 
@@ -63,7 +60,7 @@ func (v aval) equal(w aval) bool {
 func (v *aval) same(w *aval) bool {
 	t, u := &v.typ, &w.typ
 	return t.Kind == u.Kind && v.unbound == w.unbound && t.Elem == u.Elem && t.Key == u.Key && t.site == u.site && t.class == u.class &&
-		t.none == u.none && t.num == u.num && t.Name == u.Name && sameSlice(t.Items, u.Items) && sameSlice(v.alts, w.alts)
+		t.none == u.none && t.num == u.num && t.long == u.long && t.Name == u.Name && sameSlice(t.Items, u.Items) && sameSlice(v.alts, w.alts)
 }
 
 func sameSlice(x, y []Type) bool {
@@ -398,34 +395,6 @@ func loadedConst(co *bytecode.Code, ins bytecode.Instr) (bytecode.Const, bool) {
 		return bytecode.CommonConstantValue(ins.B)
 	}
 	return bytecode.Const{}, false
-}
-
-// hasIntLiteral reports whether the literal x is in the syntax tree node.
-func hasIntLiteral(node reflect.Value, x *big.Int) bool {
-	switch node.Kind() {
-	case reflect.Pointer, reflect.Interface:
-		if node.IsNil() {
-			return false
-		}
-		if k, ok := node.Interface().(*ast.Constant); ok {
-			v, ok := k.Value.(*big.Int)
-			return ok && v.Cmp(x) == 0
-		}
-		return hasIntLiteral(node.Elem(), x)
-	case reflect.Slice:
-		for i := range node.Len() {
-			if hasIntLiteral(node.Index(i), x) {
-				return true
-			}
-		}
-	case reflect.Struct:
-		for i := range node.NumField() {
-			if hasIntLiteral(node.Field(i), x) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func constText(c bytecode.Const) string {

@@ -2,7 +2,6 @@ package aot
 
 import (
 	"math"
-	"reflect"
 	"slices"
 
 	"github.com/i2y/orochi/internal/bytecode"
@@ -84,14 +83,8 @@ func inferConst(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		if c.Big == nil {
 			return info, true
 		}
-		if node := st.a.cand.def.node; node != nil && !hasIntLiteral(reflect.ValueOf(node), c.Big) {
-			// The result of an operation of constants that the compiler
-			// folded. The compiled code always stops here, as the operation
-			// would. The code after it is typed as if it went on, so that the
-			// function and its callers have their types.
-			info.Stops = []StopKind{StopIntOverflow}
-			return info, true
-		}
+		// An int past the int64s is an object of which nothing is known.
+		return gives(in, typeLong)
 	case bytecode.ConstFloat:
 		return opInfo{Writes: []regType{{in.A, TypeFloat}}}, true
 	case bytecode.ConstBool:

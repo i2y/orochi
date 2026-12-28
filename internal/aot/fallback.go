@@ -66,6 +66,9 @@ func (a *analysis) variableOf(in bytecode.Instr) *variable {
 // resultType returns the type of what the interpreter's code of the
 // instruction in writes into its register A.
 func (a *analysis) resultType(st *state, in bytecode.Instr) Type {
+	if t, ok := st.longResult(in); ok {
+		return t
+	}
 	switch in.Op {
 	case bytecode.OpNot, bytecode.OpToBool, bytecode.OpIs, bytecode.OpIsNot, bytecode.OpIn, bytecode.OpNotIn,
 		bytecode.OpMatchMapping, bytecode.OpMatchSequence, bytecode.OpCheckExcMatch:
@@ -131,6 +134,7 @@ func constType(c bytecode.Const) Type {
 		if c.Big == nil {
 			return TypeInt
 		}
+		return typeLong
 	case bytecode.ConstFloat:
 		return TypeFloat
 	case bytecode.ConstStr:

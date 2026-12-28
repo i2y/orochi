@@ -7,8 +7,8 @@ import "github.com/i2y/orochi/internal/vm"
 // operation. ok is false, with nothing done, for the values that they do not
 // cover.
 
-// QuickBinary is a op b (OpAdd, ..., in-place ones too) of two ints whose
-// result fits in an int64, of two floats, or of an int and a float. ok is
+// QuickBinary is a op b (OpAdd, ..., in-place ones too) of two ints of up to a
+// thousand bits, of two floats, or of an int of 64 bits and a float. ok is
 // false where the interpreter raises, for two NaNs, whose result depends on
 // their order in the machine code, and for an int / int past 2**53.
 func QuickBinary(op Op, a, b Value) (r Value, ok bool) { return vm.AOTQuickBinary(op, a, b) }

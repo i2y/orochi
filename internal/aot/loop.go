@@ -45,6 +45,9 @@ type Loop struct {
 	// Worth says that the Go of the loop is expected to be faster than the
 	// interpreter (worth). The others are for the tests.
 	Worth bool
+	// Wide is the loop with objects for the ints that outgrow an int64
+	// (wide.go), or nil.
+	Wide *Loop
 
 	// hold are the registers whose values the Go takes at its entry.
 	hold []loopReg
@@ -128,8 +131,18 @@ func makeLoops(c *candidate) []*Loop {
 				state[r] = state[r].join(v)
 			}
 		}
-		if l := makeLoop(whole, flow, h, back, state, names); l != nil {
-			loops = append(loops, l)
+		l := makeLoop(whole, flow, h, back, state, names)
+		if l == nil {
+			continue
+		}
+		loops = append(loops, l)
+		if grown := l.growing(); l.Worth && len(grown) != 0 {
+			for _, r := range grown {
+				state[r] = avalOf(typeLong)
+			}
+			if w := makeLoop(whole, flow, h, back, state, names); w != nil && w.Worth {
+				l.Wide = w
+			}
 		}
 	}
 	return loops

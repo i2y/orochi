@@ -1431,8 +1431,7 @@ func long_hash(ts *ThreadState, v Value) Py_hash_t {
 	if xb == nil {
 		return longHashSmall(x)
 	}
-	m := new(big.Int).Mod(new(big.Int).Abs(xb), big.NewInt(_PyHASH_MODULUS))
-	h := Py_hash_t(m.Int64())
+	h := Py_hash_t(longHashWords(xb.Bits()))
 	if xb.Sign() < 0 {
 		h = -h
 	}
@@ -1474,7 +1473,7 @@ func _PyLong_Add(ts *ThreadState, a, b Value) Value {
 			return MakeInt(z)
 		}
 	}
-	return PyLong_FromBig(new(big.Int).Add(longBig(a), longBig(b)))
+	return longSum(a, b, false)
 }
 
 // long_add is int + int.
@@ -1495,7 +1494,7 @@ func _PyLong_Subtract(ts *ThreadState, a, b Value) Value {
 			return MakeInt(z)
 		}
 	}
-	return PyLong_FromBig(new(big.Int).Sub(longBig(a), longBig(b)))
+	return longSum(a, b, true)
 }
 
 // long_sub is int - int (CPython's long_sub_method).
@@ -1527,6 +1526,9 @@ func _PyLong_Multiply(ts *ThreadState, a, b Value) Value {
 				return MakeInt(math.MinInt64)
 			}
 		}
+	}
+	if z, ok := longProduct(a, b); ok {
+		return z
 	}
 	// k_mul allocates the digits of both operands.
 	if !long_alloc_size(ts, _PyLong_DigitCount(a)+_PyLong_DigitCount(b)) {
@@ -1585,6 +1587,9 @@ func l_divmod(ts *ThreadState, v, w Value, pdiv, pmod *Value) int {
 		if pmod != nil {
 			*pmod = MakeInt(mod)
 		}
+		return 0
+	}
+	if !_PyLong_IsZero(w) && longDivmod(v, w, pdiv, pmod) {
 		return 0
 	}
 	div, mod, ok := long_divrem(ts, v, w)
@@ -2103,6 +2108,9 @@ func long_rshift1(ts *ThreadState, a Value, shiftby int64) Value {
 		}
 		return MakeInt(0)
 	}
+	if z, ok := longShiftRight(a, shiftby); ok {
+		return z
+	}
 	return PyLong_FromBig(new(big.Int).Rsh(xb, uint(shiftby)))
 }
 
@@ -2151,6 +2159,9 @@ func long_lshift1(ts *ThreadState, a Value, wordshift, remshift int64) Value {
 		if z>>shift == x {
 			return MakeInt(z)
 		}
+	}
+	if z, ok := longShiftLeft(a, shift); ok {
+		return z
 	}
 	oldsize := _PyLong_DigitCount(a)
 	newsize := oldsize + wordshift
@@ -2214,6 +2225,9 @@ func long_and(ts *ThreadState, a, b Value) Value {
 	if xb == nil && yb == nil {
 		return MakeInt(x & y)
 	}
+	if z, ok := longBits('&', a, b); ok {
+		return z
+	}
 	return PyLong_FromBig(new(big.Int).And(longBig(a), longBig(b)))
 }
 
@@ -2227,6 +2241,9 @@ func long_xor(ts *ThreadState, a, b Value) Value {
 	if xb == nil && yb == nil {
 		return MakeInt(x ^ y)
 	}
+	if z, ok := longBits('^', a, b); ok {
+		return z
+	}
 	return PyLong_FromBig(new(big.Int).Xor(longBig(a), longBig(b)))
 }
 
@@ -2239,6 +2256,9 @@ func long_or(ts *ThreadState, a, b Value) Value {
 	y, yb := longValue(b)
 	if xb == nil && yb == nil {
 		return MakeInt(x | y)
+	}
+	if z, ok := longBits('|', a, b); ok {
+		return z
 	}
 	return PyLong_FromBig(new(big.Int).Or(longBig(a), longBig(b)))
 }

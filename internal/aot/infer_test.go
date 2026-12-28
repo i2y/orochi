@@ -101,7 +101,7 @@ func TestForms(t *testing.T) {
 		{"constants", "def f():\n    return ('a', (1, 2.5), None)\n", "f",
 			[]string{"LoadConst -> tuple[str, tuple[int, float], None]"}, "tuple[str, tuple[int, float], None]"},
 		{"big-literal", "def f():\n    return 100000000000000000000\n", "f",
-			[]string{"LoadConst -> object generic"}, "object"},
+			[]string{"LoadConst -> object"}, "object"},
 
 		// Paths that meet.
 		{"two-types", "def f(a: bool):\n    if a:\n        x = 1\n    else:\n        x = 'a'\n    a = (x, x)\n    return a\n", "f",

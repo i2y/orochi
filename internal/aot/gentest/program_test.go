@@ -664,7 +664,11 @@ func TestProgramSites(t *testing.T) {
 	add := func(pkg, name string, fn *aot.Function) { byName[key(added, pkg+" "+name)] = fn }
 	loops := func(pkg, name string, r *aot.Report) {
 		for _, l := range r.Loops {
-			add(pkg, fmt.Sprintf("%s.%s loop %d", name, l.Func.QualName, l.Header), l.Func)
+			loop := fmt.Sprintf("%s.%s loop %d", name, l.Func.QualName, l.Header)
+			add(pkg, loop, l.Func)
+			if l.Wide != nil {
+				add(pkg, loop+" wide", l.Wide.Func)
+			}
 		}
 	}
 	// chosen adds the functions of r to those of the package framed, where each

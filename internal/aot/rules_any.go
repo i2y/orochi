@@ -134,6 +134,9 @@ func (st *state) expectations(in bytecode.Instr) []expectation {
 			st.typ(in.B).Kind == KindObject && st.typ(in.C).Kind == KindObject {
 			return nil
 		}
+		if _, long := st.longResult(in); long {
+			return nil // it needs no int64s
+		}
 		expect(in.B, TypeInt)
 		expect(in.C, TypeInt)
 	default:
@@ -250,6 +253,9 @@ func inferAnyBinary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 	if l != KindObject && r != KindObject || l != KindObject && l != KindInt || r != KindObject && r != KindInt {
 		return opInfo{}, false
 	}
+	if t, long := st.longResult(in); long && !st.a.ofLoops {
+		return gives(in, t, StopOperand)
+	}
 	switch binaryBase(in.Op) {
 	case bytecode.OpAdd, bytecode.OpSubtract, bytecode.OpMultiply, bytecode.OpFloorDivide, bytecode.OpRemainder, bytecode.OpPower:
 		return gives(in, st.numberOf(in.B, in.C), StopOperand)
@@ -257,6 +263,34 @@ func inferAnyBinary(st *state, pc int, in bytecode.Instr) (opInfo, bool) {
 		return gives(in, TypeFloat, StopOperand)
 	}
 	return opInfo{}, false
+}
+
+// longResult returns the type of the result of the operation in, when it is one
+// of two ints of which one is seen to be outside the int64s, or can be.
+func (st *state) longResult(in bytecode.Instr) (Type, bool) {
+	op := binaryBase(in.Op)
+	if op < bytecode.OpAdd || op > bytecode.OpXor {
+		return Type{}, false
+	}
+	b, c := st.typ(in.B), st.typ(in.C)
+	if !b.long && !c.long || !b.long && b.Kind != KindObject && !isIndex(b.Kind) || !c.long && c.Kind != KindObject && !isIndex(c.Kind) {
+		return Type{}, false
+	}
+	switch op {
+	case bytecode.OpAnd:
+		for _, r := range []int32{in.B, in.C} {
+			if x, ok := st.constant(r); ok && x.Kind == bytecode.ConstInt && x.Big == nil && x.Int >= 0 {
+				return TypeInt, true
+			}
+		}
+	case bytecode.OpRemainder:
+		if c.Kind == KindInt {
+			return TypeInt, true
+		}
+	case bytecode.OpTrueDivide, bytecode.OpPower, bytecode.OpMatrixMultiply:
+		return Type{}, false
+	}
+	return typeLong, true
 }
 
 // numberOf returns the type of what an operation on the numbers in regs gives, of
@@ -268,9 +302,15 @@ func (st *state) numberOf(regs ...int32) Type {
 
 func emitAnyBinary(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	v := fg.get(StopOperand, pc, "aotrt.QuickBinary(aotrt.Op%s, %s, %s)", binaryBase(in.Op), fg.box(pc, int(in.B)), fg.box(pc, int(in.C)))
-	if info.Writes[0].Type.Kind == KindFloat {
+	switch info.Writes[0].Type.Kind {
+	case KindFloat:
 		fg.line("%s, _ = aotrt.AsFloat(%s)", fg.scratch("xf"), v)
 		fg.assign(int(in.A), KindFloat, "xf")
+		return nil
+	case KindInt:
+		fg.line("%s, %s = aotrt.AsInt(%s)", fg.scratch("xi"), fg.scratch("ok"), v)
+		fg.stopIf(StopOperand, "!ok", pc)
+		fg.assign(int(in.A), KindInt, "xi")
 		return nil
 	}
 	fg.assign(int(in.A), KindObject, v)

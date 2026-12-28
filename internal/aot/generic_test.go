@@ -37,7 +37,7 @@ func TestGenericInstructions(t *testing.T) {
 		{"call", "def g(n):\n    yield n\ndef f(n: int):\n" + work + "    return g(s)\n", 1, ReasonCalleeRejected, 7},
 		{"with", "def f(n: int, c):\n    with c:\n" + strings.ReplaceAll(work, "    s", "        s") + "    return s\n", 4, ReasonWith, 2},
 		{"delete", "def f(n: int):\n" + work + "    k = s\n    del k\n    return s\n", 1, ReasonUnsupportedOp, 6},
-		{"big-constant", "def f(n: int):\n" + work + "    return s + 1208925819614629174706176\n", 1, ReasonConst, 5},
+		{"complex-constant", "def f(n: int):\n" + work + "    return s + 1j\n", 1, ReasonConst, 5},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

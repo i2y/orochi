@@ -329,6 +329,9 @@ func Generate(mods []GenModule, opts GenOptions) ([]byte, error) {
 	g.setTakesFunc(all)
 	fgs := make([]*funcGen, len(all))
 	for i, gf := range all {
+		if gf.wideOf != nil && gf.wideOf.wide == nil {
+			continue // the loop was dropped
+		}
 		fg := newFuncGen(g, gf)
 		if err := fg.generate(); err != nil {
 			if gf.loop != nil && !opts.AllLoops {
@@ -434,6 +437,9 @@ type genFunc struct {
 	nsites int
 	fast   bool  // the code is frameless
 	loop   *Loop // the loop whose code it is, or nil
+	// wide is the code of Loop.Wide, which that of the loop calls where it
+	// refuses, and wideOf is the inverse.
+	wide, wideOf *genFunc
 	// code is the function whose variable of the kind aotrt.Func has the
 	// code object: gf itself, or for a loop maybe another one.
 	code *genFunc
@@ -733,6 +739,18 @@ type funcGen struct {
 
 	objects objectViews // what the code knows of the objects in the registers
 
+	// wides has the last one of the instructions that can go on with an int of
+	// two words, by the first one, and wideEnds the register with that int
+	// before the last one (gen_wide.go).
+	wides    map[int]int
+	wideEnds map[int]int32
+	// words and wordEnds are the word blocks, by their first and their last
+	// instruction (gen_words.go).
+	words, wordEnds map[int]*wordBlock
+	// joined has the instructions after which another form of them, and of some
+	// before, comes back to the code.
+	joined map[int]bool
+
 	fieldRuns map[int]*fieldRun // the stores of an __init__ that add attributes in a run (findRuns)
 	nruns     int
 
@@ -763,6 +781,7 @@ func newFuncGen(g *generator, gf *genFunc) *funcGen {
 		ntemps: make(map[string]int),
 		stops:  make(map[int]bool),
 		sites:  make(map[[2]int]bool),
+		joined: make(map[int]bool),
 	}
 	if gf.loop != nil {
 		fg.loop = &loopGen{Loop: gf.loop}
@@ -857,7 +876,7 @@ func (fg *funcGen) use(name, typ string) string { return fg.declare(name, typ) }
 func (fg *funcGen) temp(typ string) string {
 	n := fg.ntemps[typ]
 	fg.ntemps[typ] = n + 1
-	letter, ok := map[string]string{"int64": "i", "float64": "f", "bool": "b", "aotrt.Value": "v", "int32": "c", "[]aotrt.Value": "l"}[typ]
+	letter, ok := map[string]string{"int64": "i", "float64": "f", "bool": "b", "aotrt.Value": "v", "int32": "c", "uint64": "w", "[]aotrt.Value": "l"}[typ]
 	if !ok {
 		panic("aot: a variable of the Go type " + typ)
 	}
@@ -1424,6 +1443,8 @@ func (fg *funcGen) generate() error {
 	if err := analyze(); err != nil {
 		return err
 	}
+	fg.findWide()
+	fg.findWords()
 	fg.findRanges()
 	fg.findRuns()
 	for i := range fn.Params {
@@ -1450,8 +1471,9 @@ func (fg *funcGen) generate() error {
 		fg.tail.WriteString("p0:\n")
 		fg.pendingWork(0, 0, first, "q0", nil)
 	}
+	done := -1 // the last instruction that has its code already
 	for pc := range fg.co.Instrs {
-		if !fg.reach[pc] {
+		if !fg.reach[pc] || pc <= done {
 			continue
 		}
 		if fg.labels[pc] {
@@ -1460,6 +1482,17 @@ func (fg *funcGen) generate() error {
 		}
 		clear(fg.ntemps)
 		fg.asked, fg.folding = false, fg.inPlace(pc)
+		if b := fg.words[pc]; b != nil {
+			fg.writeWords(b)
+			if b.whole {
+				done = b.last
+				for ; pc <= done; pc++ {
+					fg.keepViews(pc)
+				}
+				continue
+			}
+			clear(fg.ntemps)
+		}
 		ti := fn.Instrs[pc]
 		if fg.loop != nil && ti.info.Class == opLeave {
 			fg.emitLeave(pc)
@@ -1472,6 +1505,7 @@ func (fg *funcGen) generate() error {
 			}
 			fg.dropViews()
 			fg.loopMoves(pc)
+			fg.join(pc)
 			continue
 		}
 		if ti.info.Class == opLeave {
@@ -1511,6 +1545,7 @@ func (fg *funcGen) generate() error {
 		if fg.loop != nil {
 			fg.loopMoves(pc)
 		}
+		fg.join(pc)
 	}
 	fg.folding = false
 	fg.writeReloads()
@@ -1530,6 +1565,14 @@ func (fg *funcGen) generate() error {
 		fmt.Fprintf(&fg.tail, "return %s\n", fg.cont(q))
 	}
 	return nil
+}
+
+// join writes the label where another form of the instructions up to pc comes
+// back.
+func (fg *funcGen) join(pc int) {
+	if fg.joined[pc] {
+		fg.line("e%d:", pc)
+	}
 }
 
 // analyze computes the control flow of the generated code (the typed
