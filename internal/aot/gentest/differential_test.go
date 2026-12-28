@@ -352,6 +352,9 @@ func TestDifferential(t *testing.T) {
 			}
 			out, c := kernelCompare(t, prog.String())
 			for _, fn := range accepted {
+				if m.Name == "small" && fn.QualName != fn.Name {
+					continue // the functions have the code of the methods in place of the calls
+				}
 				if c.entries[funcIndex(m.Name+"."+fn.QualName)] == 0 {
 					t.Errorf("the compiled code of %s.%s did not run", m.Name, fn.QualName)
 				}

@@ -47,8 +47,10 @@ func goNodes(code string) int {
 }
 
 // tooBig returns the calls that have to be calls so that the code is not too big
-// for the Go compiler: first those outside loops, and of these the ones that cost
-// most. When that is not enough, they all are.
+// for the Go compiler: first those that run least often, by the loops and the
+// conditions around them, of these the ones without an object that the code need
+// not make (gen_unmade.go), and then the ones that cost most. When that is not
+// enough, they all are.
 func (fg *funcGen) tooBig() []int {
 	if len(fg.costs) == 0 {
 		return nil
@@ -58,19 +60,22 @@ func (fg *funcGen) tooBig() []int {
 	if size <= bigFunction {
 		return nil
 	}
-	depth := func(pc int) int {
-		n := 0
+	around := func(pc int) (loops, conditions int) {
 		for at := range fg.co.Instrs {
 			for _, s := range fg.succs[at] {
 				if s <= pc && pc <= at {
-					n++
+					loops++
+				} else if at < pc && pc < s && len(fg.succs[at]) > 1 {
+					conditions++
 				}
 			}
 		}
-		return n
+		return loops, conditions
 	}
 	calls := slices.SortedFunc(maps.Keys(fg.costs), func(a, b int) int {
-		return cmp.Or(depth(a)-depth(b), fg.costs[b]-fg.costs[a], b-a)
+		inA, ifA := around(a)
+		inB, ifB := around(b)
+		return cmp.Or(inA-inB, ifB-ifA, fg.countUnmade(a)-fg.countUnmade(b), fg.costs[b]-fg.costs[a], b-a)
 	})
 	for i, pc := range calls {
 		if size -= fg.costs[pc]; size <= bigFunction {

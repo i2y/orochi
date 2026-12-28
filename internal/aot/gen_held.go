@@ -941,6 +941,12 @@ func (fg *funcGen) takeAgain(pc int, held heldObjects, stop func() string) strin
 // that a is.
 func (fg *funcGen) askView(a attrOf, site *siteGen, obj string) {
 	view := fg.viewVar(a)
+	if u := fg.unmadeOf[obj]; u != nil {
+		fg.line("if %s = aotrt.PlanView(%s, &%s, %s); %s == nil {", view, fg.use("views", "[]*aotrt.View"), site.name, u.plan, view)
+		fg.line("%s = aotrt.FindPlanView(ts, &%s, %s, %s, %s[:])", view, site.name, u.plan, obj, u.values)
+		fg.line("}")
+		return
+	}
 	fg.line("if %s = aotrt.ViewHit(%s, &%s, %s); %s == nil {", view, fg.use("views", "[]*aotrt.View"), site.name, obj, view)
 	fg.line("%s = aotrt.FindView(ts, &%s, %s)", view, site.name, obj)
 	fg.line("}")
@@ -951,7 +957,11 @@ func (fg *funcGen) findView(a attrOf, v heldView, obj string) {
 	if v.key == "" {
 		return
 	}
-	fg.line("%s = aotrt.FindView(ts, &%s, %s)", fg.viewVar(a), v.site.name, obj)
+	if u := fg.unmadeOf[obj]; u != nil {
+		fg.line("%s = aotrt.FindPlanView(ts, &%s, %s, %s, %s[:])", fg.viewVar(a), v.site.name, u.plan, obj, u.values)
+	} else {
+		fg.line("%s = aotrt.FindView(ts, &%s, %s)", fg.viewVar(a), v.site.name, obj)
+	}
 	if v.loads {
 		fg.takeValues(a, obj)
 	}
@@ -972,6 +982,10 @@ func (fg *funcGen) copyView(to, from attrOf, v heldView) {
 // takeValues writes the code that takes the values of the attributes of obj, the
 // object that a is, whose view the code has.
 func (fg *funcGen) takeValues(a attrOf, obj string) {
+	if u := fg.unmadeOf[obj]; u != nil {
+		fg.line("if %s = %s[:]; %s == nil {", fg.valuesVar(a), u.values, u.plan)
+		defer fg.line("}")
+	}
 	fg.line("%s = %s.Values(%s)", fg.valuesVar(a), fg.viewVar(a), obj)
 }
 
@@ -982,7 +996,11 @@ func (fg *funcGen) loadAttr(a attrOf, site *siteGen, obj string, stopIf func(kin
 	fg.noRoom = fg.noRoom || !ok
 	x, of := fg.temp("aotrt.Value"), itself(a.reg)
 	fg.line("if %s = %s.Load(%s, %d); %s.IsNULL() {", x, fg.viewVar(of), fg.valuesVar(of), k, x)
-	fg.line("%s, %s = aotrt.LoadMember(ts, &%s, %s, %d, %s)", x, fg.scratch("ok"), site.name, fg.viewVar(of), k, obj)
+	load := fmt.Sprintf("%s, %s = aotrt.LoadMember(ts, &%s, %s, %d, %s)", x, fg.scratch("ok"), site.name, fg.viewVar(of), k, obj)
+	if u := fg.unmadeOf[obj]; u != nil {
+		load = fmt.Sprintf("if ok = %s == nil; ok {\n%s\n}", u.plan, load)
+	}
+	fg.line("%s", load)
 	stopIf(StopAttr, "!ok")
 	fg.line("}")
 	return x

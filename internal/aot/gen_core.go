@@ -250,6 +250,10 @@ func (fg *funcGen) forIterSeq(pc, A, B, C int, k Kind) {
 
 // move writes Move A = B.
 func (fg *funcGen) move(pc, A, B int) {
+	if fg.unmadeIn(pc, B) != nil {
+		fg.bind(A)
+		return
+	}
 	k := fg.kind(pc, B)
 	switch {
 	case A == B || k.isStatic() && !fg.kept[A]:
@@ -884,6 +888,9 @@ func (fg *funcGen) ret(pc, A int) {
 		switch goType(fg.fn.Return.Kind) {
 		case "aotrt.Value":
 			if len(layouts[fg.fn.Return.Kind].vars) != 0 {
+				if u := fg.unmadeIn(pc, A); u != nil {
+					fg.body.WriteString(u.make())
+				}
 				x = fg.box(pc, A)
 			}
 		default:

@@ -340,6 +340,11 @@ func (fg *funcGen) callInFast(pc, A int, callee calledFunc, args []string) {
 // assignResult assigns the result x, of kind k, of the call at pc to register A.
 // The register can have it as any object, where the call has several callees.
 func (fg *funcGen) assignResult(pc, A int, k Kind, x string) {
+	if u := fg.unmadeBy(pc); u != nil {
+		fg.line("%s, %s = %s, nil", u.obj, u.plan, x) // the call has made it
+		fg.bind(A)
+		return
+	}
 	if to := fg.fn.Instrs[pc].Result.Kind; to != k && to.IsAny() {
 		if len(layouts[k].vars) == 0 {
 			x = layouts[k].box

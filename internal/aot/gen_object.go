@@ -105,7 +105,7 @@ func emitMethodLoad(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error {
 	} else {
 		fg.stopUnless(fg.methodIndex(A, fns), fmt.Sprintf("%s.Which(%d)", v.view(), k), len(fns), pc)
 	}
-	if !m.static {
+	if !m.static && fg.unmadeIn(pc, int(in.B)) == nil {
 		fg.assign(A+1, info.Writes[1].Type.Kind, fg.box(pc, int(in.B)))
 	}
 	if value != "" {

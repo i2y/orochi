@@ -195,7 +195,11 @@ func emitObjectStore(fg *funcGen, pc int, in bytecode.Instr, info opInfo) error 
 	x := fg.temp("aotrt.Value")
 	fg.line("%s = %s", x, fg.box(pc, int(in.C)))
 	fg.line("if !%s.Store(%s, %d, %s) {", v.view(), v.values(), k, x)
-	fg.stopIf(StopAttr, fmt.Sprintf("!aotrt.StoreMember(ts, &%s, %s, %d, %s, %s)", v.site.name, v.view(), k, fg.box(pc, A), x), pc)
+	unmade := ""
+	if u := fg.unmadeIn(pc, A); u != nil {
+		unmade = u.plan + " != nil"
+	}
+	fg.stopIf(StopAttr, anyOf(unmade, fmt.Sprintf("!aotrt.StoreMember(ts, &%s, %s, %d, %s, %s)", v.site.name, v.view(), k, fg.box(pc, A), x)), pc)
 	if fg.makesObject() {
 		// The store adds an attribute, as a rule: the code asks again
 		// where it needs a view.

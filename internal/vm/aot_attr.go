@@ -621,6 +621,7 @@ type aotNewState struct {
 	// AOTNewFields, and asked is how often that was looked for.
 	full  *instanceShape
 	asked int
+	plan  *AOTPlan // for AOTNewPlan
 }
 
 // AOTNew returns a new object of the class of s as the call of the class
@@ -706,6 +707,68 @@ func aotFindFull(ts *ThreadState, s *AOTNewSite, run *AOTSite) bool {
 		}
 	}
 	return false
+}
+
+// AOTPlan is an object that compiled code has not made: its class and its shape.
+type AOTPlan struct {
+	t     *TypeObject
+	shape *instanceShape
+}
+
+// AOTNewPlan is AOTNewFields for an object that the code need not make. It is nil
+// where that has none, and for a class whose objects have a finalizer.
+func AOTNewPlan(ts *ThreadState, s *AOTNewSite, run *AOTSite) *AOTPlan {
+	if env := ts.aotEnv; env != nil && s.slot < len(env.news) {
+		if state := &env.news[s.slot]; state.plan != nil && state.epoch == env.epoch && state.t.TpVersionTag == state.version {
+			return state.plan
+		}
+	}
+	return aotFindPlan(ts, s, run)
+}
+
+//go:noinline
+func aotFindPlan(ts *ThreadState, s *AOTNewSite, run *AOTSite) *AOTPlan {
+	if env := ts.aotEnv; env == nil || s.slot >= len(env.news) || !aotFindFull(ts, s, run) {
+		return nil
+	}
+	state := &ts.aotEnv.news[s.slot]
+	if state.t.TpFinalize != nil {
+		return nil
+	}
+	state.plan = &AOTPlan{state.t, state.full}
+	return state.plan
+}
+
+// AOTMake makes the object of the plan p with the values of its attributes.
+func AOTMake[A any](p *AOTPlan, values *A) Value {
+	o := new(aotObject[A])
+	o.base.ObType = p.t
+	o.ext.shape = p.shape
+	o.values = *values
+	o.ext.shapeValues = unsafe.Slice((*Value)(unsafe.Pointer(&o.values)), unsafe.Sizeof(o.values)/unsafe.Sizeof(Value{}))
+	return Value{O: &o.base}
+}
+
+// AOTPlanView is AOTViewHit for the object of the plan p. It is nil for no plan.
+func AOTPlanView(views []*AOTView, s *AOTSite, p *AOTPlan) *AOTView {
+	v := views[s.slot]
+	if p == nil || uint64(p.t.TpVersionTag) != v.version || unsafe.Pointer(p.shape) != v.shape {
+		return nil
+	}
+	return v
+}
+
+// AOTFindPlanView is AOTFindView for the object of the plan p, with the values of
+// its attributes, or for obj when p is nil.
+func AOTFindPlanView(ts *ThreadState, s *AOTSite, p *AOTPlan, obj Value, values []Value) *AOTView {
+	if p != nil {
+		o := new(aotObject[struct{}])
+		o.base.ObType = p.t
+		o.ext.shape = p.shape
+		o.ext.shapeValues = slices.Clone(values)
+		obj = Value{O: &o.base}
+	}
+	return AOTFindView(ts, s, obj)
 }
 
 // AOTNewInit is the function object of the __init__ of the class of s, or nil

@@ -11,21 +11,21 @@ func TestSmallFunctions(t *testing.T) {
 import small
 from small import *
 
-def text(v):
-    if isinstance(v, Point):
-        return f'{type(v).__name__}({v.x!r}, {v.y!r}, {sorted(vars(v))})'
-    return repr(v)
+Point.__repr__ = lambda self: f'{type(self).__name__}{list(vars(self).items())}'
+for c in Line, Counter:
+    c.__repr__ = lambda self: f'{type(self).__name__}{list(vars(self).values())}'
 
 def show(name, *args):
+    before = [getattr(a, '__name__', None) or repr(a) for a in args]
     try:
-        r = text(getattr(small, name)(*args))
+        r = repr(getattr(small, name)(*args))
     except Exception as e:
         r = f'{type(e).__name__}: {e}'
         tb = e.__traceback__.tb_next
         while tb:
             r += f' {tb.tb_frame.f_code.co_name}:{tb.tb_lineno}'
             tb = tb.tb_next
-    print(name, [text(a) if isinstance(a, Point) else '' for a in args], r)
+    print(name, before, [getattr(a, '__name__', None) or repr(a) for a in args], r)
 
 def points():
     yield Point(1.0, 2.0)
@@ -60,12 +60,25 @@ class Slow(Point):
 class Props:
     def __init__(self):
         self.log = []
+    def __repr__(self):
+        return f'Props({self.log})'
     x = property(lambda self: self.log.append('x') or 2.0, lambda self, v: self.log.append(v))
     y = 3.0
     minus = plus = lambda self, o: self
     times = lambda self, k: self
     dot = lambda self, o: 4.0
     norm = lambda self: 5.0
+
+class Reflected(Point):
+    # Its method goes first, as its class derives from that of the other operand.
+    def __radd__(self, o):
+        return Point(-1.0, o.x)
+
+class Unrelated:
+    def __radd__(self, o):
+        return Point(-2.0, o.y)
+    def __repr__(self):
+        return 'Unrelated'
 
 def all_points():
     yield from points()
@@ -92,6 +105,11 @@ def each():
             show('in_turn', [p, Point(1.0, 1.0), p])
             show('alternating', [p, Point(1.0, 1.0)], 7)
             show('total_x', [Point(1.0, 1.0), p, p])
+            for n in 0, 1, 4:
+                show('turns', p, Point(1.0, 0.5), n)
+                show('turns', Point(1.0, 0.5), p, n)
+            show('added', 2.0, [Point(1.0, 0.5), p, Reflected(1.0, 2.0), p, Unrelated()])
+            show('added', 2, [p, Unrelated(), 1.0])
             for r in 0.5, 0.0, 9.0:
                 show('hit', Line(p, Point(1.0, 0.5)), Point(0.0, 0.5), r)
                 show('hit', Line(Point(1.0, 0.5), p), Point(0.0, 0.5), r)
@@ -140,7 +158,7 @@ def with_frame(p):
     import sys
     f = sys._getframe(1)
     d = f.f_locals['d']
-    print(text(d), d is f.f_locals['d'])
+    print(repr(d), d is f.f_locals['d'])
     d.x, d.extra = 50.0, 1
 held = []
 def with_kept(p):
@@ -157,16 +175,26 @@ for i in range(3):
         show('called', Point(1.0, 2.0), Point(0.5, 0.5), f)
     show('distance', Point(1.0, 2.0), Point(0.5, 0.5))
     Point.dot = dot
-print([text(h) for h in held], held[0] is held[1])
+print([repr(h) for h in held], held[0] is held[1])
 
 # Changes of the class.
 def again():
-    show('distance', Point(1.0, 2.0), Point(0.5, 0.5))
-    show('hit', Line(Point(1.0, 0.5), Point(1.0, 0.5)), Point(0.0, 0.5), 0.5)
-    show('kept', Point(1.0, 2.0), Point(3.0, 0.5))
-    show('chain', Point(1.0, 2.0), Point(3.0, 0.5), 2.0)
-    show('in_turn', [Point(1.0, 2.0), Point(3.0, 0.5)])
-    show('alternating', [Point(1.0, 2.0), Point(3.0, 0.5)], 5)
+    for name, args in [
+        ('distance', lambda: (Point(1.0, 2.0), Point(0.5, 0.5))),
+        ('hit', lambda: (Line(Point(1.0, 0.5), Point(1.0, 0.5)), Point(0.0, 0.5), 0.5)),
+        ('kept', lambda: (Point(1.0, 2.0), Point(3.0, 0.5))),
+        ('chain', lambda: (Point(1.0, 2.0), Point(3.0, 0.5), 2.0)),
+        ('in_turn', lambda: ([Point(1.0, 2.0), Point(3.0, 0.5)],)),
+        ('alternating', lambda: ([Point(1.0, 2.0), Point(3.0, 0.5)], 5)),
+        ('turns', lambda: (Point(1.0, 2.0), Point(3.0, 0.5), 3)),
+        ('added', lambda: (1.0, [Point(1.0, 2.0), Reflected(3.0, 0.5)])),
+    ]:
+        try:
+            args = args()
+        except Exception as e:
+            print(name, type(e).__name__, e)
+            continue
+        show(name, *args)
 again()
 init, minus = Point.__init__, Point.minus
 def other_init(self, x, y):
@@ -205,7 +233,7 @@ for name, value in changes:
     if name == '__new__':
         # object.__init__ and object.__new__ are strict about arguments then.
         break
-print(len(saved), [text(p) for p in saved[:4]], len({id(p) for p in saved}))
+print(len(saved), [repr(p) for p in saved[:4]], len({id(p) for p in saved}))
 `)
 }
 

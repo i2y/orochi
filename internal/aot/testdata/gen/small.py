@@ -19,6 +19,9 @@ class Point:
     def dot(self, o: "Point") -> float:
         return self.x * o.x + self.y * o.y
 
+    def __add__(self, o) -> "Point":
+        return Point(self.x + o.x, self.y + o.y)
+
     def norm(self) -> float:
         return self.dot(self)
 
@@ -51,6 +54,9 @@ class Node:
         self.key = key
         self.next = next
         self.seen = 0
+
+    def __repr__(self) -> str:
+        return f"Node({self.key})"
 
     def is_even(self) -> bool:
         return self.key % 2 == 0
@@ -244,3 +250,24 @@ def called(p: Point, q: Point, f) -> float:
     e = d.x
     f(p)
     return d.dot(q) + e
+
+
+def turns(p: Point, q: Point, n: int) -> float:
+    # A stop at the first call of a turn has the second object of the last one.
+    t = 0.0
+    for i in range(n):
+        a = p.plus(q)
+        t += a.x
+        b = a.times(t)
+        t -= b.y
+    return t
+
+
+def added(k: float, items: list) -> float:
+    # The operator asks both operands for their classes.
+    d = Point(k, 1.0)
+    t = 0.0
+    for o in items:
+        e = d + o
+        t += e.x * e.y
+    return t

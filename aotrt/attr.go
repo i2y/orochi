@@ -210,6 +210,26 @@ func NewFields[A any](ts *Thread, s *NewSite, run *Site) (Value, *A) {
 	return vm.AOTNewFields[A](ts, s, run)
 }
 
+// Plan is an object that the code has not made: its class and its shape. The code
+// has the values of its attributes.
+type Plan = vm.AOTPlan
+
+// NewPlan is NewFields for an object that the code need not make. It returns nil
+// where NewFields does, and when a finalizer waits for the object.
+func NewPlan(ts *Thread, s *NewSite, run *Site) *Plan { return vm.AOTNewPlan(ts, s, run) }
+
+// Make makes the object of p with the values of its attributes.
+func Make[A any](p *Plan, values *A) Value { return vm.AOTMake(p, values) }
+
+// PlanView is ViewHit for the object of p. It returns nil for no p.
+func PlanView(views []*View, s *Site, p *Plan) *View { return vm.AOTPlanView(views, s, p) }
+
+// FindPlanView is FindView for the object of p, which has values, or for obj when
+// p is nil.
+func FindPlanView(ts *Thread, s *Site, p *Plan, obj Value, values []Value) *View {
+	return vm.AOTFindPlanView(ts, s, p, obj, values)
+}
+
 // NewInit is the function object of the __init__ that New finds for s, for code
 // with a frame that calls one that has a frame too, or nil when the interpreter
 // has to make the call. While no Python code runs, New has an object then.

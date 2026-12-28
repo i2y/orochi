@@ -49,6 +49,11 @@ type smallFunc struct {
 	// fields is for an __init__ the number of the attributes that it gives its
 	// object, all that it does.
 	fields int
+	// fresh is the number of the attributes of the object that it returns, when it
+	// makes one that nothing else has, or 0, and unmade are the parameters that can
+	// have an object that the code has not made (gen_unmade.go).
+	fresh  int
+	unmade map[int]bool
 	size   int // the instructions, with those of the calls that it has in place
 	depth  int // of the calls in place
 }
@@ -64,6 +69,11 @@ type inlined struct {
 	depth  int          // of the calls in place
 	stops  bool         // it can stop
 	late   bool         // it could stop where that is too late
+	// unmade are the arguments that the code need not have made, by the parameters,
+	// and result is where the function has the object that it returns, one that the
+	// code need not make, or nil.
+	unmade map[int]*unmade
+	result *unmade
 }
 
 // ofCall ends the keys of the sites of a function in place before a call has it.
@@ -119,13 +129,24 @@ func (g *generator) findSmall(gf *genFunc) *smallFunc {
 	if fg.analyze() != nil || slices.Contains(fg.flags, true) {
 		return nil
 	}
-	s := &smallFunc{asks: map[int]askedObject{}, params: map[int]map[string]bool{}, done: map[int]bool{}, pure: true, depth: 1}
+	s := &smallFunc{unmade: map[int]bool{}, asks: map[int]askedObject{}, params: map[int]map[string]bool{}, done: map[int]bool{}, pure: true, depth: 1}
 	fg.inlined = &inlined{of: ofCall, params: fg.sameParams(), done: s.done, depth: 1}
 	if fn.Name == "__init__" {
 		if s.fields = fg.onlyFields(); s.fields == 0 {
 			return nil
 		}
 	}
+	fg.inlined.unmade = map[int]*unmade{}
+	for p, t := range fn.Params {
+		if t.Kind == KindInstance && fg.inlined.params[p] {
+			fg.inlined.unmade[p] = &unmade{}
+		}
+	}
+	fg.findUnmade()
+	for p := range fg.inlined.unmade {
+		s.unmade[p] = fg.unmades[-1-p] != nil
+	}
+	s.fresh = fg.returnsNew()
 	for pc, in := range fg.co.Instrs {
 		if !fg.reach[pc] {
 			continue
@@ -143,6 +164,9 @@ func (g *generator) findSmall(gf *genFunc) *smallFunc {
 		}
 		if calls != nil || smallOps[in.Op] || in.Op == bytecode.OpLoadMethod || in.Op == bytecode.OpCall && fg.fn.Instrs[pc].Call.Kind != CallTypeMethod || fg.fieldRuns[pc] != nil {
 			continue
+		}
+		if in.Op == bytecode.OpStoreAttr && fg.unmadeAt != nil && fg.unmadeAt[pc][int(in.A)] > 0 {
+			continue // nothing else has the object
 		}
 		// Others can see what it does.
 		s.pure = false
@@ -437,6 +461,13 @@ func (fg *funcGen) afterCallInPlace(pc int, fns []*smallFunc, held heldObjects) 
 // instructions of callee, and the call itself, for where they stop. ok is false
 // when it has written nothing.
 func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool, err error) {
+	body, tail := fg.body.Len(), fg.tail.Len()
+	defer func() {
+		if fg.costs == nil {
+			fg.costs = map[int]int{}
+		}
+		fg.costs[pc] += goNodes(fg.body.String()[body:]) + goNodes(fg.tail.String()[tail:])
+	}()
 	i := slices.IndexFunc(fg.fn.Instrs[pc].Call.Callees(), func(f *Function) bool { return fg.g.byFunc[f] == callee.gf })
 	pre, regs := callee.at("i", pc)+"_", fg.argRegs(pc, i)
 	sub := newFuncGen(fg.g, callee.gf)
@@ -445,8 +476,46 @@ func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool,
 	if fg.inlined != nil {
 		sub.inlined.depth = fg.inlined.depth + 1
 	}
+	// The object that the call need not make goes to its variables, or to others
+	// first, while a register still has the one of the turn before there.
+	made := fg.unmadeBy(pc)
+	to := made
+	if made != nil {
+		if fg.inlined == nil || made != fg.inlined.result { // that has variables of the caller
+			fg.declareUnmade(made)
+		}
+		for _, u := range fg.unmadeAt[pc] {
+			if u == pc+1 {
+				to = fg.newUnmade(pc, made.n, "s")
+				fg.declareUnmade(to)
+				break
+			}
+		}
+	}
+	for p, r := range regs {
+		if u := (*unmade)(nil); r >= 0 {
+			if u = fg.unmadeIn(pc, r); u != nil {
+				if sub.inlined.unmade == nil {
+					sub.inlined.unmade = map[int]*unmade{}
+				}
+				sub.inlined.unmade[p] = u
+			}
+		}
+	}
 	take := fg.apart(func() {
-		if callee.site != "" {
+		if made != nil && callee.site != "" {
+			sub.inlined.stops = true
+			run := &fieldRun{pcs: sub.stores()}
+			values := fg.declare(pre+run.values(), fmt.Sprintf("*[%d]aotrt.Value", len(run.pcs)))
+			fg.line("%s, %s = aotrt.NewPlan(ts, &%s, &%s), &%s", to.plan, values, callee.site, sub.runSite(run).name, to.values)
+			forced := ""
+			if fg.g.opts.ForceStops {
+				forced = "aotForced()"
+			}
+			fg.line("if %s {\ngoto %s%s\n}", anyOf(forced, to.plan+" == nil"), pre, inlineStopped)
+		} else if made != nil {
+			sub.inlined.result = to
+		} else if callee.site != "" {
 			// The object, with the attributes that the function gives it.
 			sub.inlined.stops = true
 			run := &fieldRun{pcs: sub.stores()}
@@ -463,7 +532,9 @@ func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool,
 			if len(layouts[k].vars) == 0 {
 				continue // a None
 			}
-			fg.line("%s = %s", fg.declare(pre+sub.localName(p), goType(k)), x)
+			if sub.inlined.unmade[p] == nil && (made == nil || x != callee.obj) {
+				fg.line("%s = %s", fg.declare(pre+sub.localName(p), goType(k)), x)
+			}
 			if regs[p] < 0 || !sub.inlined.params[p] || !holdsObject(k) {
 				continue
 			}
@@ -522,8 +593,8 @@ func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool,
 	for name := range sub.params {
 		own[name] = true
 	}
-	code, tail := sub.head.String()+sub.body.String(), sub.tail.String()
-	for _, m := range goLabels.FindAllStringSubmatch(code+tail, -1) {
+	code, stops := sub.head.String()+sub.body.String(), sub.tail.String()
+	for _, m := range goLabels.FindAllStringSubmatch(code+stops, -1) {
 		own[m[1]] = m[1] != "default"
 	}
 	held := fg.objects
@@ -538,13 +609,8 @@ func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool,
 		}), addedHere, added)
 	}
 	fg.body.WriteString(take)
-	code, tail = rename(code), rename(tail)
-	fg.body.WriteString(code)
-	fg.tail.WriteString(tail)
-	if fg.costs == nil {
-		fg.costs = map[int]int{}
-	}
-	fg.costs[pc] += goNodes(take + code + tail)
+	fg.body.WriteString(rename(code))
+	fg.tail.WriteString(rename(stops))
 	fg.line("%s%s:", pre, inlineReturned)
 	if fg.g.opts.Counters {
 		fg.line("aotCountEnter(%d)", callee.gf.index)
@@ -581,12 +647,19 @@ func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool,
 	}
 	fg.callExits[pc] = exit
 	k, result := callee.result(), ""
-	if callee.obj != "" {
+	if made != nil {
+		if to != made {
+			fg.line("%s, %s = %s, %s", made.plan, made.values, to.plan, to.values)
+		}
+		fg.bind(A)
+	} else if callee.obj != "" {
 		result = callee.obj
 	} else if len(layouts[k].vars) > 0 {
 		result = fg.use(pre+inlineResult, goType(k))
 	}
-	fg.assignResult(pc, A, k, result)
+	if made == nil {
+		fg.assignResult(pc, A, k, result)
+	}
 	if !sub.inlined.stops {
 		return true, nil
 	}
@@ -596,6 +669,7 @@ func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool,
 	}
 	fg.line("%s%s:", pre, inlineCalled)
 	slow := fg.apart(func() {
+		fg.makeArgs(pc)
 		if err = fg.makeCall(pc, A, callee, args); err == nil {
 			stop := func() string { return fg.moves(pc, pc+1) + fg.jumpToStop(StopCallResult, pc+1) }
 			fg.body.WriteString(fg.takeAgain(pc, fg.objectsAfter(pc, fg.objects), stop))
@@ -608,7 +682,11 @@ func (fg *funcGen) inline(pc, A int, callee calledFunc, args []string) (ok bool,
 // returnInPlace writes the return of a function in place.
 func (fg *funcGen) returnInPlace(pc, A int) {
 	fg.body.WriteString(fg.provide(len(fg.co.Instrs), fg.objects))
-	if k := fg.fn.Return.Kind; len(layouts[k].vars) > 0 {
+	u := fg.unmadeIn(pc, A)
+	if u != nil && u != fg.inlined.result {
+		fg.body.WriteString(u.make())
+	}
+	if k := fg.fn.Return.Kind; len(layouts[k].vars) > 0 && (u == nil || u != fg.inlined.result) {
 		x := ""
 		if goType(k) == "aotrt.Value" {
 			x = fg.box(pc, A)

@@ -798,9 +798,15 @@ type funcGen struct {
 	smalls    map[int][]*smallFunc
 	nsmall    int
 	callExits map[int]map[int]heldView
-	called    map[int]bool // the calls that are not to be in place, since the code would be too big
-	costs     map[int]int  // how much bigger the calls in place make it (tooBig)
-	inlined   *inlined
+	// The objects that the code need not make (gen_unmade.go): where the registers
+	// have them, by the instructions, what is known of each, and those that the
+	// variables of made ones name.
+	unmadeAt []unmadeIn
+	unmades  map[int]*unmade
+	unmadeOf map[string]*unmade
+	called   map[int]bool // the calls that are not to be in place, since the code would be too big
+	costs    map[int]int  // how much bigger the calls in place make it (tooBig)
+	inlined  *inlined
 
 	// wides has the last one of the instructions that can go on with an int of
 	// two words, by the first one, and wideEnds the register with that int
@@ -1087,6 +1093,9 @@ func (fg *funcGen) data(pc, r int) string {
 	if x, ok := fg.expects[r]; ok && pc == fg.expectsAt {
 		return x.expr
 	}
+	if u := fg.unmadeIn(pc, r); u != nil {
+		return fg.unmadeObj(u)
+	}
 	if k := fg.kind(pc, r); !k.isStatic() {
 		return fg.regVar(r, k)
 	} else {
@@ -1237,6 +1246,17 @@ func (fg *funcGen) setReg(w *bytes.Buffer, pc, r int, t Type) {
 			}
 			return nil
 		case 1:
+			if u := fg.unmadeIn(pc, r); u != nil {
+				// It is made before. In a loop, the call that makes it can come later in
+				// the code.
+				if fg.inlined == nil {
+					fg.declareUnmade(u)
+				}
+				if code := u.make(); !bytes.Contains(fg.made.Bytes(), []byte(code)) {
+					fg.made.WriteString(code)
+				}
+				return []string{u.obj}
+			}
 			return []string{fg.regVar(r, t.Kind)}
 		}
 		vars := make([]string, len(l.vars))
@@ -1512,6 +1532,7 @@ func (fg *funcGen) generate() error {
 	fg.findWords()
 	fg.findRanges()
 	fg.findRuns()
+	fg.findUnmade()
 	fg.findObjects()
 	for i := range fn.Params {
 		fg.params[fg.localName(i)] = true
