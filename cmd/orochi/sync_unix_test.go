@@ -444,6 +444,9 @@ func (e *syncEnv) realUV(wheels ...testWheel) {
 	e.t.Helper()
 	uv, err := exec.LookPath("uv")
 	if err != nil {
+		if os.Getenv("CI") == "true" { // GitHub Actions, where tools/fetch-uv.sh fetches it
+			e.t.Fatal("there is no uv on PATH")
+		}
 		e.t.Skip("there is no uv on PATH")
 	}
 	p := filepath.Join(e.dir, "bin/uv")

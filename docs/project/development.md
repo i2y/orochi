@@ -71,7 +71,7 @@ GitHub Actions runs the tests on every push to `main` and on every pull request:
 - on Ubuntu 24.04 (x86-64);
 - on macOS 26 (arm64).
 
-Both build the CPython 3.15.3 that the tests compare with (`tools/build-cpython.sh`) and keep it in the cache of Actions.
+Both build the CPython 3.15.3 that the tests compare with (`tools/build-cpython.sh`) and keep it in the cache of Actions. They also fetch uv (`tools/fetch-uv.sh`), which some tests of `orochi.sync` run; on your computer these tests use the uv on `PATH`, and skip without one.
 
 It also checks formatting and runs `go vet` for Linux, macOS and Windows, and vets and loads the C API test modules. It also builds the command for linux/arm64, darwin/amd64 and windows/amd64.
 

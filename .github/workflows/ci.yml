@@ -137,5 +137,11 @@ jobs:
         run: tools/build-cpython.sh "$RUNNER_TEMP/cpython"
       - name: Choose the reference CPython
         run: echo "OROCHI_CPYTHON=$RUNNER_TEMP/cpython/bin/python3" >> "$GITHUB_ENV"
+      # Without uv on PATH the tests of orochi.sync that run it skip.
+      - if: matrix.part.name == 'other packages'
+        name: Fetch uv
+        run: |
+          tools/fetch-uv.sh "$RUNNER_TEMP/uv"
+          echo "$RUNNER_TEMP/uv" >> "$GITHUB_PATH"
       - name: go test
         run: go test -timeout 60m ${{ matrix.part.args }}
