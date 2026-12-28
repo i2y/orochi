@@ -603,6 +603,30 @@ func TestRunEndCallOfThread(t *testing.T) {
 	}
 }
 
+// TestRunEndBuiltinOfThread ends a run while a thread that has no cancellation keeps
+// the GIL in a builtin that has no end, with a switch interval of 1000 seconds.
+func TestRunEndBuiltinOfThread(t *testing.T) {
+	main, sb := sandboxedRun(t)
+	ended := endedRun(main, func(ts *ThreadState) {
+		subinterpExec(ts, "import itertools, sys; sys.setswitchinterval(1000); sum(itertools.count())")
+	})
+	if !comesTrue(waitsIn("runn", "builtin_sum_impl")) {
+		t.Fatal("the thread does not compute")
+	}
+	closed := make(chan struct{})
+	go func() {
+		PyRuntime_Abandon(main)
+		close(closed)
+	}()
+	within(t, "the end of the run", closed)
+	if _, ok := within(t, "the thread", ended).(runExit); !ok {
+		t.Error("the thread went on")
+	}
+	if n := sb.refs.Load(); n != 1 {
+		t.Errorf("the sandbox has %d uses after the end of the run, want 1", n)
+	}
+}
+
 // TestRunEndBlobOfThread closes a blob in a thread whose calls the end of the
 // interpreter interrupts. When nothing else keeps the connection, the call frees it,
 // so nothing may interrupt this call.

@@ -1301,9 +1301,12 @@ func run_close_interp(p *endParts, ts *ThreadState, interp *Interpreter) {
 		_PyThreadState_BindTo(t, ts)
 	}
 	// t takes the GIL that the other threads of the run no longer take:
-	// what follows reads objects that the last of them may still use.
-	t.closesEnded = true
-	defer func() { t.closesEnded = false }()
+	// what follows reads objects that the last of them may still use. One that
+	// no cancellation reaches can be in a builtin that runs for long, which gives
+	// the GIL up only to a thread that insists on it.
+	insists := t.insistsOnGIL
+	t.closesEnded, t.insistsOnGIL = true, true
+	defer func() { t.closesEnded, t.insistsOnGIL = false, insists }()
 	_PyThreadState_Attach(t)
 	defer _PyThreadState_Detach(t)
 	p.do(func() { hostasync_fini(interp) })

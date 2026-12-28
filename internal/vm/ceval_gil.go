@@ -665,9 +665,10 @@ func take_gil(tstate *ThreadState) {
 		// orochi: a program can make the switch interval as long as it
 		// likes. The thread of a Run that can be cancelled waits for a
 		// longer one in parts, and no longer once its cancellation has
-		// started (cancel.go).
+		// started (cancel.go). The thread that ends the interpreter waits
+		// for one part only.
 		timeout := interval
-		if tstate.cancel != nil {
+		if tstate.cancel != nil || tstate.insistsOnGIL {
 			timeout = min(interval, cancelGILWait)
 		}
 		if lets { // it gives the other one the time to come, however short the interval
@@ -681,7 +682,7 @@ func take_gil(tstate *ThreadState) {
 		timed_out := COND_TIMED_WAIT(&gil.cond, &gil.mutex, timeout)
 		if timeout < interval && timed_out != 0 && gil.switchNumber == saved_switchnum {
 			waited += timeout
-			if waited < interval && tstate.cancel.stage.Load() == cancelNone {
+			if waited < interval && !tstate.insistsOnGIL && tstate.cancel.stage.Load() == cancelNone {
 				continue
 			}
 		}
