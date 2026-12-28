@@ -240,6 +240,6 @@ The tools still run in your process: the child calls them through a pipe. The ch
 - **Memory.** In your process, the memory limit (`orochi.SetMemoryLimit`) is shared by everything in it. With `ChildProcess`, each session has its own (`MemoryLimit`).
 - **Tools are your code.** The sandbox does not check what a tool does. Check its arguments, and make it return when its `ctx` is done.
 - **Threads** that the code starts keep running between the runs of a session, as in a notebook. `Close` stops them.
-- **Windows** has no sandbox yet, so an Executor there needs `NoSandbox: true`.
+- **Windows** [does not work yet](../project/faq.md#does-it-run-on-windows).
 
 The [Go API reference](../go-api.md) has every option. Next: [Agent frameworks](frameworks.md) and [Use from MCP clients](mcp.md).

@@ -77,7 +77,8 @@ Most Python code runs unchanged. The main differences:
 |---|---|
 | macOS on Apple silicon | Main development platform; fully tested |
 | Linux, arm64 and x86-64 | Tested |
-| macOS on Intel, Windows | Builds, but not tested yet |
+| macOS on Intel | Builds, but not tested yet |
+| Windows | [Does not work yet](../project/faq.md#does-it-run-on-windows) |
 
 ## Make the binary smaller
 

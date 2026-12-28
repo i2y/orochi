@@ -40,7 +40,7 @@ Yes. orochi is pure Go with no cgo, so `GOOS=linux GOARCH=arm64 go build` works 
 
 ## Does it run on Windows?
 
-It builds for Windows, but it has not been tested there yet, and the sandbox is not available on Windows.
+Not yet. The binary builds, but the modules that reach the operating system are only there for macOS and Linux: files (`open`, `os`), sockets, signals and processes. Without them, Python on Windows can import only what is part of the interpreter itself, so not most of the standard library, `json` for example. On a Windows computer, use the Linux build in the Windows Subsystem for Linux; we have not tested it there.
 
 ## Is the Go API stable?
 

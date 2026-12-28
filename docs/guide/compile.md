@@ -54,13 +54,13 @@ It runs the script as `orochi app.py` would. Its command line is `sys.argv`, and
 
 ## Another system
 
-`GOOS` and `GOARCH` choose the system that the executable is for, as for any Go program. Nothing else has to be installed:
+`GOOS` and `GOARCH` choose the system that the executable is for, macOS or Linux, as for any Go program. Nothing else has to be installed:
 
 ```
 GOOS=linux GOARCH=amd64 orochi-compile -o app app.py
 ```
 
-The packages that `-path` puts in are those of the environment on your computer. A package that only the other system needs, such as one with the marker `sys_platform == "win32"`, is not among them unless you add it.
+The packages that `-path` puts in are those of the environment on your computer. A package that only the other system needs, such as one with the marker `sys_platform == "linux"`, is not among them unless you add it.
 
 ## Packages and data files
 

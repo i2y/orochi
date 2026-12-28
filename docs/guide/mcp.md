@@ -22,8 +22,7 @@ To let the code call the methods of your own services, serve them with [orochi-c
 === "Claude Desktop"
 
     Add the server to `claude_desktop_config.json`:
-    - on macOS, the file is in `~/Library/Application Support/Claude/`;
-    - on Windows, it is in `%APPDATA%\Claude\`.
+    On macOS, the file is in `~/Library/Application Support/Claude/`.
 
     ```json
     {
@@ -107,7 +106,7 @@ Each call has limits:
 `orochi --mcp --help` lists the flags.
 
 !!! warning "Windows"
-    The sandbox works on macOS and Linux. On Windows, `orochi --mcp` starts only with `--no-sandbox`, which gives the code all the rights of the server process.
+    orochi [does not work on Windows yet](../project/faq.md#does-it-run-on-windows).
 
 ## Good to know
 
