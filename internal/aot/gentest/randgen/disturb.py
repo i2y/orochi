@@ -106,6 +106,15 @@ def moved(other, frame, values):
     return now.keys() != values.keys() or any([now[name] is not values[name] for name in now])
 
 
+def plain_locals(code):
+    """Names the locals of code that a comprehension has no variable of the same
+    name for: what is stored under such a name can go to the other variable."""
+    args = code.co_argcount + code.co_kwonlyargcount + (code.co_flags >> 2 & 1) + (code.co_flags >> 3 & 1)
+    names = code.co_varnames
+    cells = code.co_cellvars + code.co_freevars
+    return [name for i, name in enumerate(names) if names.count(name) == 1 and (i < args or name not in cells)]
+
+
 def store_again(frame):
     """Stores the locals of a frame, and of its caller, with their values."""
     for _ in range(2):
@@ -113,8 +122,9 @@ def store_again(frame):
             return
         if ours(frame) and frame.f_locals is not frame.f_globals:
             values = frame.f_locals
+            names = plain_locals(frame.f_code)
             for name in list(values):
-                if name in frame.f_code.co_varnames:
+                if name in names:
                     values[name] = values[name]
         frame = frame.f_back
 

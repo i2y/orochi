@@ -250,7 +250,8 @@ type programGen struct {
 	leaves  [][2]*function // two functions that may be exchanged
 	several []*function    // functions whose results have several types
 	holders []*holder
-	ticks   bool // the function writes the global of loopHelpers
+	ticks   bool     // the function writes the global of loopHelpers
+	points  []string // the functions of pointHelpers
 
 	// Of the function being generated.
 	fn      *function // nil: the module
@@ -328,6 +329,9 @@ func (g *programGen) program(seed uint64) string {
 		g.line("")
 		for range 1 + r.intn(2) {
 			g.severalTypes()
+		}
+		if r.chance(60) {
+			g.pointHelpers()
 		}
 	}
 	n := 2 + r.intn(3)
