@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 )
@@ -320,6 +321,23 @@ func TestSandboxWayBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The library is an entry too. The working directory is above it in a checkout that
+	// holds it, and not a link to it: there the code may know the name of the directory.
+	// In the directory other, which has a link, it may not.
+	lib, err := filepath.EvalSymlinks(testLib(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(other, "third_party", "cpython-src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(lib, filepath.Join(other, "third_party", "cpython-src", "Lib")); err != nil {
+		t.Fatal(err)
+	}
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatal(err)
@@ -327,13 +345,29 @@ func TestSandboxWayBack(t *testing.T) {
 	if wd, err = filepath.EvalSymlinks(wd); err != nil {
 		t.Fatal(err)
 	}
-	rel, err := filepath.Rel(wd, real)
-	if err != nil {
-		t.Fatal(err)
+	for _, wd := range []string{wd, other} {
+		t.Chdir(wd)
+		rel, err := filepath.Rel(wd, real)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again := "PermissionError 13"
+		if strings.HasPrefix(lib, wd+"/") {
+			again = "ok 'text'"
+		}
+		for _, root := range []string{root, real, rel} {
+			testWayBack(t, root, real, filepath.Base(wd), again)
+		}
 	}
-	for _, root := range []string{root, real, rel} {
-		got := runSandboxed(t, Sandbox{Write: []string{filepath.Join(real, "a", "b", "rw")}}, nil,
-			map[string]string{"ROOT": root, "WD": filepath.Base(wd)}, `
+}
+
+// testWayBack runs the program of TestSandboxWayBack with a path to its directory real, in
+// the working directory of the name wd. again is what the way out of that and down into
+// it again gives.
+func testWayBack(t *testing.T, root, real, wd, again string) {
+	t.Helper()
+	got := runSandboxed(t, Sandbox{Write: []string{filepath.Join(real, "a", "b", "rw")}}, nil,
+		map[string]string{"ROOT": root, "WD": wd}, `
 import shutil
 RW = ROOT + '/a/b/rw'
 
@@ -376,10 +410,10 @@ t('link of the host', lambda: open(ROOT + '/links/host/f').read())
 t('link above', lambda: open(ROOT + '/links/a/../b/rw/f').read())
 t('link in the entry', lambda: open(RW + '/in/up').read())
 t('working directory', lambda: open(os.path.relpath(RW, os.curdir) + '/f').read() if not ROOT.startswith('/') else 'text')
-t('and down again', lambda: open('../' + WD + '/../' + RW + '/f').read())
+t('and down again', lambda: open('../' + WD + '/' + os.path.relpath(RW, os.curdir) + '/f').read())
 `)
-		const acc = "PermissionError 13"
-		checkLines(t, got, `
+	const acc = "PermissionError 13"
+	checkLines(t, got, `
 		/a/ ['PermissionError 13 Permission denied by the sandbox']
 		/a/ ['PermissionError 13 Permission denied by the sandbox']
 		/out/ ['PermissionError 13 Permission denied by the sandbox']
@@ -394,7 +428,6 @@ t('and down again', lambda: open('../' + WD + '/../' + RW + '/f').read())
 		link above: ok 'text'
 		link in the entry: ok 'text'
 		working directory: ok 'text'
-		and down again: `+acc+`
+		and down again: `+again+`
 	`)
-	}
 }
