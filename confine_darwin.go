@@ -308,6 +308,9 @@ func seatbeltProfile(p confinePolicy, prog string) (string, error) {
 			meta.add(path)
 		}
 	}
+	if p.temp != "" && !strings.Contains(p.temp, `"`) {
+		rule("(allow file-read* file-write* (regex #\"%s\"))", vm.AOTTempFiles(p.temp))
+	}
 	// The working directory, which the child inherits, and whose listing
 	// the getcwd of macOS's C library reads.
 	if wd, err := os.Getwd(); err == nil {
@@ -346,17 +349,24 @@ func confineResumeCarry() (*confineCarry, error) { return nil, nil }
 
 // confineCommand is hostapi.ConfineCommand.
 func confineCommand(c hostapi.CommandConfinement) error {
+	prog, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	policy := commandPolicy(c)
+	if c.Exec {
+		c.Environ = append(environWithout(c.Environ, commandConfinedVar), commandConfinedVar+"="+confinementID(policy))
+	}
 	if vm.ProcessIsSandboxed() {
+		if os.Getenv(commandConfinedVar) == confinementID(policy) {
+			return execCommandStage(prog, append([]string{prog}, os.Args[1:]...), c, true)
+		}
 		return fmt.Errorf("the process is in a sandbox of macOS already, which can add no other")
 	}
 	if _, err := os.Stat(sandboxExecPath); err != nil {
 		return err
 	}
-	prog, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	profile, err := seatbeltProfile(commandPolicy(c), prog)
+	profile, err := seatbeltProfile(policy, prog)
 	if err != nil {
 		return err
 	}

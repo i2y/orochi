@@ -246,6 +246,8 @@ type confinePolicy struct {
 	// directories that the interpreter reads for itself.
 	command   bool
 	code, own []string
+	// temp is hostapi.CommandConfinement.Temp.
+	temp string
 }
 
 // confineCarry is what the caller of confineSelf keeps through the
@@ -264,7 +266,7 @@ type confineCarry struct {
 
 // key returns p as a string, which the two stages of the confinement compare.
 func (p confinePolicy) key() string {
-	b, _ := json.Marshal([]any{p.read, p.write, p.net, p.exec, p.testABI, p.noLandlock, p.noSeccomp, p.extraRead, p.command, p.code, p.own})
+	b, _ := json.Marshal([]any{p.read, p.write, p.net, p.exec, p.testABI, p.noLandlock, p.noSeccomp, p.extraRead, p.command, p.code, p.own, p.temp})
 	return string(b)
 }
 

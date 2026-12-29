@@ -1454,8 +1454,13 @@ func (sb *Sandbox) checkFd(fd int, need sbPerm) error {
 // Chdir is chdir(2) of path in the sandbox: a directory that the code may
 // list. It is for a process that is the code's (sandboxOwnProcess). A relative
 // path that another thread resolves meanwhile starts at one of the two
-// directories, and is walked in the entries like any other.
+// directories, and is walked in the entries like any other. The path of the
+// working directory changes nothing: a helper process of multiprocessing goes
+// to that of its program, where it is.
 func (sb *Sandbox) Chdir(path string) error {
+	if wd, err := unix.Getwd(); err == nil && path == wd {
+		return nil
+	}
 	fd, err := sb.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err

@@ -48,6 +48,9 @@ type CommandConfinement struct {
 	// Own are directories that the interpreter reads for itself, and its
 	// code cannot.
 	Own []string
+	// Temp is AOTRoot.Temp of package vm, the directory in which the
+	// interpreter makes files that it removes at once, or "".
+	Temp string
 	// Environ is the environment of the new process.
 	Environ []string
 	// Payload is for the new process (ResumeCommand), and Secret too: no other

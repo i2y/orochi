@@ -7,3 +7,5 @@ package vm
 type programOpened struct{}
 
 func fileDevice(path string) uint64 { return 0 }
+
+func fdInherits(fd int) bool { return false }

@@ -56,6 +56,7 @@ type programFiles struct {
 	// clean and base are the cleaned path and its last element.
 	clean, base string
 	dev         uint64 // the device that the executable is on
+	temp        string // the directory for unlinkedFile
 
 	mu sync.Mutex
 	// opened has the descriptors that open gave, by their numbers, for
@@ -96,6 +97,11 @@ func (p *programFiles) below(name string) (rest string, ok bool) {
 		}
 	}
 }
+
+// programTempName is the pattern (os.CreateTemp) of the names that the files of
+// unlinkedFile have for a moment. The profile of a confined program allows the
+// names of this pattern (confine_darwin.go).
+const programTempName = "orochi-program-*"
 
 // The errors of find.
 var (

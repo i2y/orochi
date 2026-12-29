@@ -53,6 +53,9 @@ type CommandPaths struct {
 	Startup string
 }
 
+// SitePackages is CommandPaths.SitePackages.
+var SitePackages = "lib/python" + strconv.Itoa(PY_MAJOR_VERSION) + "." + strconv.Itoa(PY_MINOR_VERSION) + "/site-packages"
+
 // Py_CommandPaths returns the CommandPaths of the command line args, and
 // nil and the exit status when the command line ends the command (--version,
 // or an option that does not exist): it has written what there is to say.
@@ -98,7 +101,7 @@ func commandPaths(runtime *_PyRuntimeState, config *PyConfig) *CommandPaths {
 		Executable:   encode(config.Executable),
 		Prefixes:     []string{encode(config.Prefix), encode(config.ExecPrefix)},
 		BasePrefixes: []string{encode(config.BasePrefix), encode(config.BaseExecPrefix)},
-		SitePackages: "lib/python" + strconv.Itoa(PY_MAJOR_VERSION) + "." + strconv.Itoa(PY_MINOR_VERSION) + "/site-packages",
+		SitePackages: SitePackages,
 		Site:         config.SiteImport != 0,
 		UserSite:     config.UserSiteDirectory != 0,
 		Script:       encode(config.RunFilename),

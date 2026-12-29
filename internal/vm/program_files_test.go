@@ -70,9 +70,9 @@ func TestAnonymousFile(t *testing.T) {
 	t.Setenv("TMPDIR", dir)
 	at := time.Unix(1700000001, 0)
 	data := []byte(strings.Repeat("data", 50000))
-	for name, open := range map[string]func([]byte, time.Time) (int, error){"anonymousFile": anonymousFile, "unlinkedFile": unlinkedFile} {
+	for name, open := range map[string]func(string, []byte, time.Time) (int, error){"anonymousFile": anonymousFile, "unlinkedFile": unlinkedFile} {
 		for _, data := range [][]byte{data, nil} {
-			fd, err := open(data, at)
+			fd, err := open("", data, at)
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}
@@ -97,7 +97,7 @@ func TestAnonymousFile(t *testing.T) {
 		t.Errorf("files are left: %v, %v", left, err)
 	}
 	t.Setenv("TMPDIR", dir+"/missing")
-	if _, err := unlinkedFile(data, at); err != unix.ENOENT {
+	if _, err := unlinkedFile("", data, at); err != unix.ENOENT {
 		t.Errorf("without a directory for temporary files: %v", err)
 	}
 }

@@ -203,7 +203,7 @@ func (p *programFiles) open(file string, info fs.FileInfo) (int, error) {
 			return -1, unix.EIO
 		}
 	}
-	fd, err := anonymousFile(data, info.ModTime())
+	fd, err := anonymousFile(p.temp, data, info.ModTime())
 	if err != nil {
 		return -1, err
 	}

@@ -1,30 +1,23 @@
 package command
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
 
-	"github.com/i2y/orochi/internal/hostapi"
+	"github.com/i2y/orochi/internal/progsandbox"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
 
 // The sandbox of a program that the command runs: orochi --allow-read data
-// app.py and the other flags of sandboxFlags.
-//
-// The command starts twice. The first process reads the command line, finds
-// what the program may read without being asked for it (sandboxPolicy), and
-// executes itself again, as the same process: with the environment that the
-// program may see and no other, and confined by the operating system
-// (hostapi.ConfineCommand). The second makes the interpreter with a sandbox
-// that holds from its first line. No code but orochi's own runs before that.
+// app.py and the other flags of sandboxFlags. The command finds what the
+// program may read without being asked for it (newSandboxState), and package
+// progsandbox does the rest.
 
 // sandboxFlags are the flags of the command's sandbox.
 type sandboxFlags struct {
@@ -156,43 +149,6 @@ func parseSandboxFlags(args []string) (*sandboxFlags, []string, error) {
 	return &flags, rest, nil
 }
 
-// sandboxState is what the first process hands the second.
-type sandboxState struct {
-	Args     []string `json:"args"` // the command line of python3
-	OrigArgs []string `json:"orig_args"`
-	Code     []string `json:"code,omitempty"`
-	Read     []string `json:"read,omitempty"`
-	Write    []string `json:"write,omitempty"`
-	Net      []string `json:"net,omitempty"`
-	Exec     bool     `json:"exec,omitempty"`
-	Log      bool     `json:"log,omitempty"`
-	CacheDir string   `json:"cache_dir,omitempty"`
-	// Search is where the interpreter looks for the standard library and the
-	// packages, and Above the directories above the entries, the program, the
-	// working directory and the home directory. Code that resolves a path
-	// (os.path.realpath) or makes sure that a directory is there (os.makedirs)
-	// asks about each directory on the way: the log does not tell of that, let
-	// alone advise to allow all that is in them.
-	Search []string `json:"search,omitempty"`
-	Above  []string `json:"above,omitempty"`
-
-	// files are vm.SandboxConfig.HostFiles, which go beside the rest
-	// (CommandConfinement.Secret).
-	files map[string][]byte
-}
-
-// config is the sandbox of the interpreter.
-func (s *sandboxState) config() vm.SandboxConfig {
-	cfg := vm.SandboxConfig{
-		Code: s.Code, Read: s.Read, Write: s.Write, Net: s.Net, Exec: s.Exec,
-		OwnProcess: true, PrivateNames: true, HostFiles: s.files,
-	}
-	if s.Log {
-		cfg.Refused = newRefusalLog(os.Stderr, append(s.Search, s.Above...)).refused
-	}
-	return cfg
-}
-
 // sandboxFail ends the command before the program has started.
 func sandboxFail(err error) {
 	fmt.Fprintf(os.Stderr, "orochi: %v\n", err)
@@ -203,9 +159,8 @@ func sandboxFail(err error) {
 // not return.
 func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 	if runtime.GOOS == "windows" {
-		sandboxFail(errors.New("the sandbox is not implemented on Windows"))
+		sandboxFail(progsandbox.ErrWindows)
 	}
-	environ := os.Environ()
 	paths, status := vm.Py_CommandPaths(args, os.Stdin, os.Stdout, os.Stderr, stdlib.FS, cacheDir)
 	if paths == nil {
 		os.Exit(status)
@@ -215,14 +170,8 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 		sandboxFail(err)
 	}
 	if paths.Module == "orochi.serve" {
-		if state.files, err = serverFiles(paths.Args); err != nil {
+		if state.Files, err = serverFiles(paths.Args); err != nil {
 			sandboxFail(err)
-		}
-	}
-	known := []string{sandboxAbs(""), sandboxAbs(paths.Script), sandboxHome(os.Getenv), os.Getenv("HOME")}
-	for _, path := range append(append(known, state.Read...), state.Write...) {
-		if real, err := filepath.EvalSymlinks(path); err == nil && filepath.IsAbs(path) {
-			state.Above = append(state.Above, filepath.Dir(path), filepath.Dir(real))
 		}
 	}
 	state.OrigArgs = os.Args
@@ -234,77 +183,11 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 	}
 	state.CacheDir = cacheDir
 	state.Search = append(append(append(state.Search, paths.SearchPath...), paths.Prefixes...), paths.BasePrefixes...)
-	environ, withheld := sandboxEnviron(environ, flags.env)
-	if flags.log && len(withheld) > 0 {
-		fmt.Fprintf(os.Stderr, "orochi: sandbox: the program does not see these environment variables (--allow-env NAME): %s\n", strings.Join(withheld, " "))
-	}
-	// The errors of the entries first, with the names of the flags.
-	sb, err := vm.NewSandbox(state.config())
-	if err != nil {
-		sandboxFail(err)
-	}
-	sb.Release()
-	payload, err := json.Marshal(state)
-	if err != nil {
-		sandboxFail(err)
-	}
-	c := state.confinement(environ)
-	c.Payload = payload
-	if len(state.files) != 0 {
-		if c.Secret, err = json.Marshal(state.files); err != nil {
-			sandboxFail(err)
-		}
-	}
-	if flags.noConfine {
-		err = hostapi.RestartCommand(c)
-	} else {
-		err = hostapi.ConfineCommand(c)
-		if err != nil {
-			err = fmt.Errorf("the operating system cannot confine the program: %w\n(--confine none leaves this out: the program is then held by the checks of the interpreter alone)", err)
-		}
+	err = state.Start(paths.Script, flags.env, flags.noConfine)
+	if !flags.noConfine && errors.Is(err, progsandbox.ErrNotConfined) {
+		err = fmt.Errorf("%w\n(--confine none leaves this out: the program is then held by the checks of the interpreter alone)", err)
 	}
 	sandboxFail(err)
-}
-
-// confinement is what the operating system is to confine the process to.
-func (s *sandboxState) confinement(environ []string) hostapi.CommandConfinement {
-	c := hostapi.CommandConfinement{
-		Code: s.Code, Read: s.Read, Write: s.Write, Net: len(s.Net) != 0, Exec: s.Exec,
-		Environ: environ,
-	}
-	if s.CacheDir != "" {
-		// The interpreter's own cache of the standard library.
-		c.Own = append(c.Own, s.CacheDir)
-	}
-	return c
-}
-
-// resumeSandboxed is the second process: it returns the sandbox of the
-// interpreter and the state, or nil when this process is no second one.
-func resumeSandboxed() (*vm.Sandbox, *sandboxState) {
-	var state sandboxState
-	ok, err := hostapi.ResumeCommand(func(payload, secret []byte) (hostapi.CommandConfinement, error) {
-		if err := json.Unmarshal(payload, &state); err != nil {
-			return hostapi.CommandConfinement{}, err
-		}
-		if len(secret) != 0 {
-			if err := json.Unmarshal(secret, &state.files); err != nil {
-				return hostapi.CommandConfinement{}, err
-			}
-		}
-		return state.confinement(nil), nil
-	})
-	if err != nil {
-		sandboxFail(fmt.Errorf("the sandbox of the program: %w", err))
-	}
-	if !ok {
-		return nil, nil
-	}
-	sb, err := vm.NewSandbox(state.config())
-	if err != nil {
-		sandboxFail(err)
-	}
-	return sb, &state
 }
 
 // newSandboxState adds to the entries of flags what the program needs in any
@@ -313,22 +196,22 @@ func resumeSandboxed() (*vm.Sandbox, *sandboxState) {
 // own directory and of PYTHONPATH. Of those directories, but for one of
 // PYTHONPATH in which packages are installed, it may read the files of code
 // only: settings and secrets often lie beside a program (.env).
-func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(string) string) (*sandboxState, error) {
+func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(string) string) (*progsandbox.State, error) {
 	switch paths.Module {
 	case "orochi.install", "orochi.sync":
 		// Their Go code reaches files and the network past the sandbox, which
 		// refuses it (internal/installer).
 		return nil, fmt.Errorf("-m %s does not run in the sandbox", paths.Module)
 	}
-	s := &sandboxState{Net: flags.net, Exec: flags.exec, Log: flags.log}
+	s := &progsandbox.State{Net: flags.net, Exec: flags.exec, Log: flags.log}
 	var err error
-	if s.Read, err = sandboxEntries("--allow-read", flags.read); err != nil {
+	if s.Read, err = progsandbox.Entries("--allow-read", flags.read); err != nil {
 		return nil, err
 	}
-	if s.Write, err = sandboxEntries("--allow-write", flags.write); err != nil {
+	if s.Write, err = progsandbox.Entries("--allow-write", flags.write); err != nil {
 		return nil, err
 	}
-	home := sandboxHome(getenv)
+	home := progsandbox.Home(getenv)
 	// What the flags give decides over what the program has anyway: a
 	// directory of packages below one of --allow-write can be written.
 	explicit := append(append([]string(nil), s.Read...), s.Write...)
@@ -339,7 +222,7 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 	}
 	given := func(real string) bool {
 		for _, dir := range explicit {
-			if sandboxHolds(dir, real) {
+			if progsandbox.Holds(dir, real) {
 				return true
 			}
 		}
@@ -348,7 +231,7 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 	// code allows the import of modules from path: from its files of code,
 	// or from path itself when that is an archive.
 	code := func(path string) {
-		real, err := filepath.EvalSymlinks(sandboxAbs(path))
+		real, err := filepath.EvalSymlinks(progsandbox.Abs(path))
 		if err != nil {
 			return
 		}
@@ -358,7 +241,7 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 		case st.Mode().IsRegular():
 			s.Read = append(s.Read, real)
 		case !st.IsDir():
-		case sandboxHolds(real, home):
+		case progsandbox.Holds(real, home):
 			// The home directory, or one above it: too much to open for a
 			// script that lies there.
 			if s.Log {
@@ -372,7 +255,7 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 		if path == "" {
 			return
 		}
-		if real, err := filepath.EvalSymlinks(sandboxAbs(path)); err == nil && !sandboxHolds(real, home) && !given(real) {
+		if real, err := filepath.EvalSymlinks(progsandbox.Abs(path)); err == nil && !progsandbox.Holds(real, home) && !given(real) {
 			s.Read = append(s.Read, real)
 		}
 	}
@@ -394,31 +277,22 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 	}
 	pythonPath := map[string]bool{}
 	for _, p := range paths.PythonPath {
-		pythonPath[sandboxAbs(p)] = true
-		if installed, _ := filepath.Glob(filepath.Join(sandboxGlobQuote(sandboxAbs(p)), "*.dist-info")); len(installed) != 0 && !(paths.HasProgram && sandboxSame(p, paths.Program)) {
+		pythonPath[progsandbox.Abs(p)] = true
+		if installed, _ := filepath.Glob(filepath.Join(progsandbox.GlobQuote(progsandbox.Abs(p)), "*.dist-info")); len(installed) != 0 && !(paths.HasProgram && progsandbox.Same(p, paths.Program)) {
 			read(p) // the target of an installer (pip install --target)
 		} else {
 			code(p)
 		}
 	}
 	for _, p := range paths.SearchPath {
-		if !pythonPath[sandboxAbs(p)] {
+		if !pythonPath[progsandbox.Abs(p)] {
 			read(p)
 		}
 	}
 	read(paths.Startup)
-	// The description of the terminal, for the prompt.
-	if term := getenv("TERM"); term != "" && !strings.Contains(term, "/") {
-		dirs := append([]string{getenv("TERMINFO"), filepath.Join(home, ".terminfo")}, filepath.SplitList(getenv("TERMINFO_DIRS"))...)
-		for _, dir := range append(dirs, "/etc/terminfo", "/lib/terminfo", "/usr/lib/terminfo", "/usr/share/terminfo") {
-			for _, sub := range []string{term[:1], fmt.Sprintf("%02x", term[0])} {
-				file := filepath.Join(dir, sub, term)
-				if _, err := os.Stat(file); err == nil && filepath.IsAbs(dir) {
-					read(file)
-					code(dir) // to see that it is there
-				}
-			}
-		}
+	for file, dir := range progsandbox.Terminfo(getenv, home) {
+		read(file)
+		code(dir) // to see that it is there
 	}
 
 	// The installed packages, as the site module finds them.
@@ -490,62 +364,6 @@ func serverFiles(args []string) (map[string][]byte, error) {
 	return files, nil
 }
 
-// sandboxEntries makes the paths of the flag name absolute, and checks that
-// they are there.
-func sandboxEntries(name string, paths []string) ([]string, error) {
-	var out []string
-	for _, p := range paths {
-		abs := sandboxAbs(p)
-		if _, err := os.Stat(abs); err != nil {
-			return nil, fmt.Errorf("%s %s: %w", name, p, errors.Unwrap(err))
-		}
-		out = append(out, abs)
-	}
-	return out, nil
-}
-
-// sandboxAbs is p as an absolute path; "" is the working directory.
-func sandboxAbs(p string) string {
-	if abs, err := filepath.Abs(p); err == nil {
-		return abs
-	}
-	return p
-}
-
-// sandboxSame reports whether the paths p and q are of the same file.
-func sandboxSame(p, q string) bool {
-	a, err := os.Stat(sandboxAbs(p))
-	if err != nil {
-		return false
-	}
-	b, err := os.Stat(sandboxAbs(q))
-	return err == nil && os.SameFile(a, b)
-}
-
-// sandboxGlobQuote is p as a pattern of filepath.Glob that matches p alone.
-func sandboxGlobQuote(p string) string {
-	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(p)
-}
-
-// sandboxHome is the home directory of the user, without links, or "".
-func sandboxHome(getenv func(string) string) string {
-	home := getenv("HOME")
-	if home == "" {
-		if u, err := user.Current(); err == nil {
-			home = u.HomeDir
-		}
-	}
-	if real, err := filepath.EvalSymlinks(home); err == nil {
-		return real
-	}
-	return home
-}
-
-// sandboxHolds reports whether the directory dir is path or holds it.
-func sandboxHolds(dir, path string) bool {
-	return path != "" && (dir == "/" || path == dir || strings.HasPrefix(path, dir+"/"))
-}
-
 // sandboxSystemSite reports whether the virtual environment of pyvenv.cfg has
 // the packages of its base too, as the site module reads it.
 func sandboxSystemSite(cfg string) bool {
@@ -557,43 +375,6 @@ func sandboxSystemSite(cfg string) bool {
 		}
 	}
 	return system
-}
-
-// sandboxPlainEnv are the variables that every program sees: they say where
-// and how it runs, and hold no secret. Those of Go's runtime and of orochi
-// are for the process itself. The proxies (HTTP_PROXY) are not among them, as
-// their URLs can have a password.
-var sandboxPlainEnv = []string{
-	"PATH", "HOME", "USER", "LOGNAME", "SHELL", "PWD", "TMPDIR", "TZ",
-	"LANG", "LANGUAGE", "LC_*", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR",
-	"TERMINFO", "TERMINFO_DIRS", "COLUMNS", "LINES", "VIRTUAL_ENV", "PYTHON*", "__PYVENV_LAUNCHER__",
-	"GOGC", "GOMAXPROCS", "GOMEMLIMIT", "GOTRACEBACK", "GODEBUG", "OROCHI_*",
-}
-
-// sandboxEnviron returns the variables of environ that the program may see,
-// those of sandboxPlainEnv and of allowed, and the names of the others.
-func sandboxEnviron(environ, allowed []string) (visible, withheld []string) {
-	matches := func(name string) bool {
-		for _, list := range [][]string{sandboxPlainEnv, allowed} {
-			for _, pattern := range list {
-				prefix, wild := strings.CutSuffix(pattern, "*")
-				if name == pattern || wild && strings.HasPrefix(name, prefix) {
-					return true
-				}
-			}
-		}
-		return false
-	}
-	visible = []string{}
-	for _, kv := range environ {
-		name, _, _ := strings.Cut(kv, "=")
-		if matches(name) {
-			visible = append(visible, kv)
-		} else {
-			withheld = append(withheld, sandboxPrintable(name))
-		}
-	}
-	return visible, withheld
 }
 
 // writeSandboxUsage writes the error of the flags and their description.

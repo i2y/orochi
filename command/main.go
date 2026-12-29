@@ -26,6 +26,7 @@ import (
 	"github.com/i2y/orochi/internal/hostapi"
 	// The built-in module _orochi_install, of python -m orochi.install.
 	_ "github.com/i2y/orochi/internal/installer"
+	"github.com/i2y/orochi/internal/progsandbox"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -81,7 +82,10 @@ func Main(modules ...*orochi.Module) {
 	}
 	// The flags of the sandbox (sandbox.go), which python3 rejects too. The
 	// process that they start comes here again, and gets its sandbox.
-	sandbox, sandboxed := resumeSandboxed()
+	sandbox, sandboxed, err := progsandbox.Resume()
+	if err != nil {
+		sandboxFail(err)
+	}
 	if sandbox == nil {
 		flags, args, err := parseSandboxFlags(os.Args)
 		if err != nil {

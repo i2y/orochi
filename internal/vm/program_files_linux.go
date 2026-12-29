@@ -14,13 +14,14 @@ func setBirthtimespec(st *unix.Stat_t, t unix.Timespec) {}
 
 // anonymousFile returns a descriptor for reading of a new file without a
 // name, which holds data: one in memory, or, where the system refuses that
-// (an old kernel, a seccomp filter), an unlinked temporary file.
-func anonymousFile(data []byte, modTime time.Time) (int, error) {
+// (an old kernel, a seccomp filter), an unlinked temporary file. dir is
+// unlinkedFile's.
+func anonymousFile(dir string, data []byte, modTime time.Time) (int, error) {
 	fd, err := memoryFile(data, modTime)
 	if err == unix.EMFILE || err == unix.ENFILE || err == nil {
 		return fd, err
 	}
-	return unlinkedFile(data, modTime)
+	return unlinkedFile(dir, data, modTime)
 }
 
 func memoryFile(data []byte, modTime time.Time) (int, error) {

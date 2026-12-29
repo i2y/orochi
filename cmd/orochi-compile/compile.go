@@ -482,6 +482,9 @@ import (
 	if len(cfg.with) != 0 {
 		b.WriteString("\n\t// The extension modules of -with.\n" + gobuild.ExtensionImports(cfg.with))
 	}
+	if cfg.sandbox != nil {
+		b.WriteString("\n\t// It confines the process of the program (-sandbox).\n\t_ \"github.com/i2y/orochi\"\n")
+	}
 	b.WriteString(")\n")
 	args := strconv.Quote(prog.Entry)
 	for _, f := range folders {
@@ -502,6 +505,9 @@ func main() {
 `)
 	for k := range cfg.with {
 		fmt.Fprintf(&b, "\taotrt.Extend(%s.Module)\n", gobuild.ExtensionName(k))
+	}
+	if cfg.sandbox != nil {
+		fmt.Fprintf(&b, "\taotrt.Sandbox(%#v)\n", *cfg.sandbox)
 	}
 	fmt.Fprintf(&b, "\tstatus := aotrt.Main(stdlib.FS, files, %s)\n", args)
 	if cfg.counters {

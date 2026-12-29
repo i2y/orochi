@@ -189,6 +189,14 @@ func TestArgs(t *testing.T) {
 		{"-with", "example.com/x", "-report", "a.py"},
 		{"-with", "x", "-o", "app", "a.py"},
 		{"-data", "", "-o", "app", "a.py"},
+		{"-version", "-sandbox"},
+		{"-sandbox", "-report", "a.py"},
+		{"-allow-read", "in", "-out", "x", "a.py"},
+		{"-allow-read", "", "-o", "app", "a.py"},
+		{"-allow-net", "http://example.com", "-o", "app", "a.py"},
+		{"-allow-env", "A=1", "-o", "app", "a.py"},
+		{"-allow-exec=false", "-o", "app", "a.py"},
+		{"-confine", "system", "-o", "app", "a.py"},
 	} {
 		var stdout, stderr bytes.Buffer
 		if status := run(args, &stdout, &stderr, nil); status != 2 {

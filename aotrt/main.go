@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"strconv"
@@ -63,6 +64,24 @@ func Main(lib, files fs.FS, entry string, packages ...string) int {
 		}
 	}
 	vm.UseCFileDescriptors(runtimefds.Free)
+	cacheDir := ""
+	if userCacheDir, err := os.UserCacheDir(); err == nil {
+		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
+	}
+	run := func() int {
+		return vm.AOTMain(os.Args, os.Stdin, os.Stdout, os.Stderr, lib, cacheDir, files, entry, packages, added...)
+	}
+	if sandboxed != nil {
+		// The first process does not come back from here, but with an error.
+		sb, state, err := sandboxed(cacheDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "%s: %v\n", filepath.Base(os.Args[0]), err)
+			return 2
+		}
+		run = func() int {
+			return vm.AOTMainInSandbox(sb, state.Root, state.Args, os.Stdin, os.Stdout, os.Stderr, lib, state.CacheDir, files, entry, packages, added...)
+		}
+	}
 	vm.UseCSignalDefaults()
 	vm.UseCFileLimit()
 	if os.Getenv("GOGC") == "" {
@@ -87,11 +106,7 @@ func Main(lib, files fs.FS, entry string, packages ...string) int {
 		}
 		profile = f
 	}
-	cacheDir := ""
-	if userCacheDir, err := os.UserCacheDir(); err == nil {
-		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
-	}
-	status := vm.AOTMain(os.Args, os.Stdin, os.Stdout, os.Stderr, lib, cacheDir, files, entry, packages, added...)
+	status := run()
 	vm.PairStatsDump()
 	if profile != nil {
 		pprof.StopCPUProfile()

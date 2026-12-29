@@ -1,6 +1,8 @@
 package orochi
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,13 +42,28 @@ func init() {
 
 // commandPolicy is the policy of c.
 func commandPolicy(c hostapi.CommandConfinement) confinePolicy {
-	return confinePolicy{read: c.Read, write: c.Write, net: c.Net, exec: c.Exec, code: c.Code, own: c.Own, command: true}
+	return confinePolicy{read: c.Read, write: c.Write, net: c.Net, exec: c.Exec, code: c.Code, own: c.Own, temp: c.Temp, command: true}
 }
 
 // commandStageVar is the variable of the environment that has the
 // commandStage of the new process, where it does not go through the stage of
 // Linux's confinement. The new process unsets it before it runs any code.
 const commandStageVar = "OROCHI_COMMAND_STAGE"
+
+// commandConfinedVar is the variable of the environment by which a program that
+// starts itself, or the command, in a sandbox like its own tells the new process
+// that it is confined already, on a system that cannot confine a process twice:
+// it has the confinementID of the policy. A process that is told so wrongly has
+// the confinement that the one that started it has, and orochi's own checks.
+const commandConfinedVar = "OROCHI_CONFINED"
+
+// confinementID stands for the policy p. A confined process may not find out
+// what p.temp is, which has the files of any such process.
+func confinementID(p confinePolicy) string {
+	p.temp = ""
+	sum := sha256.Sum256([]byte(p.key()))
+	return hex.EncodeToString(sum[:])
+}
 
 type commandStage struct {
 	Confined bool            `json:"confined"`

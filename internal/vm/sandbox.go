@@ -247,6 +247,14 @@ func (sb *Sandbox) GrantStdio(streams ...any) {
 	}
 }
 
+// GrantFiles makes the descriptors fds the code's to use, as those that it
+// opens: another program gave them to the process for the code.
+func (sb *Sandbox) GrantFiles(fds []int) {
+	for _, fd := range fds {
+		sb.fds.add(fd)
+	}
+}
+
 // sandboxErrno returns the errno of err with sandboxErrnoFlag when the
 // sandbox refused, as posix_errno does.
 func sandboxErrno(err error) (int, bool) {

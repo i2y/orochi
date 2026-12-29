@@ -94,6 +94,18 @@
 // orochi-build puts it into the orochi command (cmd/orochi-build): the package
 // is one with a variable Module, the *orochi.Module.
 //
+// -sandbox and the -allow flags build a binary whose program always runs in a
+// sandbox: they are the flags of the orochi command with these names (see its
+// guide), as part of the binary. The command line of the binary is the
+// program's alone and cannot change them. The program can read its own files,
+// those in the binary, without a flag. A path that is not absolute is one in
+// the directory in which the binary is started, and one that begins with ~/ is
+// in the home directory of the user who starts it (quote it, or the shell puts
+// yours there); it must exist by then. Whoever starts the binary controls its
+// process: the sandbox protects them from the program, and not the program from
+// them. It works on darwin and linux; elsewhere such a binary ends with an
+// error.
+//
 // orochi-compile builds the binary with the go command, which must be on
 // PATH, and the environment it runs in: go build -mod=mod -trimpath, in a
 // temporary module that it removes afterwards, with the generated package,
@@ -144,6 +156,12 @@
 //		put the extension module written in Go that the package has into
 //		the binary of -o: its import path, with @version or without, or
 //		its directory (./fastgeo); the flag may be given more than once
+//	-sandbox, -allow-read path, -allow-write path, -allow-net host[:port],
+//	-allow-env name, -allow-exec, -sandbox-log, -confine none
+//		run the program of -o in a sandbox that allows what the flags say
+//		and nothing more, as these flags of the orochi command do; each
+//		of the -allow flags implies -sandbox, and all but -allow-exec may
+//		be given more than once
 //	-orochi dir
 //		build the binary with the checkout of github.com/i2y/orochi in
 //		dir, by a replace directive: the checkout that orochi-compile was
@@ -176,6 +194,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/i2y/orochi/aotrt"
 	"github.com/i2y/orochi/internal/gobuild"
 )
 
@@ -195,6 +214,7 @@ type config struct {
 	paths    []string             // -path, in the order of the command line
 	data     []string             // -data
 	with     []*gobuild.Extension // -with
+	sandbox  *aotrt.Permissions   // -sandbox, -allow-read and the like, or nil
 
 	// printVersion is -version: print the version and do nothing else.
 	printVersion bool
@@ -225,7 +245,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 	flags.Usage = func() {
 		fmt.Fprintln(stderr, "usage: orochi-compile -report app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -out dir [-pkg name] [-counters] app.py")
-		fmt.Fprintln(stderr, "       orochi-compile -o file [-path dir]... [-data files]... [-with package]... [-orochi dir] [-work] [-counters] app.py")
+		fmt.Fprintln(stderr, "       orochi-compile -o file [-path dir]... [-data files]... [-with package]... [-sandbox] [-allow-...]... [-orochi dir] [-work] [-counters] app.py")
 		fmt.Fprintln(stderr, "       orochi-compile -record file app.py [args...]")
 		fmt.Fprintln(stderr, "       orochi-compile -version")
 		flags.PrintDefaults()
@@ -257,6 +277,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		withs = append(withs, arg)
 		return nil
 	})
+	sandboxFlags(flags, &cfg.sandbox)
 	flags.BoolVar(&cfg.printVersion, "version", false, "print the version of orochi-compile and exit")
 	var positional []string
 	for {
@@ -276,7 +297,7 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		}
 	}
 	if cfg.printVersion {
-		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters || cfg.record != "" || cfg.types != "" || cfg.paths != nil || cfg.data != nil || withs != nil {
+		if len(positional) != 0 || cfg.report || cfg.out != "" || cfg.binary != "" || cfg.pkg != "" || cfg.orochi != "" || cfg.work || cfg.counters || cfg.record != "" || cfg.types != "" || cfg.paths != nil || cfg.data != nil || withs != nil || cfg.sandbox != nil {
 			return nil, errors.New("-version takes no other flags and no script")
 		}
 		return cfg, nil
@@ -302,6 +323,8 @@ func parseArgs(args []string, stderr io.Writer) (*config, error) {
 		return nil, errors.New("-path is for the build of -o")
 	case cfg.data != nil && cfg.binary == "":
 		return nil, errors.New("-data is for the build of -o")
+	case cfg.sandbox != nil && cfg.binary == "":
+		return nil, errors.New("-sandbox and the -allow flags are for the build of -o")
 	case withs != nil && cfg.binary == "":
 		return nil, errors.New("-with is for the build of -o")
 	case cfg.counters && cfg.binary == "" && cfg.out == "":

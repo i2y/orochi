@@ -1,4 +1,4 @@
-package command
+package progsandbox
 
 import (
 	"fmt"
@@ -19,7 +19,7 @@ type refusalLog struct {
 	w    io.Writer
 	seen map[string]bool
 	full bool
-	// search is sandboxState.Search.
+	// search is State.Search.
 	search []string
 }
 
@@ -38,7 +38,7 @@ func (l *refusalLog) ordinary(r vm.SandboxRefusal) bool {
 	switch r.Kind {
 	case vm.SandboxRefusedRead:
 		for _, p := range l.search {
-			if sandboxHolds(r.What, p) {
+			if Holds(r.What, p) {
 				return true
 			}
 		}
@@ -68,17 +68,17 @@ func (l *refusalLog) refused(r vm.SandboxRefusal) {
 }
 
 func refusalText(r vm.SandboxRefusal) string {
-	what := sandboxPrintable(r.What)
+	what := printable(r.What)
 	switch r.Kind {
 	case vm.SandboxRefusedRead:
-		return fmt.Sprintf("refused to read %s; allow it with --allow-read %s", what, sandboxQuote(what))
+		return fmt.Sprintf("refused to read %s; allow it with --allow-read %s", what, quote(what))
 	case vm.SandboxRefusedWrite:
 		return fmt.Sprintf("refused to write %s; allow it with --allow-write and this path, or a directory that holds it", what)
 	case vm.SandboxRefusedNet:
 		if what == "" {
 			return "refused a socket; allow the hosts that the program needs with --allow-net HOST:PORT"
 		}
-		return fmt.Sprintf("refused to reach %s; allow it with --allow-net %s", what, sandboxQuote(what))
+		return fmt.Sprintf("refused to reach %s; allow it with --allow-net %s", what, quote(what))
 	case vm.SandboxRefusedExec:
 		if what == "" {
 			return "refused to start a program; allow it with --allow-exec"
@@ -88,9 +88,9 @@ func refusalText(r vm.SandboxRefusal) string {
 	return "refused an operation on other processes or on the whole system, which a sandbox never allows"
 }
 
-// sandboxPrintable is s without the characters that a terminal acts on, and
+// printable is s without the characters that a terminal acts on, and
 // not longer than a path can be of use.
-func sandboxPrintable(s string) string {
+func printable(s string) string {
 	const most = 1024
 	if len(s) > most {
 		s = s[:most] + "..."
@@ -103,8 +103,8 @@ func sandboxPrintable(s string) string {
 	}, s)
 }
 
-// sandboxQuote is s as a word of the shell.
-func sandboxQuote(s string) string {
+// quote is s as a word of the shell.
+func quote(s string) string {
 	plain := func(r rune) bool {
 		return unicode.IsLetter(r) || unicode.IsDigit(r) || strings.ContainsRune("/._-:[]@%+,", r)
 	}

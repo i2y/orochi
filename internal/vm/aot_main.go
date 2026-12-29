@@ -50,7 +50,9 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -69,6 +71,9 @@ type aotProgram struct {
 
 	// root is the path at which the run shows files: the executable's.
 	root string
+
+	// temp is AOTRoot.Temp.
+	temp string
 
 	// argv is the command line of the run, sys.orig_argv, which is
 	// sys.argv but for argv[0], the path of the executable
@@ -185,24 +190,62 @@ func isDecimal(s string) bool {
 // cacheDir and extensions are as for Py_BytesMainWithEmbeddedStdlib. See the
 // top of the file for how the run shows the files.
 func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string, packages []string, extensions ...BuiltinModule) int {
-	argv0, root := aotProgramPath(args)
-	args = frozenHelperArgs(args)
-	helper := multiprocessingHelper(args)
-	if helper == mpForkserver {
-		// The server forks a process for each task: os.fork is missing.
+	root := AOTProgramRoot(args)
+	if message := AOTRefuses(args); message != "" {
 		if stderr != nil {
-			io.WriteString(stderr, argv0+": the forkserver start method of multiprocessing needs os.fork, which orochi does not have: use the spawn start method\n")
+			io.WriteString(stderr, root.Argv0+": "+message+"\n")
 		}
 		return 1
 	}
-	if helper == mpNone {
-		if message := aotSelfStart(args); message != "" {
-			if stderr != nil {
-				io.WriteString(stderr, argv0+": "+message+"\n")
-			}
-			return 1
+	return AOTMainInSandbox(nil, root, args, stdin, stdout, stderr, library, cacheDir, program, entry, packages, extensions...)
+}
+
+// AOTRefuses returns the message with which a binary with the command line args
+// ends in place of running its program, or "" when it runs it.
+func AOTRefuses(args []string) string {
+	args = frozenHelperArgs(args)
+	switch multiprocessingHelper(args) {
+	case mpForkserver:
+		// The server forks a process for each task: os.fork is missing.
+		return "the forkserver start method of multiprocessing needs os.fork, which orochi does not have: use the spawn start method"
+	case mpNone:
+		return aotSelfStart(args)
+	}
+	return ""
+}
+
+// AOTHelperFiles returns the descriptors, besides the standard streams, that a
+// binary with the command line args was started with when it is a helper process
+// of multiprocessing: the pipes and what else the program that started it has
+// given it, by numbers that it writes into the pipe.
+func AOTHelperFiles(args []string) []int {
+	if multiprocessingHelper(frozenHelperArgs(args)) == mpNone {
+		return nil
+	}
+	dir, err := os.Open("/dev/fd")
+	if err != nil {
+		return nil
+	}
+	defer dir.Close()
+	names, _ := dir.Readdirnames(-1) // a confined process may not examine them
+	var fds []int
+	for _, name := range names {
+		// Those that this process opened itself are closed on exec.
+		if fd, err := strconv.Atoi(name); err == nil && fd > 2 && fdInherits(fd) {
+			fds = append(fds, fd)
 		}
 	}
+	return fds
+}
+
+// AOTMainInSandbox is AOTMain for a process that confined itself for the
+// program (package progsandbox), whose sandbox is sb, or nil for none: the
+// process that started it has called AOTRefuses and AOTProgramRoot, as this
+// one may not look for the answers.
+func AOTMainInSandbox(sb *Sandbox, at AOTRoot, args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string, packages []string, extensions ...BuiltinModule) int {
+	argv0, root := at.Argv0, at.Path
+	args = frozenHelperArgs(args)
+	helper := multiprocessingHelper(args)
 	argv := slices.Clone(args)
 	if len(argv) > 0 {
 		argv[0] = argv0
@@ -216,14 +259,35 @@ func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library f
 		UseBytesArgv: 1,
 		BytesArgv:    argv,
 		WcharArgv:    nil}
-	return pymainMainEmbedded(&_args, stdin, stdout, stderr, nil, library, cacheDir, &aotProgram{
+	setUp := func(runtime *_PyRuntimeState) { runtime.commandSandbox = sb }
+	return pymainMainSetUp(setUp, &_args, stdin, stdout, stderr, nil, library, cacheDir, &aotProgram{
 		files:    program,
 		entry:    entry,
 		packages: packages,
 		root:     root,
+		temp:     at.Temp,
 		argv:     slices.Clone(args),
 		helper:   helper,
 	}, extensions...)
+}
+
+// An AOTRoot says where the files of a binary's program are.
+type AOTRoot struct {
+	Argv0 string // sys.argv[0] of the run
+	Path  string // the program's root
+	Temp  string // where the interpreter can make the files of unlinkedFile, or ""
+}
+
+// AOTProgramRoot returns the AOTRoot of the command line args.
+func AOTProgramRoot(args []string) AOTRoot {
+	argv0, root := aotProgramPath(args)
+	return AOTRoot{Argv0: argv0, Path: root}
+}
+
+// AOTTempFiles is a regular expression for the paths of the files that a run
+// whose AOTRoot.Temp is dir makes in it, and removes at once.
+func AOTTempFiles(dir string) string {
+	return "^" + regexp.QuoteMeta(dir+"/") + strings.ReplaceAll(programTempName, "*", "[0-9]+") + "$"
 }
 
 // aotProgramPath returns sys.argv[0] of the run of the command line args,
@@ -293,6 +357,7 @@ func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
 	config.EmbeddedProgramEntry = program.entry
 	config.EmbeddedProgramPackages = program.packages
 	config.programFiles = newProgramFiles(program.files, program.root)
+	config.programFiles.temp = program.temp
 	if program.helper != mpNone {
 		return
 	}

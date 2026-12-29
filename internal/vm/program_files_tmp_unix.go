@@ -11,10 +11,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// unlinkedFile returns a descriptor for reading of a new file in the
-// directory for temporary files, which holds data and has no name anymore.
-func unlinkedFile(data []byte, modTime time.Time) (int, error) {
-	f, err := os.CreateTemp("", "orochi-*")
+// unlinkedFile returns a descriptor for reading of a new file in the directory
+// dir, "" for that for temporary files, which holds data and has no name
+// anymore.
+func unlinkedFile(dir string, data []byte, modTime time.Time) (int, error) {
+	f, err := os.CreateTemp(dir, programTempName)
 	if err != nil {
 		return -1, errnoOf(err)
 	}
@@ -51,6 +52,13 @@ func unlinkedFile(data []byte, modTime time.Time) (int, error) {
 	tv := unix.NsecToTimeval(modTime.UnixNano())
 	unix.Futimes(int(f.Fd()), []unix.Timeval{tv, tv})
 	return fd, nil
+}
+
+// fdInherits reports whether the descriptor fd is open and stays so in a program
+// that this process executes.
+func fdInherits(fd int) bool {
+	flags, err := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+	return err == nil && flags&unix.FD_CLOEXEC == 0
 }
 
 // errnoOf returns the error number in err, or EIO.
