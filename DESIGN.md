@@ -874,6 +874,13 @@ This section follows Ekuma's approach where Go and Python allow it.
   (`TestSortKeepsNothingAliveSameAsCPython`); allocating the state for each sort had been two
   thirds of a sort of ten items. `sorted()` calls `list_sort` on its fresh list directly, as
   nothing can replace `sort` on an exact list.
+- A sort of 16 or more ints, floats, strs, or tuples of these, in no order, does not compare them
+  in pairs: `internal/vm/listsort_words.go` turns the keys into words of 64 bits with the same
+  order and sorts these, by their digits when there are many. A stable sort has one result,
+  whatever the way to it, and no comparison of these keys runs Python code. A few neighbours tell
+  whether the list is in some order already; that one, and all other keys, go to C's merge sort.
+  On an Apple M4 Max 100,000 random ints take 0.4 ms (CPython: 8.6), strs of up to eight characters
+  1.7 ms (12), pairs of a str and an int 1.9 ms (21).
 - In a comprehension copy propagation drops the register copy before `ListAppend`, `SetAdd` and
   `MapAdd`, which only read their operands (`copyScalarReadFields`).
 - `LOAD_SUPER_ATTR` follows CPython's specializations: when the global `super` is the built-in

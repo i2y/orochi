@@ -2754,6 +2754,11 @@ func list_sort_with(ts *ThreadState, ms *MergeState, self *ListObject, keyfunc V
 		lo.values = saved_ob_item
 	}
 
+	if sortByWords(ts, saved_ob_item, keys, reverse != 0) { // orochi: see listsort_words.go
+		reverse = 0
+		goto succeed
+	}
+
 	/* The pre-sort check: here's where we decide which compare function to use.
 	 * How much optimization is safe? We test for homogeneity with respect to
 	 * several properties that are expensive to check at compare-time, and

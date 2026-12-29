@@ -236,7 +236,7 @@ func PyInterpreterState_DropStartCaches(ts *ThreadState) {
 	if len(interp.youngCaches) == 0 {
 		interp.youngCaches = nil
 	}
-	ts.sortState = nil
+	ts.sortState, ts.wordSort = nil, nil
 	python_sweep_thread_frames(ts)
 	if threadChunks.recycle(ts) {
 		ts.datastack, ts.spareChunk = nil, nil

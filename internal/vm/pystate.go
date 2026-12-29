@@ -667,6 +667,8 @@ type ThreadState struct {
 	// sortState is the MergeState that the thread's next list.sort uses
 	// (list_sort_impl).
 	sortState *MergeState
+	// wordSort is the state of the thread's next sort by words.
+	wordSort *wordSort
 
 	// asyncioRunningLoop and asyncioRunningTask are the running loop and
 	// task of this thread, and asyncioTasksHead its registered asyncio
