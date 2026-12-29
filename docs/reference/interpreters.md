@@ -50,7 +50,7 @@ are those of that day.
 
 | | Sandbox | Time limit | Memory limit |
 |---|---|---|---|
-| **orochi** | [`Options.Sandbox`](../guide/safety.md#the-sandbox) allows reading and writing under given paths, connections to given hosts and starting programs; the rest raises `PermissionError`. Audit hooks can veto events | a `context.Context`, or a budget of steps that stops the code at the same step every time | for the whole process; for one session in a [child process](../guide/agents.md#a-process-for-each-session), which the operating system confines too |
+| **orochi** | [`Options.Sandbox`](../guide/safety.md#the-sandbox) allows reading and writing under given paths, connections to given hosts and starting programs; the rest raises `PermissionError`. The command has [the same as flags](../guide/command.md#run-a-program-in-a-sandbox), for a whole program. Audit hooks can veto events | a `context.Context`, or a budget of steps that stops the code at the same step every time | for the whole process; for one session in a [child process](../guide/agents.md#a-process-for-each-session), which the operating system confines too |
 | go-python | none of the host's by default: files, the environment, the standard streams, name lookups, connections and starting programs are granted one by one | a `context.Context` | for each instance (`MaxMemoryBytes`) |
 | PyPy | a prototype, which needs a build of its own | not documented | not documented |
 | GraalPy | GraalVM's polyglot sandbox, in Java programs | not documented | not documented |
