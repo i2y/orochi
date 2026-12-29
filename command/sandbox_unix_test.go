@@ -535,7 +535,11 @@ _evil()
 		if err := os.MkdirAll(filepath.Join(root, "venv/bin"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Symlink(self, filepath.Join(root, "venv/bin/python")); err != nil {
+		// As venv makes them: python is a link to the link beside it.
+		if err := os.Symlink(self, filepath.Join(root, "venv/bin/orochi")); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("orochi", filepath.Join(root, "venv/bin/python")); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Symlink("venv", filepath.Join(root, "linked")); err != nil {

@@ -131,7 +131,17 @@ func (m sbMeta) add(path string) {
 		return
 	}
 	for _, d := range append(pathAncestors(abs), abs) {
-		m[sbLinkPath(d)] = true
+		p := sbLinkPath(d)
+		if target, err := os.Readlink(p); err == nil && !m[p] {
+			// It can name another link, as python in a virtual environment
+			// names orochi beside it, which is a link to the program.
+			m[p] = true
+			if !filepath.IsAbs(target) {
+				target = filepath.Join(filepath.Dir(p), target)
+			}
+			m.add(target)
+		}
+		m[p] = true
 		if r, err := filepath.EvalSymlinks(d); err == nil {
 			m[r] = true
 			for _, a := range pathAncestors(r) {
