@@ -378,7 +378,7 @@ func writeStderr(s string) { os.Stderr.WriteString(s) }
 
 // PyErr_NoMemory raises MemoryError and returns NULL.
 func PyErr_NoMemory(ts *ThreadState) Value {
-	mem_raised(ts)
+	mem_refused(ts)
 	PyErr_SetNone(ts, PyExc_MemoryError)
 	return NULL
 }

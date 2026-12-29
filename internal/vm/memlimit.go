@@ -243,6 +243,26 @@ func mem_raised(ts *ThreadState) {
 	ts.memoryRest = memoryRest
 }
 
+// mem_refused is mem_raised for an allocation that fails (PyErr_NoMemory). While the
+// memory is over the limit it asks for the MemoryError of a check too, as the
+// collections of mem_reserve do not (mem_cycle), and they leave Go hardly a reason for
+// others: a program that drops the errors and grows by small blocks would go past the
+// limit.
+func mem_refused(ts *ThreadState) {
+	mem_raised(ts)
+	if memOver.Load() && memLimit.Load() != noMemoryLimit {
+		_Py_set_eval_breaker_bit(ts, _PY_MEMORY_BIT)
+		ts.visitsLook.Store(true)
+	}
+}
+
+// mem_fail raises the MemoryError of a check and returns -1.
+func mem_fail(ts *ThreadState) int {
+	mem_raised(ts)
+	PyErr_SetNone(ts, PyExc_MemoryError)
+	return -1
+}
+
 // mem_rests reports whether a check with _PY_MEMORY_BIT belongs to the rest of ts: it
 // leaves the bit to a later one.
 func mem_rests(ts *ThreadState) bool {
@@ -265,8 +285,7 @@ func _PyMem_HandleBit(ts *ThreadState) int {
 	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
 	ts.memoryVisits, ts.memoryWaits = 0, 0
 	if _PyMem_OverLimit() {
-		PyErr_NoMemory(ts)
-		return -1
+		return mem_fail(ts)
 	}
 	return 0
 }
@@ -448,8 +467,7 @@ func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
 				ts.visitsLook.Store(true)
 				return 0
 			}
-			PyErr_NoMemory(ts)
-			return -1
+			return mem_fail(ts)
 		}
 	}
 }

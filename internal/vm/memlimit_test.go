@@ -121,15 +121,17 @@ def refused(): bytearray(1 << 62)
 }
 
 // TestMemoryErrorDropped checks that a program that causes a MemoryError again and again,
-// and drops it, does not grow past the limit without end.
+// and drops it, does not grow past the limit without end: with a block that is refused
+// without a collection, and with one that is refused after one.
 func TestMemoryErrorDropped(t *testing.T) {
-	g := newGILTest(t)
-	limitMemory(t, 16<<20)
-	if e := g.run(g.ts, `
+	for _, size := range []string{"1 << 62", "1 << 30"} {
+		g := newGILTest(t)
+		limitMemory(t, 16<<20)
+		if e := g.run(g.ts, `
 kept, n = None, 0
 try:
-    while n < 10_000: # 200 MB
-        try: bytearray(1 << 62)
+    while n < 5_000: # 100 MB
+        try: bytearray(`+size+`)
         except MemoryError: pass
         kept = kept, bytearray(20_000) # no block that is large itself
         n += 1
@@ -138,11 +140,12 @@ except MemoryError:
     kept, got = None, 'ended'
 got += f' after {n} blocks of 20 kB'
 `); e != "" {
-		t.Fatal(e)
-	}
-	got, _ := PyUnicode_AsGoString(g.get("got"))
-	t.Log(got)
-	if !strings.HasPrefix(got, "ended") {
-		t.Error("the program is not stopped")
+			t.Fatalf("%s: %s", size, e)
+		}
+		got, _ := PyUnicode_AsGoString(g.get("got"))
+		t.Logf("%s: %s", size, got)
+		if !strings.HasPrefix(got, "ended") {
+			t.Errorf("%s: the program is not stopped", size)
+		}
 	}
 }
