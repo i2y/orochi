@@ -79,10 +79,12 @@ A difference ends the process with a message that names the instruction and the 
 
 ## Continuous integration
 
-GitHub Actions runs the tests on every push to `main` and on every pull request:
+GitHub Actions runs the tests:
 
-- on Ubuntu 24.04 (x86-64);
-- on macOS 26 (arm64).
+- on Ubuntu 24.04 (x86-64) on every push to `main` and on every pull request;
+- on macOS 26 (arm64) once a day on `main`, and on every pull request.
+
+Before a release, `gh workflow run ci.yml --ref main` runs both for the commit that is released.
 
 Both build the CPython 3.15.3 that the tests compare with (`tools/build-cpython.sh`) and keep it in the cache of Actions. They also fetch uv (`tools/fetch-uv.sh`), which some tests of `orochi.sync` run; on your computer these tests use the uv on `PATH`, and skip without one.
 

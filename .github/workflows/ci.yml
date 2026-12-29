@@ -19,18 +19,25 @@ on:
       - '*.md'
       - .github/workflows/docs.yml
       - .github/workflows/release.yml
+  # The tests on macOS. GitHub often has no such machine for hours, so a push does
+  # not wait for them. Before a release both systems run:
+  #   gh workflow run ci.yml --ref main
+  schedule:
+    - cron: '17 18 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Each push has a run of its own, which does not wait for that of the push before.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: Format, vet and cross-build
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -74,7 +81,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26]
+        os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-24.04"]' || github.event_name == 'schedule' && '["macos-26"]' || '["ubuntu-24.04", "macos-26"]') }}
         # The tests of internal/vm take more than half of the time, one after
         # the other, so they run in two parts. The second one leaves out what
         # the first one runs, so that no test is in neither.
