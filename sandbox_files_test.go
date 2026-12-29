@@ -290,3 +290,111 @@ t('chmod', os.chmod, ROOT + '/a', 0o755)
 		t.Error("mkdir made the target of a link")
 	}
 }
+
+// TestSandboxWayBack checks that a path does not tell the code what there is
+// outside the entries: one that goes there and back with ".." has the same
+// outcome for a directory, a file, a link and for nothing. The ways back that
+// tell nothing work: from a directory above an entry, from the working
+// directory, and in the target of a link that the host made.
+func TestSandboxWayBack(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{"a/b/rw/in", "a/b/c", "a/dir/sub", "out/dir/sub", "links"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"a/b/rw/f", "a/file", "out/file"} {
+		if err := os.WriteFile(filepath.Join(root, f), []byte("text"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range map[string]string{
+		"a/link": "dir/sub", "out/link": "dir/sub", "a/dangling": "nowhere", "out/dangling": "nowhere",
+		"links/host": "../out/dir/../../a/b/rw", "links/a": "../a/b", "a/b/rw/in/up": "../../../../a/b/rw/f",
+	} {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wd, err = filepath.EvalSymlinks(wd); err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(wd, real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{root, real, rel} {
+		got := runSandboxed(t, Sandbox{Write: []string{filepath.Join(real, "a", "b", "rw")}}, nil,
+			map[string]string{"ROOT": root, "WD": filepath.Base(wd)}, `
+import shutil
+RW = ROOT + '/a/b/rw'
+
+def outcome(f, *args):
+    try:
+        return 'ok ' + type(f(*args)).__name__
+    except OSError as e:
+        return '%s %s %s' % (type(e).__name__, e.errno, e.strerror)
+
+# The way from each place outside back to the entry, and what is asked.
+calls = [
+    (os.stat, ''), (os.stat, '/f'), (os.stat, '/f/'), (os.lstat, '/f'), (os.listdir, ''), (os.readlink, '/in/up'),
+    (open, '/f'), (lambda p: open(p, 'a'), '/f'), (os.path.exists, '/f'), (lambda p: os.access(p, os.R_OK), '/f'),
+    (os.mkdir, ''), (os.mkdir, '/f'), (os.rmdir, ''), (os.unlink, '/none'), (os.utime, '/f'), (lambda p: os.chmod(p, 0o644), '/f'),
+    (lambda p: os.rename(p, p), '/f'), (lambda p: os.link(RW + '/f', p), '/f'), (lambda p: os.makedirs(p, exist_ok=True), ''),
+]
+for place, up in ('/a/', '/a/b/rw'), ('/out/', '/../a/b/rw'):
+    for tail in '/..', '/../.', '/../../%s' % place.strip('/'), '/sub/../..':
+        for n, (f, what) in enumerate(calls):
+            ways = [ROOT + place + name + tail + up.removeprefix('/a') + what if place == '/a/' else
+                    ROOT + place + name + tail + up + what
+                    for name in ('dir', 'file', 'link', 'dangling', 'missing')]
+            got = {outcome(f, w) for w in ways}
+            if len(got) != 1:
+                print('differ:', place, tail, n, what, sorted(got))
+    # Above the entry, and out of it, mkdir says no more either.
+    got = {outcome(os.mkdir, ROOT + place + name + tail) for name in ('dir', 'file', 'link', 'dangling', 'missing')
+           for tail in ('/..', '/../..')}
+    print(place, sorted(got))
+    got = {outcome(os.stat, RW + '/../../..' + place + name + '/../../a/b/rw/f') for name in ('dir', 'file', 'link', 'dangling', 'missing')}
+    print(place, sorted(got))
+
+t('above', lambda: open(ROOT + '/a/../a/b/../b/rw/f').read())
+t('above to the root', lambda: open(ROOT + '/a/../../' + os.path.basename(ROOT) + '/a/b/rw/f').read())
+t('in', lambda: open(RW + '/in/../f').read())
+t('in, missing', lambda: open(RW + '/missing/../f').read())
+t('out and in', lambda: open(RW + '/../rw/f').read())
+t('beside', lambda: open(RW + '/../c/../rw/f').read())
+t('link of the host', lambda: open(ROOT + '/links/host/f').read())
+t('link above', lambda: open(ROOT + '/links/a/../b/rw/f').read())
+t('link in the entry', lambda: open(RW + '/in/up').read())
+t('working directory', lambda: open(os.path.relpath(RW, os.curdir) + '/f').read() if not ROOT.startswith('/') else 'text')
+t('and down again', lambda: open('../' + WD + '/../' + RW + '/f').read())
+`)
+		const acc = "PermissionError 13"
+		checkLines(t, got, `
+		/a/ ['PermissionError 13 Permission denied by the sandbox']
+		/a/ ['PermissionError 13 Permission denied by the sandbox']
+		/out/ ['PermissionError 13 Permission denied by the sandbox']
+		/out/ ['PermissionError 13 Permission denied by the sandbox']
+		above: ok 'text'
+		above to the root: ok 'text'
+		in: ok 'text'
+		in, missing: FileNotFoundError 2
+		out and in: ok 'text'
+		beside: `+acc+`
+		link of the host: ok 'text'
+		link above: ok 'text'
+		link in the entry: ok 'text'
+		working directory: ok 'text'
+		and down again: `+acc+`
+	`)
+	}
+}

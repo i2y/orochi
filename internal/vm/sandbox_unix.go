@@ -476,39 +476,68 @@ func (f *sandboxFiles) match(parts []string) (*sandboxEntry, []string) {
 const sbMaxSymlinks = 40
 
 // locate returns the entry whose root parts lie in, and the rest of
-// parts, resolving the links of the components outside the entries.
-func (f *sandboxFiles) locate(parts []string, follow bool) (*sandboxEntry, []string, error) {
+// parts, resolving the links of the components outside the entries. The
+// first wd components are the working directory.
+func (f *sandboxFiles) locate(parts []string, wd int, follow bool) (*sandboxEntry, []string, error) {
 	if e, rest := f.match(parts); e != nil {
 		return e, rest, nil
 	}
-	if parts, ok := f.resolve(parts, follow); ok {
-		if e, rest := f.match(parts); e != nil {
-			return e, rest, nil
-		}
+	parts, err := f.resolve(parts, wd, follow)
+	if err != nil {
+		return nil, nil, err
+	}
+	if e, rest := f.match(parts); e != nil {
+		return e, rest, nil
 	}
 	return nil, nil, errSandboxDenied
+}
+
+// sbWayBack is the denial of a path that goes back with ".." from the
+// directory dir, of which the code may not know whether it is there. walk
+// makes it the denial that it holds.
+type sbWayBack struct {
+	error
+	dir string
+}
+
+// above reports whether the directory parts is above an entry, or one.
+func (f *sandboxFiles) above(parts []string) bool {
+	return slices.ContainsFunc(f.entries, func(e *sandboxEntry) bool {
+		return len(parts) <= len(e.parts) && slices.Equal(parts, e.parts[:len(parts)])
+	})
 }
 
 // holds reports whether parts, which locate has refused, lead to a directory
 // above an entry, or by a link to an entry itself. They exist, and the code
 // may know it: it has the entry.
-func (f *sandboxFiles) holds(parts []string) bool {
-	parts, ok := f.resolve(parts, true)
-	return ok && slices.ContainsFunc(f.entries, func(e *sandboxEntry) bool {
-		return len(parts) <= len(e.parts) && slices.Equal(parts, e.parts[:len(parts)])
-	})
+func (f *sandboxFiles) holds(parts []string, wd int) bool {
+	parts, err := f.resolve(parts, wd, true)
+	return err == nil && f.above(parts)
 }
 
-// resolve resolves the links of parts up to the first entry, or to the end
-// when the path leads to a directory outside the entries. It reports false for
-// what is not there, for a file, and for a link in the last component without
-// follow.
-func (f *sandboxFiles) resolve(parts []string, follow bool) ([]string, bool) {
+// resolve resolves the links of parts, whose first wd components are the
+// working directory, up to the first entry, or to the end when the path leads
+// to a directory outside the entries. It returns errSandboxDenied for what is
+// not there, for a file, and for a link in the last component without follow.
+//
+// A ".." of the code goes back only from a directory above an entry and from
+// the working directory and those above it. From any other it is refused, there
+// or not: the path would tell the code which directories there are. A ".." in
+// the target of a link is the host's.
+func (f *sandboxFiles) resolve(parts []string, wd int, follow bool) ([]string, error) {
 	parts = slices.Clone(parts)
 	links := 0
+	given := len(parts) // the components at the end that are not of a link
+	// deny is the denial of a path that stops at its component i.
+	deny := func(i int) error {
+		if slices.Contains(parts[max(i, len(parts)-given):], "..") {
+			return &sbWayBack{errSandboxDenied, "/" + strings.Join(parts[:i], "/")}
+		}
+		return errSandboxDenied
+	}
 	for i := 0; i < len(parts); {
 		if e, _ := f.match(parts); e != nil {
-			return parts, true
+			return parts, nil
 		}
 		switch parts[i] {
 		case ".":
@@ -517,31 +546,37 @@ func (f *sandboxFiles) resolve(parts []string, follow bool) ([]string, bool) {
 		case "..":
 			if i == 0 {
 				parts = slices.Delete(parts, 0, 1)
-			} else {
-				parts = slices.Delete(parts, i-1, i+1)
-				i--
+				continue
 			}
+			if len(parts)-i <= given && i > wd && !f.above(parts[:i]) {
+				return nil, deny(i)
+			}
+			parts = slices.Delete(parts, i-1, i+1)
+			i--
+			wd = min(wd, i)
 			continue
 		}
 		last := i == len(parts)-1
 		p := "/" + strings.Join(parts[:i+1], "/")
 		var st unix.Stat_t
 		if err := sbRetry(func() error { return unix.Lstat(p, &st) }); err != nil {
-			return nil, false
+			return nil, deny(i + 1)
 		}
 		switch st.Mode & unix.S_IFMT {
 		case unix.S_IFLNK:
 			if last && !follow {
-				return nil, false
+				return nil, deny(i + 1)
 			}
 			links++
 			if links > sbMaxSymlinks {
-				return nil, false
+				return nil, deny(i + 1)
 			}
 			target, err := sbReadlinkat(unix.AT_FDCWD, p)
 			if err != nil {
-				return nil, false
+				return nil, deny(i + 1)
 			}
+			given = min(given, len(parts)-i-1)
+			wd = min(wd, i)
 			if strings.HasPrefix(target, "/") {
 				parts, _ = sbSplitLink(target, nil, parts[i+1:])
 				i = 0
@@ -551,10 +586,10 @@ func (f *sandboxFiles) resolve(parts []string, follow bool) ([]string, bool) {
 		case unix.S_IFDIR:
 			i++
 		default:
-			return nil, false
+			return nil, deny(i + 1)
 		}
 	}
-	return parts, true
+	return parts, nil
 }
 
 // The flags of a walk.
@@ -619,6 +654,10 @@ type sbFunc func(at *sbAt) error
 // It returns fn's error, an error of the walk, or errSandboxDenied.
 func (sb *Sandbox) walk(path string, flags int, fn sbFunc) error {
 	err := sb.walkPath(path, flags, fn)
+	if back, ok := err.(*sbWayBack); ok {
+		// What the code lacks is the directory from which the path goes back.
+		err, path, flags = back.error, back.dir, flags&^sbWriting
+	}
 	if err == nil || sb.refused == nil || flags&sbQuiet != 0 {
 		return err
 	}
@@ -669,14 +708,19 @@ func (sb *Sandbox) walkPath(path string, flags int, fn sbFunc) error {
 		return err
 	}
 	parts, endsInSlash := sbSplit(abs)
+	wd := 0
+	if len(abs) > len(path) {
+		dir, _ := sbSplit(abs[:len(abs)-len(path)])
+		wd = len(dir)
+	}
 	w := sbWalk{flags: flags, fn: fn}
 	for relocations := 0; ; relocations++ {
 		if relocations > sbMaxSymlinks {
 			return unix.ELOOP
 		}
-		e, rest, err := f.locate(parts, flags&sbFollow != 0 || endsInSlash)
+		e, rest, err := f.locate(parts, wd, flags&sbFollow != 0 || endsInSlash)
 		if err != nil {
-			if flags&sbExisting != 0 && f.holds(parts) {
+			if flags&sbExisting != 0 && f.holds(parts, wd) {
 				return unix.EEXIST
 			}
 			return err
@@ -685,7 +729,7 @@ func (sb *Sandbox) walkPath(path string, flags int, fn sbFunc) error {
 		if rel, ok := err.(*sbRelocate); ok {
 			// The path leaves the entry: an absolute link, or "..". Its
 			// rest is resolved from the start, as a path of its own.
-			parts, endsInSlash = rel.parts, rel.endsInSlash
+			parts, endsInSlash, wd = rel.parts, rel.endsInSlash, 0
 			continue
 		}
 		return err

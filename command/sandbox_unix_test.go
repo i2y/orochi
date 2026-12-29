@@ -283,6 +283,30 @@ for path in sys.argv[1:]:
 	}
 }
 
+// TestSandboxCommandLogWayBack checks that for a path that goes back with ".."
+// from a directory that no flag allows, --sandbox-log names that directory, and
+// that the path works once it is allowed. It does not tell of one that is not
+// there.
+func TestSandboxCommandLogWayBack(t *testing.T) {
+	t.Parallel()
+	p := newSandboxProgram(t, sandboxTry+`
+t('there', lambda: read('../other/../data/in.txt'))
+t('missing', lambda: read('../missing/../data/in.txt'))
+`)
+	other := filepath.Join(filepath.Dir(p.dir), "other")
+	writeFiles(t, filepath.Dir(p.dir), map[string]string{"other/x.txt": ""})
+	out, stderr, status := p.run(t, "--sandbox-log", "--confine=none", "--allow-read=../data", "app.py")
+	if want := "there PermissionError 13\nmissing PermissionError 13\n"; status != 0 || out != want {
+		t.Errorf("status %d, output %q, want %q", status, out, want)
+	}
+	_, rest, _ := strings.Cut(stderr, "\n") // the variables
+	checkOutput(t, "the log", rest, "orochi: sandbox: refused to read "+other+"; allow it with --allow-read "+other+"\n")
+	out, _, status = p.run(t, "--confine=none", "--allow-read=../data", "--allow-read="+other, "app.py")
+	if want := "there input\nmissing PermissionError 13\n"; status != 0 || out != want {
+		t.Errorf("allowed: status %d, output %q, want %q", status, out, want)
+	}
+}
+
 // TestSandboxOwnProcess checks which operations on the process a program may
 // do in the sandbox of the command, whose process it has for itself, and which
 // not. The arguments of the refused ones would change nothing.

@@ -1107,7 +1107,9 @@ Files:
   opened relative to its directory without following links, as Go's `os.Root` does. A symbolic
   link is followed inside the sandbox, and `..` too; one that leads out of the entries is refused
   wherever it is, so a link swapped in during the call cannot redirect it. Paths outside the
-  entries that lead into one (`/tmp` to `/private/tmp`) are resolved too.
+  entries that lead into one (`/tmp` to `/private/tmp`) are resolved too. A `..` in a path goes
+  back from a directory in an entry or above one, and from the working directory and those above
+  it; after any other directory, there or not, it is refused.
 - Read: `open` without the flags that write or create, `os.stat`, `os.lstat`, `os.access` (which
   returns False), `os.listdir`, `os.scandir`, `os.readlink`, `os.statvfs`, `os.pathconf`,
   `os.getxattr`, `os.listxattr`, `io.open_code` and the imports.
