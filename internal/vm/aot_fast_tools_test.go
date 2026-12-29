@@ -136,6 +136,9 @@ with tempfile.TemporaryFile('w+') as file:
 // code at any depth, that the interpreter counts the steps of a run with a
 // budget, and that the calls after it are the interpreter's.
 func TestAOTFastGoAPI(t *testing.T) {
+	if vm.RegcheckBuild {
+		t.Skip("the long traceback is not formatted in the time that Run allows, and is a plainer one")
+	}
 	registerFast(t)
 	compiled, interpreted := fastDirs(t)
 	lib := vm.AOTLibDir()

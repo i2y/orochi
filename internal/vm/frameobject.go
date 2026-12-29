@@ -251,6 +251,7 @@ func framelocalsproxy_setitem(ts *ThreadState, self, key, value Value) int {
 		} else if !Is(value, oldvalue) {
 			keepOperands(frame)
 			fast[i] = value
+			regcheckStored(&fast[i])
 			frame.fLocalsWritten = true
 			if frame.keeps(i) {
 				frame.withExtras().kept = value

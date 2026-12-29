@@ -64,6 +64,19 @@ $ PYTHONPATH=third_party/cpython-src/Lib /tmp/testcapi/bin/orochi -m test test_c
 
 The comment at the top of each file says how the file differs from C's and which functions it leaves out. A test of a function that is left out fails or is skipped. After a change to a Go function that has the name of a C API function, run `make vet-testcapi`, as CI does: the translations call many functions that nothing else calls.
 
+### The registers of the evaluation loops
+
+The table `bytecode.RegEffects` (`internal/bytecode/defassign.go`) says which registers each instruction reads and writes. The interpreter relies on it to drop values that nothing reads again, and `orochi-compile` to translate the instructions. The regcheck build compares it with what the evaluation loops really do:
+
+```console
+$ make regcheck RUN=. PKGS=./internal/vm                          # the tests of the interpreter
+$ tools/regcheck.sh build -o /tmp/orochi-regcheck ./cmd/orochi    # a command, for programs of your own
+```
+
+A difference ends the process with a message that names the instruction and the line in the Go code. Run it after a change to the loops, to that table or to an instruction, and before a release that has such a change. CI only tests that the build finds faults.
+
+`tools/regcheckgen` makes copies of the sources in which each access to `regs` calls the checker, and `go build -overlay` compiles those. It fails for a use of `regs` that it does not know. The comment at the top of `internal/vm/regcheck_on.go` says what is checked and what is not.
+
 ## Continuous integration
 
 GitHub Actions runs the tests on every push to `main` and on every pull request:

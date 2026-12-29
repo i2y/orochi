@@ -3,8 +3,8 @@
 package vm
 
 import (
-	"math/bits"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -88,6 +88,7 @@ func framestressDeadValue() Value {
 // register bytecode writes a temporary before reading it, so the poison is
 // never a valid operand.
 func framestressPoisonFrame(frame *_PyInterpreterFrame) {
+	regcheckNewFrame(frame)
 	if !framestressPoison {
 		return
 	}
@@ -108,40 +109,32 @@ func framestressCheckFree(frame *_PyInterpreterFrame) {
 }
 
 // codeStress is the framestress state of a code object (PyCodeObject embeds
-// it): the precomputed input mask of each instruction.
+// it): the registers that each instruction reads.
 type codeStress struct {
-	coStressReads [][]uint64
+	coRegcheck    regcheckCode
+	coStressReads [][]int32
 	coStressOnce  sync.Once
 }
 
-// framestressReadMasks computes, once per code object, the registers each
+// framestressReads computes, once per code object, the registers each
 // instruction can read before their first write in the fused sequence that
-// starts at that instruction. Checking the mask at dispatch is what makes
+// starts at that instruction. Checking them at dispatch is what makes
 // every operation on a poisoned register raise SystemError.
-func framestressReadMasks(code *PyCodeObject) [][]uint64 {
+func framestressReads(code *PyCodeObject) [][]int32 {
 	code.coStressOnce.Do(func() {
 		n := len(code.code)
-		words := (code.coFramesize + 63) / 64
-		masks := make([][]uint64, n)
-		set := func(mask []uint64, r int32) {
-			if r >= 0 && int(r) < code.coFramesize {
-				mask[uint(r)/64] |= 1 << (uint(r) % 64)
-			}
-		}
-		for pc := 0; pc < n; pc++ {
-			mask := make([]uint64, words)
-			written := make([]uint64, words)
+		reads := make([][]int32, n)
+		for pc := range n {
+			var written []int32
 			for q := pc; q < n; q++ {
 				in := code.code[q]
 				read, write := bytecode.RegEffects(nil, in)
 				for _, r := range read {
-					if r >= 0 && int(r) < code.coFramesize && written[uint(r)/64]&(1<<(uint(r)%64)) == 0 {
-						set(mask, r)
+					if r >= 0 && int(r) < code.coFramesize && !slices.Contains(written, r) {
+						reads[pc] = append(reads[pc], r)
 					}
 				}
-				for _, r := range write {
-					set(written, r)
-				}
+				written = append(written, write...)
 				next := false
 				if in.Op == bytecode.OpMove && in.Flags&bytecode.InstrFlagMoveChain != 0 {
 					next = true
@@ -153,33 +146,28 @@ func framestressReadMasks(code *PyCodeObject) [][]uint64 {
 					break
 				}
 			}
-			masks[pc] = mask
 		}
-		code.coStressReads = masks
+		code.coStressReads = reads
 	})
 	return code.coStressReads
 }
 
 func framestressCheckReads(ts *ThreadState, code *PyCodeObject, instrs []bytecode.Instr, regs []Value, pc int) bool {
+	regcheckDispatch(ts, code, instrs, regs, pc)
 	if !framestressPoison {
 		return false
 	}
 	poison := framestressPoisonValue()
-	mask := framestressReadMasks(code)[pc]
-	for word, bits64 := range mask {
-		for bits64 != 0 {
-			r := word*64 + bits.TrailingZeros64(bits64)
-			// Compare only the object pointer. The sweep deliberately clears
-			// just .O; a slot that held an inline int or float can therefore
-			// have poison in .O with a stale scalar in .N.
-			if r < len(regs) && regs[r].O == poison.O {
-				if os.Getenv("OROCHI_FRAMESTRESS_DEBUG") != "" {
-					println("framestress poison", code.coQualname.goString(), "pc", pc, "register", r, "op", instrs[pc].Op.String())
-				}
-				PyErr_SetString(ts, PyExc_SystemError, "poisoned register")
-				return true
+	for _, r := range framestressReads(code)[pc] {
+		// Compare only the object pointer. The sweep deliberately clears
+		// just .O; a slot that held an inline int or float can therefore
+		// have poison in .O with a stale scalar in .N.
+		if int(r) < len(regs) && regs[r].O == poison.O {
+			if os.Getenv("OROCHI_FRAMESTRESS_DEBUG") != "" {
+				println("framestress poison", code.coQualname.goString(), "pc", pc, "register", r, "op", instrs[pc].Op.String())
 			}
-			bits64 &= bits64 - 1
+			PyErr_SetString(ts, PyExc_SystemError, "poisoned register")
+			return true
 		}
 	}
 	return false

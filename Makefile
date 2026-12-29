@@ -1,7 +1,7 @@
 # The common tasks of orochi's development. `make` (or `make help`) lists them.
 #
 # Variables, set as `make VAR=value`:
-#   RUN, PKGS   the -run pattern and the packages of test-run, race and test-linux
+#   RUN, PKGS   the -run pattern and the packages of test-run, race, regcheck and test-linux
 #   BIN         the orochi command that build makes and the benchmarks run
 #   CPYTHON     the CPython 3.15.3 that the benchmarks compare with
 #   N           the runs of each program in bench
@@ -21,7 +21,7 @@ LINUX_IMAGE ?= orochi-linuxci:ci315-$(ARCH)
 
 .DEFAULT_GOAL := help
 .PHONY: help generate build install fmt fmt-check vet vet-testcapi cross check fetch reference-python \
-	test test-run race linux-image test-linux fetch-pyperformance bench pyperformance charts \
+	test test-run race regcheck linux-image test-linux fetch-pyperformance bench pyperformance charts \
 	interpscale pgo release-check docs-serve docs-build clean
 
 help: ## List the targets.
@@ -79,6 +79,9 @@ test-run: ## Focused tests, for example: make test-run RUN=TestSandbox PKGS=.
 
 race: ## Focused tests under the race detector, for example: make race RUN=TestSubinterp PKGS=.
 	$(GO) test -count=1 -race -run '$(RUN)' $(PKGS)
+
+regcheck: ## Focused tests that check each access of the evaluation loops to a register: make regcheck RUN=. PKGS=./internal/vm.
+	GO='$(GO)' tools/regcheck.sh test -count=1 -timeout 170m -run '$(RUN)' $(PKGS)
 
 linux-image: ## Build the Docker image of test-linux: Ubuntu 24.04, Go and CPython 3.15.3 built from CPYTHON_SRC (ARCH=arm64 or amd64).
 	docker build --platform linux/$(ARCH) --build-context cpython=$(CPYTHON_SRC) -f tools/linux/Dockerfile -t $(LINUX_IMAGE) .

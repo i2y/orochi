@@ -392,6 +392,9 @@ type interpConfig struct {
 // ThreadState is the state of a thread running Python code: CPython's
 // PyThreadState.
 type ThreadState struct {
+	// regcheck is the regcheck build's state of the thread, empty in the others.
+	regcheck regcheckState
+
 	// prev and next link the thread states of the interpreter, newest
 	// first (interp.threads.head; pystate_threads.go).
 	prev *ThreadState

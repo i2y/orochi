@@ -12,6 +12,9 @@ import (
 // package vm_test so that they reach the runtime through package aotrt, as
 // generated code does.
 
+// RegcheckBuild is regcheckBuild for package vm_test.
+const RegcheckBuild = regcheckBuild
+
 // RunOrochi is runOrochi for package vm_test.
 func RunOrochi(src string) (stdout, stderr string, status int) { return runOrochi(src) }
 

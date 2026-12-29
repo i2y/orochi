@@ -27,6 +27,9 @@ m = c.m
 // is why vectorcallStack and aotVectorcall copy the arguments for their
 // indirect calls.
 func TestGoCallsOfPythonAllocateNothing(t *testing.T) {
+	if regcheckBuild {
+		t.Skip("the checker allocates")
+	}
 	ts := newInitializedThreadState(t)
 	globals := PyDict_New()
 	if PyDict_SetItemString(ts, globals, "__builtins__", PyEval_GetBuiltins(ts)) < 0 {

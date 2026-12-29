@@ -1105,7 +1105,7 @@ func withoutImportCallbacks(src string) string {
 		`i._module_locks.clear(); gc.collect()", {})` + src
 }
 
-var recordsCalls = regexp.MustCompile(`\b(settrace|setprofile|monitoring)\b`)
+var recordsCalls = regexp.MustCompile(`\b(settrace|setprofile|monitoring|cProfile|_lsprof)\b`)
 
 // checkSameAsCPython runs src with orochi and with CPython and fails the
 // test when their standard output, standard error or exit status differ.

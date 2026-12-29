@@ -437,8 +437,11 @@ print(f(%d))
 		}
 		return float64(after.TotalAlloc - before.TotalAlloc)
 	}
-	allocated(0)
+	// The first runs in a process allocate more than the later ones.
 	start := allocated(0)
+	for range 5 {
+		start = min(start, allocated(0))
+	}
 	small, large := allocated(20000)-start, allocated(200000)-start
 	t.Logf("20000 appends: %.0f bytes, 200000 appends: %.0f bytes, an empty program: %.0f bytes", small, large, start)
 	// Each append makes a str object. Linear: about 10x; quadratic: about

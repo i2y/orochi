@@ -136,6 +136,9 @@ func setWeakrefWaitMax(t *testing.T, d time.Duration) {
 // TestWeakrefCallbackIdentityMap: the callback of a state does not run between
 // the read of the state and its removal.
 func TestWeakrefCallbackIdentityMap(t *testing.T) {
+	if regcheckBuild {
+		t.Skip("a turn is so slow that its objects are gone before the next one")
+	}
 	g := newWaitTest(t, identityPackage)
 	setWeakrefWaitMax(t, time.Hour)
 	// A collection starts at every second turn and ends in the middle of it, with

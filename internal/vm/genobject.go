@@ -440,6 +440,7 @@ func anextAwaitable(r *Value) Value {
 		cast[PyAsyncGenASend](aw.O).agsState = AWAITABLE_STATE_ITER
 	}
 	*r = aw
+	regcheckStored(r)
 	return aw
 }
 
