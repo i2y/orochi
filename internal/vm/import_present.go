@@ -34,6 +34,10 @@ type importlibFunctions struct {
 	blockingEnter, blockingExit *PyCodeObject
 	// lockGetters are _get_module_lock and the callback that it makes.
 	lockGetters []*PyCodeObject
+	// lockCallback is that callback, and blockingCallback the one of the weak references
+	// in _blocking_on, a waitingLists (import_locks.go).
+	lockCallback, blockingCallback *PyCodeObject
+	waitingLists                   *TypeObject // _WeakValueDictionary
 	// undoes are the functions whose handlers release a lock, or take back an
 	// import that failed.
 	undoes []*PyCodeObject
@@ -80,7 +84,10 @@ func recordImportlibFunctions(ts *ThreadState) {
 				fns.lockGetters = append(fns.lockGetters, asCode(c))
 			}
 		}
+		fns.lockCallback = codeIn(code, "cb")
 	}
+	fns.waitingLists, fns.blockingCallback, _ = class("_WeakValueDictionary", "__init__", "clear")
+	fns.blockingCallback = codeIn(codeIn(fns.blockingCallback, "KeyedRef"), "remove")
 	fns.undoes = append(fns.undoes, fns.lockGetters...)
 }
 

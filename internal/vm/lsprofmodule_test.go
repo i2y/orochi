@@ -7,8 +7,6 @@ package vm
 import (
 	"os"
 	"path/filepath"
-	"runtime"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"testing"
@@ -314,14 +312,7 @@ print(main(), sys.argv, __name__, __spec__)
 			return normalize(r.stdout), strconv.Itoa(r.status) + " " + lines[len(lines)-1]
 		}
 		wantOut, wantErr := show(runPymainCPython(t, cpython(t), "orochi", args, "", cpytest.Env()))
-		// No collection of Go's runs meanwhile: after one, the callbacks of
-		// importlib's weak references to the locks of the imports run, and the
-		// profile would count them.
-		runtime.GC()
-		percent := debug.SetGCPercent(-1)
-		result := runPymainOrochi(args, "", cpytest.Env())
-		debug.SetGCPercent(percent)
-		gotOut, gotErr := show(result)
+		gotOut, gotErr := show(runPymainOrochi(args, "", cpytest.Env()))
 		if gotOut != wantOut {
 			t.Errorf("%q: stdout differs:\n%s", args, lineDiff(gotOut, wantOut))
 		}

@@ -1488,6 +1488,9 @@ func runWeakrefQueue(ts *ThreadState, yield, now bool) {
 			gcstate.weakrefCalls[0] = weakrefCall{}
 			gcstate.weakrefCalls = gcstate.weakrefCalls[1:]
 			gcstate.weakrefMu.Unlock()
+			if import_lockGone(ts, call) {
+				continue
+			}
 			if !now {
 				if pkg := places.inside(ts, &call); pkg != "" {
 					gcstate.weakrefMu.Lock()

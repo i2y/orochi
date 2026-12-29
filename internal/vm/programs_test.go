@@ -1092,9 +1092,9 @@ func runCPythonFull(t testing.TB, src string) (string, string, int) {
 
 // withoutImportCallbacks returns src without the calls that importlib makes after an
 // import when src records calls. The locks of an import have weak references, whose
-// callbacks CPython calls as the import ends. Here they come after a collection, at any
-// moment, so also between the calls that src records. The collection is for the locks of
-// the imports before src. The line is the empty first one of src: the numbers of the
+// callbacks CPython calls as the import ends. orochi does their work without a call that
+// src could record (import_locks.go). The collection is for the locks of the imports
+// before src. The line is the empty first one of src: the numbers of the
 // lines stay.
 func withoutImportCallbacks(src string) string {
 	if !strings.HasPrefix(src, "\n") || !recordsCalls.MatchString(src) || strings.Contains(src, "__future__") {
