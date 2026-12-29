@@ -283,12 +283,14 @@ func TestMaxStepsTwoInterpreters(t *testing.T) {
 	}
 	alone := places()
 	var stop atomic.Bool
-	turns := 0
-	done := make(chan error)
+	running := make(chan struct{}) // closed when free begins its second Run
+	done := make(chan error, 1)
 	go func() {
 		var err error
-		for err == nil && !stop.Load() {
-			turns++
+		for turn := 1; err == nil && !stop.Load(); turn++ {
+			if turn == 2 {
+				close(running)
+			}
 			err = free.Run(context.Background(), func(th *Thread) error {
 				err := th.Exec("run(500)")
 				if n := th.Steps(); n != 0 {
@@ -299,13 +301,15 @@ func TestMaxStepsTwoInterpreters(t *testing.T) {
 		}
 		done <- err
 	}()
+	select {
+	case <-running:
+	case err := <-done:
+		t.Fatalf("the interpreter without a budget: %v", err)
+	}
 	together := places()
 	stop.Store(true)
 	if err := <-done; err != nil {
 		t.Errorf("the interpreter without a budget: %v", err)
-	}
-	if turns < 2 {
-		t.Errorf("the interpreter without a budget ran %d times", turns)
 	}
 	if !slices.Equal(together, alone) {
 		t.Errorf("the places next to another interpreter:\n%s\nwant\n%s", strings.Join(together, "\n"), strings.Join(alone, "\n"))
