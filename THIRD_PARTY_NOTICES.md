@@ -9,7 +9,7 @@ source of each text is named above it); nothing is paraphrased.
 Which parts apply to which distribution:
 
 - Source distribution (the repository or a source archive): sections 1 to 7 describe what the tree contains
-  and translates. Section 7 (benchmarks, test material) concerns the source tree only.
+  and translates. Section 7 (benchmarks, test material, pictures) concerns the source tree only.
 - Binary distribution (an `orochi` executable, or a Go program that imports `github.com/i2y/orochi`):
   sections 1 to 6 apply to every build (the C library code of section 5 is built on darwin and linux
   only); section 8 (Go modules) applies as listed there, where the build tag `orochi_nosqlite` leaves out
@@ -25,7 +25,7 @@ Which parts apply to which distribution:
 4. Notices that the embedded standard library carries, packaging and pip
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
-7. Benchmarks and test material (source distribution only)
+7. Benchmarks, test material and pictures (source distribution only)
 8. Go module dependencies (linked into the binary)
 9. The Go toolchain
 
@@ -2998,7 +2998,7 @@ SPDX-License-Identifier: Unicode-3.0
 
 ---
 
-## 7. Benchmarks and test material (source distribution only; not in the binary)
+## 7. Benchmarks, test material and pictures (source distribution only; not in the binary)
 
 ### 7.1 pyperformance 1.14.0 (MIT) and The Computer Language Benchmarks Game (Revised BSD)
 
@@ -3089,6 +3089,13 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSE
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+### 7.3 The gopher of the documentation (CC BY 4.0)
+
+docs/images/gopher-*.svg are drawn after the Go gopher, which Renée French (https://reneefrench.blogspot.com/)
+designed and which is licensed under the Creative Commons Attribution 4.0 International license
+(https://creativecommons.org/licenses/by/4.0/, see https://go.dev/blog/gopher). The hat, the colors, the
+proportions and the poses are changed. The pictures are under the same license.
 
 ---
 

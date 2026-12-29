@@ -12,7 +12,7 @@ repo_url = "https://github.com/i2y/orochi"
 repo_name = "i2y/orochi"
 edit_uri = "edit/main/docs/"
 extra_css = ["stylesheets/logo.css"]
-copyright = "orochi is released under the MIT License. Parts translated from CPython are under the PSF License."
+copyright = "orochi is released under the MIT License. Parts translated from CPython are under the PSF License. The gopher is based on the <a href=\"https://go.dev/blog/gopher\">Go gopher</a> by Renée French (<a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>), with changes."
 
 nav = [
   { "Home" = "index.md" },

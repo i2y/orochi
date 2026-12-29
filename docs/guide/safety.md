@@ -1,5 +1,8 @@
 # Running untrusted code
 
+![The gopher plays in a sandbox](../images/gopher-sandbox.svg#only-light){ align=right width="170" }
+![The gopher plays in a sandbox](../images/gopher-sandbox-dark.svg#only-dark){ align=right width="170" }
+
 Python that someone else wrote (a user, a plugin author, an AI agent) may loop forever, use too much memory, or read files it should not. orochi gives you a separate control for each of these.
 
 For the code that AI agents write, [`Executor`](agents.md) puts these controls together, with tools and results ready for the model.

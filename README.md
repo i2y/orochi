@@ -8,6 +8,11 @@
 [![Go Reference](https://pkg.go.dev/badge/github.com/i2y/orochi.svg)](https://pkg.go.dev/github.com/i2y/orochi)
 [![Documentation](https://img.shields.io/badge/docs-i2y.github.io%2Forochi-blue)](https://i2y.github.io/orochi/)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/gopher-wave-dark.svg">
+  <img alt="A gopher in a blue and yellow knitted hat waves" src="docs/images/gopher-wave.svg" width="150" align="right">
+</picture>
+
 orochi is Python 3.15 in pure Go. It comes with a sandbox, a compiler and a
 package for Go programs:
 
@@ -1006,3 +1011,9 @@ CPython's standard library; those parts remain under the Python Software
 Foundation License Version 2.
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them and the other
 third-party code orochi contains or links, with their licenses.
+
+The gopher in the hat is based on the [Go gopher](https://go.dev/blog/gopher),
+designed by [Renée French](https://reneefrench.blogspot.com/) and licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The hat, the colors,
+the proportions and the poses are changed. The pictures
+(`docs/images/gopher-*.svg`) are under CC BY 4.0 too, not under the MIT License.

@@ -1,5 +1,8 @@
 # Develop a project
 
+![The gopher holds a laptop](../images/gopher-laptop.svg#only-light){ align=right width="130" }
+![The gopher holds a laptop](../images/gopher-laptop-dark.svg#only-dark){ align=right width="130" }
+
 This tutorial develops a small command-line program with orochi and [uv](https://docs.astral.sh/uv/): from an empty directory over dependencies and tests to one executable. uv manages the project and locks its dependencies. orochi installs them and runs the program.
 
 You need the `orochi` command ([Install and run](install.md)), uv, and a CPython 3.15, with which uv checks its lock file.

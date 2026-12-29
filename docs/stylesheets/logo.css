@@ -7,3 +7,15 @@
 [data-md-color-scheme="slate"] .md-header__button.md-logo {
   color: #eaf1ec;
 }
+
+/* The gopher beside the first lines of a page: smaller on a phone, where the
+   code tabs of the home page start below it. */
+@media screen and (max-width: 44.984375em) {
+  .md-typeset img[src*="/gopher-"] {
+    width: 84px;
+  }
+
+  .md-typeset .tabbed-set {
+    clear: right;
+  }
+}

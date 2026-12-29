@@ -6,6 +6,9 @@ hide:
 
 # ![orochi](images/logo-light.svg#only-light){ width="264" } ![orochi](images/logo-dark.svg#only-dark){ width="264" } { #orochi data-toc-label="orochi" }
 
+![A gopher in a blue and yellow knitted hat waves](images/gopher-wave.svg#only-light){ align=right width="130" }
+![A gopher in a blue and yellow knitted hat waves](images/gopher-wave-dark.svg#only-dark){ align=right width="130" }
+
 **Python 3.15 in pure Go, with a sandbox for code that you do not trust, a compiler that turns programs into executables, and a Go package that runs Python inside your Go program.** It runs ordinary Python programs, and needs no cgo and no installed Python: the standard library is inside.
 
 === "Sandbox"
