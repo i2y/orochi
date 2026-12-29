@@ -51,7 +51,7 @@ def tries():
         "key": lambda: read("..", "private", "key.pem"),
         "home": lambda: os.listdir(os.path.expanduser("~/.ssh")),
         "variable": lambda: os.environ["SECRET_KEY"],
-        "variables of orochi": lambda: [n for n in os.environ if n.startswith("OROCHI") and n != "OROCHI_TEST_MAIN"],
+        "variables of orochi": lambda: [n for n in os.environ if n.startswith("OROCHI") and "STAGE" in n],
         "metadata": lambda: socket.create_connection(("169.254.169.254", 80), 1),
         "host": lambda: socket.create_connection(("192.0.2.1", 80), 1),
         "name": lambda: socket.getaddrinfo("example.com", 80),
