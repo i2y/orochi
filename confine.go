@@ -76,6 +76,11 @@ import (
 //   - The hosts of Net: with Net empty the child reaches no IP address, and
 //     with any Net entry it may reach every host and port, and bind, as far
 //     as the kernel is concerned; which hosts is orochi's check.
+//   - On Linux with Exec, the attributes of the files outside the entries:
+//     Landlock has no right for chmod, chown, utime and the extended
+//     attributes, nor for stat. A program that the code starts cannot read,
+//     write or remove such a file, but it can see that the file is there, and
+//     change its mode and its times where the user may.
 //   - On Linux, the parts that the kernel's Landlock lacks: Executor.Unconfined
 //     names them. Before Landlock ABI 9, the kernel cannot check the path of
 //     an AF_UNIX socket that is connected to, so socket(AF_UNIX) is refused

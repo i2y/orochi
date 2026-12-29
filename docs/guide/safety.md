@@ -148,6 +148,7 @@ What the operating system does not check, so that only orochi's own checks hold 
 
 - **The hosts.** With any `--allow-net`, the kernel lets the process reach every host. With `--allow-exec` too, a program that yours starts, such as `curl`, can therefore reach any host.
 - **On Linux, the files beside the program.** Landlock has no rule by the name of a file. A program that yours starts with `--allow-exec` can read a `.env` file beside the script.
+- **On Linux, the attributes of files.** A program that yours starts with `--allow-exec` cannot read, write or remove a file that no flag allows, but Landlock does not keep it from seeing that the file is there, or from changing its mode (`chmod`) and its times.
 
 ## Audit hooks
 
