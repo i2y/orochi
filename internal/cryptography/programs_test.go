@@ -89,7 +89,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 // TestPrograms compares the output of the programs with that of the original
 // cryptography 46.0.3 on CPython (scripts/cryptography/oracle.py).
 func TestPrograms(t *testing.T) {
-	for _, name := range []string{"module", "hash_functions", "rsa_keys", "rsa_operations"} {
+	for _, name := range []string{"module", "hash_functions", "rsa_keys", "rsa_operations", "aead_kdf"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			want, err := os.ReadFile(filepath.Join("testdata", name+".out"))

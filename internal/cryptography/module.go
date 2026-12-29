@@ -13,14 +13,16 @@
 // it between Python, crypto/rsa and an encoding.
 //
 // How this differs from the original:
-//   - The module has the hashes but SM3, HMAC, and RSA. The other classes and
-//     functions that the Python files name are there and raise
-//     UnsupportedAlgorithm (unsupported.go), as the original does for what its
-//     OpenSSL does not have.
+//   - The module has the hashes but SM3, HMAC, HKDF, AESGCM, and RSA. The
+//     other classes and functions that the Python files name are there and
+//     raise UnsupportedAlgorithm (unsupported.go), as the original does for
+//     what its OpenSSL does not have.
 //   - RSA is what crypto/rsa takes: no operation with a key of less than 1024
 //     bits or with a public exponent of more than 31 bits, no PSS whose MGF1
 //     hash is another than the message's or whose salt is empty, no new key
 //     with the exponent 3. Such calls raise UnsupportedAlgorithm.
+//   - HKDF with an algorithm object whose digest_size is not that of the hash
+//     takes the size of the hash. The original cuts the hash or panics.
 //   - unsafe_skip_rsa_key_validation skips nothing: crypto/rsa checks each key.
 //   - A buffer that is not contiguous raises BufferError. The original takes
 //     the first bytes of its memory, which are not the buffer's.

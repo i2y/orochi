@@ -163,7 +163,9 @@ func intArg(ts *TS, v Value, param string) (*big.Int, bool) {
 }
 
 // indexArg returns the value of an object with __index__, which is 0 to most.
-// param is the parameter's name, or "" for what is no argument.
+// param is the parameter's name, or "" for what is no argument. With
+// math.MaxInt64 as most, a value takes 64 bits without a sign, as in the
+// original, and one above most is most.
 func indexArg(ts *TS, v Value, param string, most int64) (int, bool) {
 	if !vm.PyIndex_Check(v) {
 		if param != "" {
@@ -183,6 +185,8 @@ func indexArg(ts *TS, v Value, param string, most int64) (int, bool) {
 	switch {
 	case most == math.MaxInt64 && n.Sign() < 0:
 		text = "can't convert negative int to unsigned"
+	case most == math.MaxInt64 && n.IsUint64() && !n.IsInt64():
+		return math.MaxInt64, true // more than any limit that a caller has
 	case most == math.MaxInt64 && !n.IsInt64():
 		text = "int too big to convert"
 	case !n.IsInt64():
@@ -198,9 +202,10 @@ func indexArg(ts *TS, v Value, param string, most int64) (int, bool) {
 
 // withBuffer calls f with the bytes of v, an object with the buffer protocol,
 // which f does not keep. It returns false with an exception set when v has no
-// buffer.
+// buffer or one of other items than bytes. param is the parameter's name, or
+// "" for an error without one.
 func withBuffer(ts *TS, v Value, param string, f func(data []byte)) bool {
-	if vm.Py_TYPE(v).BfGetbuffer == nil {
+	refuse := func() bool {
 		cls := vm.PyObject_Repr(ts, vm.TypeValue(vm.Py_TYPE(v)))
 		if cls.IsNULL() {
 			return false
@@ -210,12 +215,24 @@ func withBuffer(ts *TS, v Value, param string, f func(data []byte)) bool {
 		if vm.PyUnicode_Check(v) {
 			more = "\nDid you mean to pass a bytestring instead?"
 		}
-		typeError(ts, "argument '%s': Cannot convert \"%s\" instance to a buffer.%s", param, text, more)
+		if param != "" {
+			param = "argument '" + param + "': "
+		}
+		typeError(ts, "%sCannot convert \"%s\" instance to a buffer.%s", param, text, more)
 		return false
 	}
+	if vm.Py_TYPE(v).BfGetbuffer == nil {
+		return refuse()
+	}
 	var view vm.Py_buffer
-	if vm.PyObject_GetBuffer(ts, v, &view, vm.PyBUF_SIMPLE) < 0 {
+	if vm.PyObject_GetBuffer(ts, v, &view, vm.PyBUF_ND|vm.PyBUF_FORMAT) < 0 {
 		return false
+	}
+	switch view.Format {
+	case "", "B", "c", "@B", "@c":
+	default:
+		vm.PyBuffer_Release(ts, &view)
+		return refuse()
 	}
 	f(view.Buf[:view.Len])
 	vm.PyBuffer_Release(ts, &view)

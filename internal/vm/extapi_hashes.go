@@ -79,6 +79,17 @@ func RunInterruptible(ts *ThreadState, f func()) bool {
 	}
 }
 
+// PyBytes_FromFunc returns a new bytes object of size bytes that fill fills in
+// one call, which keeps nothing of p. When fill returns false the result is
+// NULL, and the exception is the caller's to set.
+func PyBytes_FromFunc(ts *ThreadState, size int, fill func(p []byte) bool) Value {
+	v := PyBytes_FromStringAndSizeNULL(ts, size)
+	if v.IsNULL() || !fill(bytesData(v)) {
+		return NULL
+	}
+	return v
+}
+
 // PyBytes_FromReader returns a new bytes object of size bytes that read fills,
 // a piece at a time, so that a signal ends a long one.
 func PyBytes_FromReader(ts *ThreadState, size int, read func(p []byte)) Value {

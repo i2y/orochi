@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import cmac, hashes, keywrap, padding as sym
 from cryptography.hazmat.primitives.asymmetric import dh, dsa, ec, ed448, ed25519, rsa, utils, x448, x25519
 from cryptography.hazmat.primitives.asymmetric.padding import MGF1, PSS, PKCS1v15
 from cryptography.hazmat.primitives.ciphers import Cipher, aead, algorithms, modes
-from cryptography.hazmat.primitives.kdf import argon2, hkdf, pbkdf2, scrypt
+from cryptography.hazmat.primitives.kdf import argon2, pbkdf2, scrypt
 from oraclelib import key, numbers
 
 R = _Reasons
@@ -36,7 +36,7 @@ expect(R.UNSUPPORTED_CIPHER, Cipher(algorithms.AES(b'k' * 16), modes.CBC(b'i' * 
 expect(R.UNSUPPORTED_CIPHER, Cipher(algorithms.AES(b'k' * 16), modes.GCM(b'i' * 16)).decryptor)
 expect(R.UNSUPPORTED_CIPHER, keywrap.aes_key_wrap, b'k' * 16, b'k' * 16)
 expect(R.UNSUPPORTED_CIPHER, cmac.CMAC, algorithms.AES(b'k' * 16))
-for c in (aead.AESGCM, aead.AESCCM, aead.AESSIV, aead.AESOCB3, aead.AESGCMSIV, aead.ChaCha20Poly1305):
+for c in (aead.AESCCM, aead.AESSIV, aead.AESOCB3, aead.AESGCMSIV, aead.ChaCha20Poly1305):
     expect(R.UNSUPPORTED_CIPHER, c, b'k' * 32)
     expect(R.UNSUPPORTED_CIPHER, c.generate_key, 128)
 f = cryptography.fernet.Fernet(cryptography.fernet.Fernet.generate_key())
@@ -58,7 +58,6 @@ expect(R.UNSUPPORTED_PUBLIC_KEY_ALGORITHM, ed25519.Ed25519PublicKey.from_public_
 expect(R.UNSUPPORTED_PUBLIC_KEY_ALGORITHM, dsa.generate_parameters, 1024)
 expect(R.UNSUPPORTED_DIFFIE_HELLMAN, dh.generate_parameters, 2, 1024)
 expect(R.UNSUPPORTED_PUBLIC_KEY_ALGORITHM, utils.encode_dss_signature, 1, 2)
-expect(R.UNSUPPORTED_HASH, hkdf.HKDF, algorithm=SHA, length=5, salt=None, info=None)
 expect(R.UNSUPPORTED_HASH, pbkdf2.PBKDF2HMAC(SHA, 5, b's', 10).derive, b'k')
 for c in (scrypt.Scrypt, argon2.Argon2id):
     expect(R.UNSUPPORTED_HASH, c, salt=b'')

@@ -36,7 +36,7 @@ var stubClasses = []struct {
 	{"Padding contexts are not supported by this backend.", "UNSUPPORTED_PADDING", "",
 		[]string{"PKCS7PaddingContext", "PKCS7UnpaddingContext", "ANSIX923PaddingContext", "ANSIX923UnpaddingContext"}, nil},
 	{"Authenticated encryption is not supported by this backend.", "UNSUPPORTED_CIPHER", "openssl.aead",
-		[]string{"AESCCM", "AESGCM", "AESGCMSIV", "AESOCB3", "AESSIV", "ChaCha20Poly1305"}, []string{"generate_key"}},
+		[]string{"AESCCM", "AESGCMSIV", "AESOCB3", "AESSIV", "ChaCha20Poly1305"}, []string{"generate_key"}},
 	{"CMAC is not supported by this backend.", "UNSUPPORTED_CIPHER", "openssl.cmac", []string{"CMAC"}, nil},
 	{"DH is not supported by this backend.", "UNSUPPORTED_DIFFIE_HELLMAN", "openssl.dh",
 		[]string{"DHParameterNumbers", "DHPrivateNumbers", "DHPublicNumbers"}, nil},
@@ -45,7 +45,7 @@ var stubClasses = []struct {
 	{"Elliptic curves are not supported by this backend.", "UNSUPPORTED_ELLIPTIC_CURVE", "openssl.ec",
 		[]string{"EllipticCurvePrivateNumbers", "EllipticCurvePublicNumbers"}, nil},
 	{"This key derivation is not supported by this backend.", "UNSUPPORTED_HASH", "openssl.kdf",
-		[]string{"Argon2id", "HKDF", "HKDFExpand", "Scrypt"}, nil},
+		[]string{"Argon2id", "Scrypt"}, nil},
 	{"poly1305 is not supported by this backend.", "UNSUPPORTED_MAC", "openssl.poly1305",
 		[]string{"Poly1305"}, []string{"generate_tag", "verify_tag"}},
 }

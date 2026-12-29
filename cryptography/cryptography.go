@@ -8,8 +8,8 @@
 // is written in Go, over Go's crypto packages. A cryptography that is on
 // Options.Path comes first.
 //
-// It has the hashes, HMAC, and RSA: keys, their serialization, signatures and
-// encryption. The rest of the package raises
+// It has the hashes, HMAC, HKDF and HKDFExpand, AESGCM, and RSA: keys, their
+// serialization, signatures and encryption. The rest of the package raises
 // cryptography.exceptions.UnsupportedAlgorithm, as the package does for what
 // the library below it does not have, and cryptography.x509 cannot be imported.
 //

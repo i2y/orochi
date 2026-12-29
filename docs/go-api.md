@@ -1720,7 +1720,8 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   and so perhaps on another thread of the operating system. This matters only to functions that need
   `runtime.LockOSThread`.
 - **cryptography.** Importing `github.com/i2y/orochi/cryptography` for its effect adds the hashes,
-  HMAC and RSA of cryptography 46.0.3, over Go's crypto packages (tag `orochi_nocryptography`).
+  HMAC, HKDF, AES-GCM and RSA of cryptography 46.0.3, over Go's crypto packages (tag
+  `orochi_nocryptography`).
 
 ### Standard library and start-up
 

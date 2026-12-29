@@ -59,11 +59,11 @@ These packages have compiled parts that orochi cannot load. It has the parts bui
 | `pydantic-core` | 2.50.5 | [Pydantic and FastAPI](#pydantic-and-fastapi) | `github.com/i2y/orochi/pydantic` |
 | `asyncpg` | 0.32.0 | [PostgreSQL](databases.md#postgresql) with asyncio | `github.com/i2y/orochi/asyncpg` |
 | `greenlet` | 3.5.6 | [SQLAlchemy](databases.md#sqlalchemy) with asyncio | `github.com/i2y/orochi/greenlet` |
-| `cryptography` | 46.0.3, in part | Logins of the [MySQL](databases.md#mysql) drivers, RSA signatures of PyJWT | `github.com/i2y/orochi/cryptography` |
+| `cryptography` | 46.0.3, in part | Logins of the [MySQL](databases.md#mysql) drivers, RSA signatures of PyJWT, AES-GCM | `github.com/i2y/orochi/cryptography` |
 
 - The `orochi` command has all of them. A Go program that embeds orochi has those that it imports, as `_ "github.com/i2y/orochi/asyncpg"`.
 - [orochi-compile](compile.md) puts one into a binary when a file of the program imports it, or when a folder of `-path` has it. A program that names a driver only in the URL of a database (`postgresql+asyncpg://`) and has no such folder needs an `import asyncpg`.
-- **cryptography** has the hashes, HMAC and RSA (keys, signatures, encryption). Everything else raises `UnsupportedAlgorithm`, and `cryptography.x509` cannot be imported. RSA keys of fewer than 1024 bits do not work, and loading a private key does not check that its two factors are primes: load keys only from where you trust them.
+- **cryptography** has the hashes, HMAC, HKDF, AES-GCM (the class `AESGCM`) and RSA (keys, signatures, encryption). Everything else raises `UnsupportedAlgorithm`, and `cryptography.x509` cannot be imported. RSA keys of fewer than 1024 bits do not work, and loading a private key does not check that its two factors are primes: load keys only from where you trust them.
 - **asyncpg** works in full, but for Kerberos (`gsslib`), which needs the package `gssapi`.
 - **greenlet** works in full. gevent does not run, because it is a C extension itself.
 
