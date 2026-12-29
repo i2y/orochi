@@ -113,6 +113,7 @@ uv locks best with a CPython, which `orochi.sync` finds on the computer. It down
     constraint-dependencies = ["pydantic-core==2.50.5"]
     ```
 
+- **cffi** cannot run on orochi. `orochi.sync` leaves it out when only cryptography needs it, because orochi's cryptography does not. When another package of the project needs cffi too, the command stops.
 - **An editable project** is built again when its `pyproject.toml`, `setup.py` or `setup.cfg` changes. pip downloads what the build needs, from PyPI or the index that pip is configured for, not from those under `[tool.uv]`.
 - **Not supported**: members of a workspace, and dependencies on local directories or on repositories. The command stops and names them.
 
@@ -122,6 +123,7 @@ uv locks best with a CPython, which `orochi.sync` finds on the computer. It down
 
 - It picks packages as packaging's `Pylock.select` does: by markers, by the lock's environments, and by this interpreter's wheel tags. `--extras`, `--group` and `--only-group` choose the extras and dependency groups.
 - It installs wheels only, and checks the SHA-256 of every file.
+- A lock file does not say which package needs which, so it does not leave out cffi as `orochi.sync` does. If only cryptography needs it, export the lock file with `uv export --format pylock.toml --no-emit-package cffi`.
 - It downloads several files at once into a cache, so a second install needs no network. `--offline` uses the cache only.
 - Installed packages look exactly as if pip had installed them, so `pip list`, `pip check` and `pip uninstall` work afterwards.
 - Nothing of a package is in place until all of it is: a failure leaves the packages as they were.

@@ -96,6 +96,7 @@ def _parse_args(argv):
     # orochi.sync, which installs with this module, sets its own.
     args.prog = _PROG
     args.pip_env = None
+    args.needs_cffi = None  # a pylock.toml does not say what needs a package
     return args
 
 
@@ -206,6 +207,31 @@ def _with_built_in(lock, built_in):
     return replace(lock, packages=packages)
 
 
+def _without_cffi(lock, built_in, args, select):
+    """What select(lock) returns, without cffi, or None when it has to stay.
+    The original of cryptography needs cffi, which cannot run on orochi, and
+    the built-in one does not. Where another package needs it too, or where
+    nobody knows, it is an error as any package that does not run."""
+    from dataclasses import replace
+    from orochi._packaging.utils import canonicalize_name
+
+    cffi = [p for p in lock.packages if canonicalize_name(p.name) == "cffi"]
+    if not cffi or args.needs_cffi is None or "cryptography" not in built_in:
+        return None
+    needs = args.needs_cffi()
+    if needs is None:
+        return None
+    selected = select(replace(lock, packages=[
+        p for p in lock.packages if canonicalize_name(p.name) != "cffi"]))
+    if needs & {canonicalize_name(p.name) for p, _ in selected} != {"cryptography"}:
+        return None
+    if not args.quiet:
+        print(f"{args.prog}: left out cffi {cffi[0].version or ''}: only "
+              f"cryptography needs it, and the one of orochi does not",
+              file=sys.stderr)
+    return selected
+
+
 def _plan(lock, lock_path, args, tags):
     """The packages to install: one dict for each, in the lock's order."""
     from orochi._packaging import pylock
@@ -233,11 +259,15 @@ def _plan(lock, lock_path, args, tags):
         groups = None  # the default groups
     built_in = _built_in()
     lock = _with_built_in(lock, built_in)
-    try:
-        selected = list(lock.select(tags=tags, extras=extras,
+
+    def select(lock):
+        try:
+            return list(lock.select(tags=tags, extras=extras,
                                     dependency_groups=groups))
-    except pylock.PylockSelectError as e:
-        raise _Error(str(e)) from None
+        except pylock.PylockSelectError as e:
+            raise _Error(str(e)) from None
+
+    selected = _without_cffi(lock, built_in, args, select) or select(lock)
 
     lock_dir = os.path.dirname(os.path.abspath(lock_path))
     plan = []

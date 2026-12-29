@@ -261,6 +261,30 @@ def _export(uv, project, data, args, output):
         raise _Error(text)
 
 
+def _needs_cffi(project):
+    """The names of the packages of uv.lock that need cffi on this interpreter,
+    or None when the project itself does or when there is no such file."""
+    from orochi._packaging.markers import Marker
+
+    path = os.path.join(project, "uv.lock")
+    if not os.path.exists(path):
+        return None
+    needs = set()
+    for package in _read_toml(path).get("package", []):
+        lists = [package.get("dependencies", [])]
+        for key in ("optional-dependencies", "dev-dependencies"):
+            lists += package.get(key, {}).values()
+        for dependency in (d for items in lists for d in items):
+            marker = dependency.get("marker")
+            # uv writes extras that exclude each other into the markers.
+            if dependency["name"] == "cffi" and (
+                    not marker or "extra" in marker or Marker(marker).evaluate()):
+                if package.get("source", {}).keys() & {"virtual", "editable"}:
+                    return None
+                needs.add(package["name"])
+    return needs
+
+
 def _base_executable():
     path = getattr(sys, "_base_executable", None) or sys.executable
     if not path:
@@ -576,6 +600,7 @@ def _sync(uv, project, data, environment, args, start):
             return pip_env[0]
 
         options.pip_env = pip_environment
+        options.needs_cffi = lambda: _needs_cffi(project)
         packages, changed = _install._main(options, start)
 
         scheme, prefix = _install._scheme(options.target)
