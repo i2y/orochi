@@ -570,8 +570,7 @@ func setSlots(t *vm.TypeObject) {
 	t.TpHash = setHash
 	t.TpRepr = trieRepr("HashTrieSet({", "})", itself, vm.PyObject_Repr)
 	t.TpRichcompare = compareAsSet(itself, keyIn)
-	s := t.OwnSlots()
-	s.SqContains = keyIn
+	t.OwnSlots().SqContains = keyIn
 	operator := func(f func(ts *TS, a, b *vm.PyHamtObject) *vm.PyHamtObject) func(ts *TS, a, b Value) Value {
 		return func(ts *TS, a, b Value) Value {
 			if !is(ts, a, hashTrieSet) || !is(ts, b, hashTrieSet) {
@@ -580,7 +579,10 @@ func setSlots(t *vm.TypeObject) {
 			return newTrie(ts, hashTrieSet, f(ts, trieOf(a), trieOf(b)))
 		}
 	}
-	s.NbOr, s.NbAnd, s.NbSubtract, s.NbXor = operator(union), operator(intersection), operator(difference), operator(symmetricDifference)
+	t.OwnSlots().NbOr = operator(union)
+	t.OwnSlots().NbAnd = operator(intersection)
+	t.OwnSlots().NbSubtract = operator(difference)
+	t.OwnSlots().NbXor = operator(symmetricDifference)
 	named := func(name string, f func(ts *TS, a, b *vm.PyHamtObject) *vm.PyHamtObject) vm.PyMethodDef {
 		return oneArg(hashTrieSet, name, "other", func(ts *TS, self, other Value) Value {
 			if !is(ts, other, hashTrieSet) {
@@ -643,9 +645,9 @@ func viewSlots(t *vm.TypeObject, k kind, pick func(entry Value) Value, has func(
 			return f(ts, a, b)
 		}
 	}
-	s := t.OwnSlots()
-	s.SqContains = has
-	s.NbAnd, s.NbOr = operator(meet), operator(join)
+	t.OwnSlots().SqContains = has
+	t.OwnSlots().NbAnd = operator(meet)
+	t.OwnSlots().NbOr = operator(join)
 	t.TpMethods = []vm.PyMethodDef{oneArg(k, "intersection", "other", meet), oneArg(k, "union", "other", join)}
 }
 
