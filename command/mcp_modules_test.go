@@ -129,8 +129,8 @@ func TestMCPModules(t *testing.T) {
 	if got[0].Exception == nil || got[0].Exception.Type != "ModuleNotFoundError" {
 		t.Errorf("without --allow-module, %q: %+v", codes[0], got[0])
 	}
-	if s := fmt.Sprint(got); strings.Contains(s, "42") {
-		t.Errorf("fastgeo ran without --allow-module: %s", s)
+	if got[0].Value != "" {
+		t.Errorf("fastgeo ran without --allow-module: %+v", got[0])
 	}
 }
 
