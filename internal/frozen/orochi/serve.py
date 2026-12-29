@@ -40,7 +40,7 @@ _START_FAILED = 3  # uvicorn's status, too
 
 def run(app, *, host="127.0.0.1", port=8000, interpreters=1, threads=1,
         wsgi=False, factory=False, lifespan="auto", root_path="",
-        access_log=False, certfile=None, keyfile=None,
+        access_log=False, certfile=None, keyfile=None, h2c=False,
         timeout_graceful_shutdown=30, forwarded_allow_ips=None):
     """Serve app until a signal ends the server.
 
@@ -54,10 +54,12 @@ def run(app, *, host="127.0.0.1", port=8000, interpreters=1, threads=1,
     application. root_path is the path below which a proxy has the
     application. With certfile, a file with a certificate and its chain in
     PEM form, and keyfile, unless certfile has the key too, the server speaks
-    HTTPS and HTTP/2. Requests have timeout_graceful_shutdown seconds to end
-    when the server ends, or, with None, any time. forwarded_allow_ips are
-    the addresses and networks, with commas, of the proxies whose
-    X-Forwarded-For and X-Forwarded-Proto count, or "*" for all; by default
+    HTTPS and HTTP/2. With h2c=True and no certfile, it speaks HTTP/2 without
+    TLS beside HTTP/1.1, for a proxy that begins with HTTP/2 at once ("prior
+    knowledge"). Requests have timeout_graceful_shutdown seconds to end when
+    the server ends, or, with None, any time. forwarded_allow_ips are the
+    addresses and networks, with commas, of the proxies whose X-Forwarded-For
+    and X-Forwarded-Proto count, or "*" for all; by default
     $FORWARDED_ALLOW_IPS or 127.0.0.1.
 
     When the application cannot start, the reason goes to stderr, and
@@ -73,12 +75,15 @@ def run(app, *, host="127.0.0.1", port=8000, interpreters=1, threads=1,
         "lifespan": lifespan, "root_path": _text("root_path", root_path),
         "access_log": bool(access_log),
         "certfile": os.fsdecode(certfile or ""),
-        "keyfile": os.fsdecode(keyfile or ""),
+        "keyfile": os.fsdecode(keyfile or ""), "h2c": bool(h2c),
     }
     if lifespan not in ("auto", "on", "off"):
         raise ValueError(f'lifespan must be "auto", "on" or "off", not {lifespan!r}')
     if keyfile and not certfile:
         raise ValueError("a keyfile needs a certfile")
+    if h2c and certfile:
+        raise ValueError("h2c is HTTP/2 without TLS, and a certfile is for TLS, "
+                         "which has HTTP/2 anyway")
     if root_path and (root_path[0] != "/" or root_path[-1] == "/"):
         raise ValueError(f"root_path must begin with a slash and not end with one: {root_path!r}")
     if timeout_graceful_shutdown is not None:
@@ -233,6 +238,10 @@ def main(argv=None):
     parser.add_argument(
         "--keyfile", metavar="FILE",
         help="the key of the certificate, when it is not in the same file",
+    )
+    parser.add_argument(
+        "--h2c", action="store_true",
+        help="speak HTTP/2 without TLS, too, for a proxy that uses it",
     )
     parser.add_argument(
         "--timeout-graceful-shutdown", type=float, default=30, metavar="SECONDS",

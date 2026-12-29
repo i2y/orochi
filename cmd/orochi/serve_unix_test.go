@@ -465,6 +465,7 @@ func TestServeErrors(t *testing.T) {
 		{[]string{"main:app", "--certfile", "none.pem"}, 1, "No such file or directory: 'none.pem'"},
 		{[]string{"main:app", "--certfile", "main.py"}, 1, "main.py: tls: failed to find any PEM data"},
 		{[]string{"main:app", "--keyfile", "main.py"}, 1, "a keyfile needs a certfile"},
+		{[]string{"main:app", "--h2c", "--certfile", "main.py"}, 1, "h2c is HTTP/2 without TLS"},
 		{[]string{"main:app", "--root-path", "a"}, 1, "root_path must begin with a slash"},
 		{[]string{"main:app", "--forwarded-allow-ips", "x y"}, 1, `no address and no network: "x y"`},
 	} {
@@ -539,6 +540,116 @@ func TestServeTLS(t *testing.T) {
 		s.signal(syscall.SIGTERM)
 		s.wait()
 	}
+}
+
+// TestServeH2C speaks HTTP/2 without TLS, which only a server with --h2c takes,
+// and beside it HTTP/1.1.
+func TestServeH2C(t *testing.T) {
+	dir := serveDir(t)
+	h2c := func() *http.Client {
+		tr := &http.Transport{Protocols: new(http.Protocols)}
+		tr.Protocols.SetUnencryptedHTTP2(true)
+		t.Cleanup(tr.CloseIdleConnections)
+		return &http.Client{Transport: tr}
+	}
+	get := func(c *http.Client, url string, header ...string) (string, error) {
+		req, err := http.NewRequest("GET", url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < len(header); i += 2 {
+			req.Header.Set(header[i], header[i+1])
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		body, err := io.ReadAll(resp.Body)
+		return string(body), err
+	}
+
+	s := startServe(t, dir, "-m", "orochi.serve", "main:app", "--port", "0")
+	if got, err := get(h2c(), s.url+"/scope"); err == nil {
+		t.Errorf("without --h2c: got %q", got)
+	}
+	s.signal(syscall.SIGTERM)
+	s.wait()
+
+	s = startServe(t, dir, "-m", "orochi.serve", "main:app", "--port", "0", "--h2c", "--access-log")
+	client := h2c()
+	for _, c := range []struct {
+		client *http.Client
+		header []string
+		want   string
+	}{
+		{client, nil, "http 127.0.0.1 2 ''"},
+		{client, []string{"X-Forwarded-For", "203.0.113.7", "X-Forwarded-Proto", "https"}, "https 203.0.113.7 2 ''"},
+		{http.DefaultClient, nil, "http 127.0.0.1 1.1 ''"},
+		// Go's server does not switch from HTTP/1.1.
+		{http.DefaultClient, []string{"Connection", "Upgrade, HTTP2-Settings", "Upgrade", "h2c", "HTTP2-Settings", "AAMAAABkAAQAoAAAAAIAAAAA"}, "http 127.0.0.1 1.1 ''"},
+	} {
+		if got, err := get(c.client, s.url+"/scope", c.header...); got != c.want {
+			t.Errorf("%q: got %q, %v, want %q", c.header, got, err, c.want)
+		}
+	}
+
+	// The end of the server waits for the requests of a connection, and not
+	// for a connection without one.
+	idle := h2c()
+	if got, err := get(idle, s.url+"/"); got != "Hello" {
+		t.Errorf("got %q, %v", got, err)
+	}
+	var bodies []io.ReadCloser
+	for range 5 {
+		resp, err := client.Get(s.url + "/slow?1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		b := make([]byte, 6)
+		if _, err := io.ReadFull(resp.Body, b); err != nil || string(b) != "begin " {
+			t.Fatalf("got %q, %v", b, err)
+		}
+		bodies = append(bodies, resp.Body)
+	}
+	s.signal(syscall.SIGTERM)
+	for _, body := range bodies {
+		if rest, err := io.ReadAll(body); err != nil || string(rest) != "end" {
+			t.Errorf("SIGTERM: got %q, %v", rest, err)
+		}
+	}
+	end, out := s.wait()
+	if end != "signal: terminated" || !strings.HasSuffix(out, "stops\n") {
+		t.Errorf("SIGTERM: %s, stdout:\n%s", end, out)
+	}
+	if !strings.Contains(out, `"GET /scope HTTP/2.0" 200 `) || strings.Count(out, `"GET /slow?1 HTTP/2.0" 200 9`) != 5 {
+		t.Errorf("the log:\n%s", out)
+	}
+	if n := strings.Count(s.stderr(), "\n"); n != 1 {
+		t.Errorf("stderr:\n%s", s.stderr())
+	}
+
+	// It does not wait for longer than the time that they have.
+	s = startServe(t, dir, "-m", "orochi.serve", "main:app", "--port", "0", "--h2c", "--timeout-graceful-shutdown", "0.3")
+	resp, err := h2c().Get(s.url + "/slow?1000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	s.signal(syscall.SIGTERM)
+	if rest, err := io.ReadAll(resp.Body); err == nil {
+		t.Errorf("a request without time: got %q", rest)
+	}
+	if end, _ := s.wait(); end != "signal: terminated" || !strings.Contains(s.stderr(), "the time of the shutdown was over") {
+		t.Errorf("a request without time: %s, stderr:\n%s", end, s.stderr())
+	}
+
+	s = startServe(t, dir, "-m", "orochi.serve", "main:wsgi", "--wsgi", "--port", "0", "--h2c")
+	if got, err := get(h2c(), s.url+"/x"); got != " /x False" {
+		t.Errorf("wsgi: got %q, %v", got, err)
+	}
+	s.signal(syscall.SIGTERM)
+	s.wait()
 }
 
 // TestServeRaise has programs that end the server from another thread, which

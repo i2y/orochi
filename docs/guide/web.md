@@ -56,6 +56,7 @@ Run the `orochi` of the environment, which finds the packages in it. `orochi.ser
 | `--interpreters N` | Runs the application in N interpreters at once; 0 is one for each CPU. The default is 1. [Several interpreters](#several-interpreters-share-the-requests) says what that means for the application. |
 | `--access-log` | Writes a line to stdout for each request. |
 | `--certfile`, `--keyfile` | Serves HTTPS and HTTP/2 with this certificate and key. |
+| `--h2c` | Serves HTTP/2 without TLS beside HTTP/1.1, for a proxy that ends TLS and speaks HTTP/2 to your server. The proxy has to begin with HTTP/2 at once ("prior knowledge"): the server does not switch from HTTP/1.1. |
 | `--root-path`, `--forwarded-allow-ips` | For a server behind a proxy, as in uvicorn. |
 | `--wsgi`, `--threads N` | The application is a WSGI application, and each interpreter runs N requests at once. |
 
@@ -129,7 +130,7 @@ func main() {
 }
 ```
 
-`asgi.New` imports the application and lets it start; it returns an error when that fails. The `http.Server` is yours, so TLS, HTTP/2, time limits and logging work as for any handler in Go. The size of request bodies has no limit unless you set one, with `http.MaxBytesHandler` for example.
+`asgi.New` imports the application and lets it start; it returns an error when that fails. The `http.Server` is yours, so TLS, HTTP/2, time limits and logging work as for any handler in Go. For HTTP/2 without TLS, set its `Protocols`: `SetHTTP1(true)` and `SetUnencryptedHTTP2(true)`. The size of request bodies has no limit unless you set one, with `http.MaxBytesHandler` for example.
 
 Wait for `app.Shutdown` before `main` returns, as above. It finishes the background tasks of the requests and then runs the code after `yield` in the application's `lifespan`.
 
@@ -359,7 +360,7 @@ Packages that need a compiled extension do not work, except those that orochi [h
 `orochi.serve` and package `asgi` follow the same specification (ASGI 3.0) as uvicorn, and give the application the same `scope` and messages. These points are different:
 
 - **Interpreters take the place of worker processes.** They share one port, one process and the code of Go, but no Python objects.
-- **Go's `net/http` reads the requests.** It decides about malformed ones, answers `HTTP/1.0` clients that ask for keep-alive with it, and has HTTP/2 over TLS.
+- **Go's `net/http` reads the requests.** It decides about malformed ones, answers `HTTP/1.0` clients that ask for keep-alive with it, and has HTTP/2 over TLS, or without it when you ask for that (`--h2c`).
 - **The access log is off by default**, and has the Common Log Format.
 - **Requests have 30 seconds to end** at a graceful shutdown. uvicorn waits without a limit unless you set one.
 - **Websockets** are not compressed, and work over HTTP/1.1 only, to which browsers switch by themselves.

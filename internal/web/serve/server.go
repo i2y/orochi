@@ -49,6 +49,7 @@ type options struct {
 	AccessLog    bool     `json:"access_log"`
 	CertFile     string   `json:"certfile"`
 	KeyFile      string   `json:"keyfile"`
+	H2C          bool     `json:"h2c"`
 	Graceful     *float64 `json:"timeout_graceful_shutdown"`
 	Forwarded    string   `json:"forwarded_allow_ips"`
 }
@@ -325,6 +326,11 @@ func (s *server) serve() error {
 		Handler: handler, TLSConfig: s.tls, ErrorLog: s.log,
 		ReadHeaderTimeout: headerTime, IdleTimeout: idleTime, MaxHeaderBytes: maxHead,
 		DisableGeneralOptionsHandler: true, // OPTIONS * is the application's
+	}
+	if s.opt.H2C {
+		srv.Protocols = new(http.Protocols)
+		srv.Protocols.SetHTTP1(true)
+		srv.Protocols.SetUnencryptedHTTP2(true)
 	}
 	if a, ok := app.(*asgi.App); ok {
 		srv.RegisterOnShutdown(a.CloseWebSockets)
