@@ -38,8 +38,10 @@ type CommandPaths struct {
 	// add the packages of the user.
 	Site     bool
 	UserSite bool
-	// Script is the file that the command line names, or "".
+	// Script is the file that the command line names, and Module the module
+	// (-m), or "".
 	Script string
+	Module string
 	// Program is the first entry of sys.path, the directory of the program,
 	// where HasProgram is set; "" is the working directory. It is the
 	// Script itself when that is a directory.
@@ -98,6 +100,7 @@ func commandPaths(runtime *_PyRuntimeState, config *PyConfig) *CommandPaths {
 		Site:         config.SiteImport != 0,
 		UserSite:     config.UserSiteDirectory != 0,
 		Script:       encode(config.RunFilename),
+		Module:       encode(config.RunModule),
 	}
 	for i := range config.ModuleSearchPaths {
 		p.SearchPath = append(p.SearchPath, encode(&config.ModuleSearchPaths[i]))

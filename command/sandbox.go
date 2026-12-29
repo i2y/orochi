@@ -168,8 +168,12 @@ type sandboxState struct {
 	Log      bool     `json:"log,omitempty"`
 	CacheDir string   `json:"cache_dir,omitempty"`
 	// Search is where the interpreter looks for the standard library and the
-	// packages: it asks about the directories above, which is no news.
+	// packages, and Above the directories above the program, the working
+	// directory and the home directory. Code that resolves a path
+	// (os.path.realpath) asks about each directory on the way: the log does not
+	// tell of that, let alone advise to allow all that is in them.
 	Search []string `json:"search,omitempty"`
+	Above  []string `json:"above,omitempty"`
 }
 
 // config is the sandbox of the interpreter.
@@ -179,7 +183,7 @@ func (s *sandboxState) config() vm.SandboxConfig {
 		OwnProcess: true, PrivateNames: true,
 	}
 	if s.Log {
-		cfg.Refused = newRefusalLog(os.Stderr, s.Search).refused
+		cfg.Refused = newRefusalLog(os.Stderr, append(s.Search, s.Above...)).refused
 	}
 	return cfg
 }
@@ -204,6 +208,11 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 	state, err := newSandboxState(flags, paths, os.Getenv)
 	if err != nil {
 		sandboxFail(err)
+	}
+	for _, path := range []string{sandboxAbs(""), sandboxAbs(paths.Script), sandboxHome(os.Getenv), os.Getenv("HOME")} {
+		if real, err := filepath.EvalSymlinks(path); err == nil && filepath.IsAbs(path) {
+			state.Above = append(state.Above, filepath.Dir(path), filepath.Dir(real))
+		}
 	}
 	state.OrigArgs = os.Args
 	state.Args = append([]string(nil), args...)
@@ -280,9 +289,16 @@ func resumeSandboxed() (*vm.Sandbox, *sandboxState) {
 // newSandboxState adds to the entries of flags what the program needs in any
 // case: its installed packages, whose files are no secret, the standard
 // library where it is not in the executable, and the modules of the program's
-// own directory and of PYTHONPATH. Of those directories it may read the files
-// of code only: settings and secrets often lie beside a program (.env).
+// own directory and of PYTHONPATH. Of those directories, but for one of
+// PYTHONPATH in which packages are installed, it may read the files of code
+// only: settings and secrets often lie beside a program (.env).
 func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(string) string) (*sandboxState, error) {
+	switch paths.Module {
+	case "orochi.serve", "orochi.install", "orochi.sync":
+		// Their Go code reaches files and the network past the sandbox, which
+		// refuses it (internal/web/serve, internal/installer).
+		return nil, fmt.Errorf("-m %s does not run in the sandbox", paths.Module)
+	}
 	s := &sandboxState{Net: flags.net, Exec: flags.exec, Log: flags.log}
 	var err error
 	if s.Read, err = sandboxEntries("--allow-read", flags.read); err != nil {
@@ -358,7 +374,11 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 	pythonPath := map[string]bool{}
 	for _, p := range paths.PythonPath {
 		pythonPath[sandboxAbs(p)] = true
-		code(p)
+		if installed, _ := filepath.Glob(filepath.Join(sandboxGlobQuote(sandboxAbs(p)), "*.dist-info")); len(installed) != 0 && !(paths.HasProgram && sandboxSame(p, paths.Program)) {
+			read(p) // the target of an installer (pip install --target)
+		} else {
+			code(p)
+		}
 	}
 	for _, p := range paths.SearchPath {
 		if !pythonPath[sandboxAbs(p)] {
@@ -439,6 +459,21 @@ func sandboxAbs(p string) string {
 		return abs
 	}
 	return p
+}
+
+// sandboxSame reports whether the paths p and q are of the same file.
+func sandboxSame(p, q string) bool {
+	a, err := os.Stat(sandboxAbs(p))
+	if err != nil {
+		return false
+	}
+	b, err := os.Stat(sandboxAbs(q))
+	return err == nil && os.SameFile(a, b)
+}
+
+// sandboxGlobQuote is p as a pattern of filepath.Glob that matches p alone.
+func sandboxGlobQuote(p string) string {
+	return strings.NewReplacer(`\`, `\\`, "*", `\*`, "?", `\?`, "[", `\[`).Replace(p)
 }
 
 // sandboxHome is the home directory of the user, without links, or "".

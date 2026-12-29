@@ -14,6 +14,7 @@ orochi [option] ... [-c cmd | -m mod | file | -] [arg] ...
 | Run one line | `orochi -c 'print(2 ** 100)'` |
 | Run a module | `orochi -m http.server 8000` |
 | Serve a [web application](web.md) | `orochi -m orochi.serve main:app` |
+| Run a program that gets no file, host or secret unless you allow it | `orochi --sandbox script.py` |
 | Read the program from standard input | `echo 'print(1)' \| orochi -` |
 | Open the interactive prompt | `orochi` |
 | Run a script, then stay in the prompt | `orochi -i script.py` |
@@ -48,7 +49,58 @@ orochi supports these options of CPython's `python3`. `orochi --help` describes 
 | `--check-hash-based-pycs` | How to check hash-based `.pyc` files |
 | `--help-env`, `--help-xoptions`, `--help-all` | Describe the environment variables, the `-X` options, or everything |
 
-One option is orochi's own: `orochi --mcp`, alone or with flags of its own after it, serves Python to MCP clients. [Use from MCP clients](mcp.md) describes it.
+Some options are orochi's own:
+
+- `orochi --mcp`, alone or with flags of its own after it, serves Python to MCP clients. [Use from MCP clients](mcp.md) describes it.
+- `--sandbox` and the `--allow-` flags run the program in a sandbox, as the next section says.
+
+## Run a program in a sandbox
+
+A program runs with your rights, and so does every package that it imports. If one release of one of them is malicious, it can read your SSH keys and the passwords in the environment, and send them away. With `--sandbox`, the program and its packages get only what you allow:
+
+```bash
+orochi --allow-net api.example.com:443 --allow-env API_KEY --allow-write ./out report.py --month 5
+```
+
+| Flag | Allows |
+|---|---|
+| `--sandbox` | Nothing more than what every program gets (below) |
+| `--allow-read PATH` | Reading the file or the directory tree `PATH` |
+| `--allow-write PATH` | Reading and writing `PATH` |
+| `--allow-net HOST[:PORT]` | Connecting to the host, or serving at the address: a name, `*.example.com`, an address or a CIDR range |
+| `--allow-env NAME` | Seeing the environment variable `NAME`, or with `NAME*` all that start so |
+| `--allow-exec` | Starting other programs |
+
+Each `--allow-` flag turns the sandbox on, and those with a value can be repeated. A path must exist. The flags stand before the script, `-m` or `-c`; what comes after belongs to the program.
+
+What is not allowed raises `PermissionError`. With `--sandbox-log`, orochi also writes each refusal to standard error, with the flag that would allow it:
+
+```text
+orochi: sandbox: refused to read /srv/app/.env; allow it with --allow-read /srv/app/.env
+```
+
+**What every program gets.** You need no flag for these:
+
+- its own modules: the `.py` and `.pyc` files in the directory of the script and in those of `PYTHONPATH`. It can list these directories, but not read their other files: a `.env` file, a template or a data file needs `--allow-read`;
+- the standard library and the installed packages, with all their files;
+- the variables that say where it runs, such as `PATH`, `HOME`, `LANG`, `TERM`, `TZ` and `PYTHON*`. The others are not in the environment of the process at all;
+- its terminal, its own signals and its working directory.
+
+A directory that holds your home directory is never opened for its modules. A script that lies in your home directory itself can therefore run, but needs `--allow-read` for the modules beside it.
+
+**A web application:**
+
+```bash
+orochi --allow-net 127.0.0.1:8000 --allow-net db:5432 --allow-env DATABASE_URL -m uvicorn main:app
+```
+
+A name with a port, such as `db:5432`, may lead to an address in a private network, as it does between containers, and `localhost:5432` to your own machine. A name without a port and one with `*` lead to public addresses only. No name leads to a link-local address, where the clouds have the service that gives out credentials.
+
+`orochi.serve`, `orochi.install` and `orochi.sync` do not run in the sandbox yet.
+
+**Two checks.** orochi checks each operation, from before the first line of any package runs: the code in `.pth` files is in the sandbox too. The operating system then confines the process as well (Landlock and seccomp on Linux, a Seatbelt profile on macOS). Where it cannot, as in a container without Landlock, orochi stops with an error. `--confine none` runs the program with orochi's own checks alone.
+
+[Running untrusted code](safety.md#the-sandbox-of-the-command) says what the sandbox does not protect. It works on macOS and Linux.
 
 ## The interactive prompt
 

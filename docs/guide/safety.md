@@ -122,6 +122,33 @@ Details worth knowing:
 - **What is checked:** everything in orochi that reaches the operating system: files and directories, sockets and name lookups, TLS certificate files, SQLite databases and subprocesses.
 - **Platforms:** macOS and Linux. On Windows, `New` refuses a sandbox rather than run without one.
 
+## The sandbox of the command
+
+`orochi --sandbox` and the `--allow-` flags put a whole program in the sandbox, without a line of Go. [The orochi command](command.md#run-a-program-in-a-sandbox) describes the flags. They are meant for a program that you trust and packages that you cannot all read.
+
+| A malicious package tries to | In the sandbox |
+|---|---|
+| Read `~/.ssh`, a `.env` file or a cloud's credential files | Refused, unless a flag allows the path |
+| Read a secret in the environment | It sees only the variables that `--allow-env` names |
+| Send data to a host of its own | Refused, unless `--allow-net` allows the host |
+| Ask the cloud's metadata service for credentials | Refused, unless `--allow-net` names its address |
+| Start a program, or change your shell's files | Refused, unless a flag allows it |
+| Type a command into your terminal for the shell to run | Always refused |
+| Read what the program itself can read, and send it to a host that the program may reach | **Not prevented** |
+| Change what the program does, or its answers | **Not prevented** |
+
+So the packages of a program share its permissions: give a program few hosts, and the secrets that it needs only.
+
+Two rules differ from those of `Options.Sandbox`, since the process belongs to the program and not to a host:
+
+- The program can handle its own signals, change its working directory to one that it may list, and end the process.
+- A full name with a port in `--allow-net` may lead to an address in a private network.
+
+What the operating system does not check, so that only orochi's own checks hold there:
+
+- **The hosts.** With any `--allow-net`, the kernel lets the process reach every host. With `--allow-exec` too, a program that yours starts, such as `curl`, can therefore reach any host.
+- **On Linux, the files beside the program.** Landlock has no rule by the name of a file. A program that yours starts with `--allow-exec` can read a `.env` file beside the script.
+
 ## Audit hooks
 
 `Options.Audit` is called for every audit event ([PEP 578](https://peps.python.org/pep-0578/)) that the code raises: `open`, `import`, `exec`, `socket.connect`, `subprocess.Popen` and many more. Return an error to refuse the operation:

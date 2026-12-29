@@ -241,6 +241,8 @@ func seatbeltProfile(p confinePolicy, prog string) (string, error) {
 		// The list of the descriptors of a process, which a child of
 		// subprocess reads to close them.
 		rule("(allow file-read-data (literal \"/dev/fd\"))")
+		// The link by which /bin/sh finds the shell that it is.
+		rule("(allow file-read* (literal \"/private/var/select/sh\"))")
 		progPaths := []string{"/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/libexec"}
 		progs, _ := sbPaths(progPaths, true)
 		rule("(allow file-read* file-map-executable%s)", sbFilters(progs))

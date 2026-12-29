@@ -228,9 +228,13 @@ chdir home DENIED
 // variable.
 func TestSandboxCommandLog(t *testing.T) {
 	t.Parallel()
-	p := newSandboxProgram(t, sandboxTry+"import pkg\nt('env file', lambda: read('.env'))\nt('none', lambda: read('missing.txt'))\n")
+	p := newSandboxProgram(t, sandboxTry+`import pkg
+t('env file', lambda: read('.env'))
+t('none', lambda: read('missing.txt'))
+t('real', lambda: os.path.realpath('pkg') == os.getcwd() + '/pkg')
+`)
 	out, stderr, status := p.run(t, "--sandbox-log", "--confine=none", "app.py")
-	if want := "env file PermissionError 13\nnone FileNotFoundError 2\n"; status != 0 || out != want {
+	if want := "env file PermissionError 13\nnone FileNotFoundError 2\nreal True\n"; status != 0 || out != want {
 		t.Errorf("status %d, output %q, want %q", status, out, want)
 	}
 	first, rest, _ := strings.Cut(stderr, "\n")
@@ -371,7 +375,8 @@ import os, subprocess, sys
 p = subprocess.run([sys.executable, 'child.py', str(os.getppid())])
 p = subprocess.Popen(['/bin/sleep', '60'])
 p.terminate()
-print('terminated', p.wait())
+print('terminated', p.wait(), flush=True)
+os.system('echo shell')
 `
 	p := newSandboxProgram(t, app)
 	writeFiles(t, p.dir, map[string]string{"child.py": child})
@@ -382,7 +387,7 @@ print('terminated', p.wait())
 	want := map[string]string{
 		"source": "V = 7", "env file": "PermissionError", "data": "input", "write": "PermissionError",
 		"write source": "PermissionError", "key": "PermissionError", "secret": "None",
-		"connect": "PermissionError", "parent": "PermissionError", "terminated": "-15",
+		"connect": "PermissionError", "parent": "PermissionError", "terminated": "-15", "shell": "",
 	}
 	if runtime.GOOS == "linux" {
 		// Landlock has no rule by the name of a file (confine_command.go),
@@ -391,7 +396,7 @@ print('terminated', p.wait())
 		delete(want, "parent")
 	}
 	for name, w := range want {
-		if !strings.Contains("\n"+out, "\n"+name+" "+w) {
+		if !strings.Contains("\n"+out, strings.TrimRight("\n"+name+" "+w, " ")) {
 			t.Errorf("%s: want %q in\n%s", name, w, out)
 		}
 	}
@@ -670,10 +675,70 @@ func TestSandboxCommandErrors(t *testing.T) {
 		{"--allow-net app.py", "this is a file, not a host"},
 		{"--sandbox missing.py", "can't open file"},
 		{"--sandbox -Q app.py", "nknown option"},
+		{"--sandbox -m orochi.serve app:app", "-m orochi.serve does not run in the sandbox"},
+		{"--sandbox -m orochi.sync", "-m orochi.sync does not run in the sandbox"},
 	} {
 		out, stderr, status := p.run(t, strings.Fields(tc.args)...)
 		if status != 2 || out != "" || !strings.Contains(stderr, tc.want) {
 			t.Errorf("%s: status %d, output %q, error %q, want %q", tc.args, status, out, stderr, tc.want)
+		}
+	}
+}
+
+// TestSandboxPythonPath checks what a program can read in the directories of
+// PYTHONPATH: the files of code, and all of one in which packages are
+// installed, unless that is the program's own directory.
+func TestSandboxPythonPath(t *testing.T) {
+	t.Parallel()
+	p := newSandboxProgram(t, sandboxTry+`
+import plain, packed
+t('plain', lambda: read(plain.__file__[:-3] + '.txt'))
+t('packed', lambda: read(packed.__file__[:-3] + '.txt'))
+t('env file', lambda: read('.env'))
+from importlib.metadata import version
+t('version', lambda: version('packed'))
+`)
+	writeFiles(t, p.dir, map[string]string{
+		"../pl [a]*/plain.py": "", "../pl [a]*/plain.txt": "text",
+		"../pa [a]*/packed.py": "", "../pa [a]*/packed.txt": "text",
+		"../pa [a]*/packed-1.2.dist-info/METADATA": "Metadata-Version: 2.1\nName: packed\nVersion: 1.2\n",
+		"own-1.0.dist-info/METADATA":               "Metadata-Version: 2.1\nName: own\nVersion: 1.0\n",
+	})
+	cmd := p.command(t, "--sandbox", "--confine=none", "app.py")
+	cmd.Env = append(cmd.Env, "PYTHONPATH=../pl [a]*:"+p.dir+":../pa [a]*")
+	out, stderr, status := runCommand(t, cmd)
+	if want := "plain PermissionError 13\npacked text\nenv file PermissionError 13\nversion 1.2\n"; status != 0 || out != want {
+		t.Errorf("status %d: %q, want %q\n%s", status, out, want, stderr)
+	}
+}
+
+// TestSandboxHomeDirectory checks that a script in the home directory runs, and
+// that the rest of the directory stays closed.
+func TestSandboxHomeDirectory(t *testing.T) {
+	t.Parallel()
+	p := newSandboxProgram(t, "")
+	writeFiles(t, p.home, map[string]string{"script.py": sandboxTry + `
+t('beside', lambda: __import__('beside').__name__)
+t('list', lambda: sorted(os.listdir('.')))
+t('key', lambda: read('.ssh/id'))
+`, "beside.py": ""})
+	for _, tc := range []struct{ flags, want string }{
+		{"--sandbox-log", "beside ModuleNotFoundError\nlist PermissionError 13\nkey PermissionError 13\n"},
+		{"--allow-read=.", "beside beside\nlist ['.ssh', 'beside.py', 'script.py']\nkey in-the-key\n"},
+	} {
+		cmd := p.command(t, tc.flags, "--confine=none", "script.py")
+		cmd.Dir = p.home
+		out, stderr, status := runCommand(t, cmd)
+		if status != 0 || out != tc.want {
+			t.Errorf("%s: status %d: %q, want %q\n%s", tc.flags, status, out, tc.want, stderr)
+		}
+		if tc.flags == "--sandbox-log" && !strings.Contains(stderr, "cannot import modules from "+p.home) {
+			t.Errorf("the log: %s", stderr)
+		}
+		for line := range strings.Lines(stderr) {
+			if _, path, ok := strings.Cut(strings.TrimSpace(line), "--allow-read "); ok && strings.HasPrefix(p.home, path+"/") {
+				t.Errorf("the log advises to allow too much: %s", line)
+			}
 		}
 	}
 }
