@@ -1119,6 +1119,9 @@ Files:
   `os.replace` and `os.link` (whose source needs a Write entry too, so that no read-only file is
   linked into a writable directory). Never: `os.symlink`, `os.mkfifo`, `os.mknod`, `os.chdir`,
   `os.fchdir`, `os.chroot`.
+- `os.mkdir` of a directory above an entry raises `FileExistsError`, as without a sandbox, so that
+  `os.makedirs(path, exist_ok=True)` works for the path of an entry. The code can do nothing else
+  with these directories: `os.stat` and `os.listdir` of them are refused.
 - A file cannot get the bits `S_ISUID` and `S_ISGID`: `os.chmod`, `os.fchmod`, `os.lchmod` and
   `os.open` raise `EPERM` for them, and so does a copy of the metadata of a file that has one
   (`shutil.copy2`, `shutil.copymode`, `shutil.copytree`). `shutil.copyfile` and
@@ -1318,7 +1321,7 @@ What the sandbox does not cover:
   The files of `os.memfd_create` on Linux are memory of the kernel, which `SetMemoryLimit` does
   not count.
 - Information about the system, as listed above, and whether a link outside the entries leads
-  into one.
+  into one, or to a directory above one.
 
 An interpreter can only be sandboxed when it is made; a sandbox cannot be lifted, and the
 subinterpreters of a sandboxed interpreter share its sandbox and its descriptors. Code that the

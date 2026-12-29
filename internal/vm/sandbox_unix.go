@@ -481,11 +481,34 @@ func (f *sandboxFiles) locate(parts []string, follow bool) (*sandboxEntry, []str
 	if e, rest := f.match(parts); e != nil {
 		return e, rest, nil
 	}
+	if parts, ok := f.resolve(parts, follow); ok {
+		if e, rest := f.match(parts); e != nil {
+			return e, rest, nil
+		}
+	}
+	return nil, nil, errSandboxDenied
+}
+
+// holds reports whether parts, which locate has refused, lead to a directory
+// above an entry, or by a link to an entry itself. They exist, and the code
+// may know it: it has the entry.
+func (f *sandboxFiles) holds(parts []string) bool {
+	parts, ok := f.resolve(parts, true)
+	return ok && slices.ContainsFunc(f.entries, func(e *sandboxEntry) bool {
+		return len(parts) <= len(e.parts) && slices.Equal(parts, e.parts[:len(parts)])
+	})
+}
+
+// resolve resolves the links of parts up to the first entry, or to the end
+// when the path leads to a directory outside the entries. It reports false for
+// what is not there, for a file, and for a link in the last component without
+// follow.
+func (f *sandboxFiles) resolve(parts []string, follow bool) ([]string, bool) {
 	parts = slices.Clone(parts)
 	links := 0
 	for i := 0; i < len(parts); {
-		if e, rest := f.match(parts); e != nil {
-			return e, rest, nil
+		if e, _ := f.match(parts); e != nil {
+			return parts, true
 		}
 		switch parts[i] {
 		case ".":
@@ -504,20 +527,20 @@ func (f *sandboxFiles) locate(parts []string, follow bool) (*sandboxEntry, []str
 		p := "/" + strings.Join(parts[:i+1], "/")
 		var st unix.Stat_t
 		if err := sbRetry(func() error { return unix.Lstat(p, &st) }); err != nil {
-			return nil, nil, errSandboxDenied
+			return nil, false
 		}
 		switch st.Mode & unix.S_IFMT {
 		case unix.S_IFLNK:
 			if last && !follow {
-				return nil, nil, errSandboxDenied
+				return nil, false
 			}
 			links++
 			if links > sbMaxSymlinks {
-				return nil, nil, errSandboxDenied
+				return nil, false
 			}
 			target, err := sbReadlinkat(unix.AT_FDCWD, p)
 			if err != nil {
-				return nil, nil, errSandboxDenied
+				return nil, false
 			}
 			if strings.HasPrefix(target, "/") {
 				parts, _ = sbSplitLink(target, nil, parts[i+1:])
@@ -528,13 +551,10 @@ func (f *sandboxFiles) locate(parts []string, follow bool) (*sandboxEntry, []str
 		case unix.S_IFDIR:
 			i++
 		default:
-			return nil, nil, errSandboxDenied
+			return nil, false
 		}
 	}
-	if e, rest := f.match(parts); e != nil {
-		return e, rest, nil
-	}
-	return nil, nil, errSandboxDenied
+	return parts, true
 }
 
 // The flags of a walk.
@@ -555,6 +575,9 @@ const (
 	// whose refusal nobody is told of: both for SandboxConfig.Refused only.
 	sbWriting
 	sbQuiet
+	// sbExisting answers EEXIST, not a refusal, for a directory above an
+	// entry (mkdir).
+	sbExisting
 )
 
 // sbAt is the last component of a path that a walk has resolved: its name
@@ -653,6 +676,9 @@ func (sb *Sandbox) walkPath(path string, flags int, fn sbFunc) error {
 		}
 		e, rest, err := f.locate(parts, flags&sbFollow != 0 || endsInSlash)
 		if err != nil {
+			if flags&sbExisting != 0 && f.holds(parts) {
+				return unix.EEXIST
+			}
 			return err
 		}
 		err = f.walkIn(&w, e, rest, endsInSlash)
@@ -1089,11 +1115,14 @@ func (sb *Sandbox) BindUnix(path string, bind func() error) error {
 	return bind()
 }
 
-// Mkdir is mkdir(2) of path in the sandbox: a Write entry.
+// Mkdir is mkdir(2) of path in the sandbox: a Write entry. For a directory
+// above an entry it fails with EEXIST, as without a sandbox: os.makedirs of an
+// entry finds with os.path.exists that its parent is not there, as the code may
+// not stat it, tries to make it, and goes on only after FileExistsError.
 func (sb *Sandbox) Mkdir(path string, mode uint32) error {
 	sbNames.RLock()
 	defer sbNames.RUnlock()
-	flags := sbCreatingDir | sbWriting
+	flags := sbCreatingDir | sbWriting | sbExisting
 	if sbMkdirNoTerminalSlash {
 		flags |= sbNoTerminalSlash
 	}

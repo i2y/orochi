@@ -150,6 +150,7 @@ t('list', lambda: sorted(n for n in os.listdir('.') if n != '__pycache__'))
 t('stat', lambda: os.stat('.env').st_size)
 t('data', lambda: read('../data/in.txt'))
 t('write data', lambda: write('../data/out.txt'))
+t('make data', lambda: os.makedirs(os.path.abspath('../data'), exist_ok=True))
 t('write source', lambda: write('app.py'))
 t('key', lambda: read(os.path.expanduser('~/.ssh/id')))
 t('home', lambda: os.listdir(os.path.expanduser('~')))
@@ -181,6 +182,7 @@ list ['.env', 'app.py', 'link.py', 'pkg']
 stat 22
 data DENIED
 write data DENIED
+make data DENIED
 write source DENIED
 key DENIED
 home DENIED
@@ -209,6 +211,7 @@ list ['.env', 'app.py', 'link.py', 'pkg']
 stat 22
 data input
 write data 1
+make data None
 write source DENIED
 key DENIED
 home DENIED

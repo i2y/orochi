@@ -189,3 +189,104 @@ print(os.listdir(RW))
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
+
+// TestSandboxAboveEntries checks that os.mkdir says of a directory above an
+// entry that it exists, as without a sandbox, through links too: os.makedirs
+// of an entry needs it, whose os.path.exists of the parent is False. Nothing
+// else about these directories changes, nor about the others.
+func TestSandboxAboveEntries(t *testing.T) {
+	root := t.TempDir() // on darwin a path through the link /var
+	rw, out := filepath.Join(root, "a", "b", "rw"), filepath.Join(root, "out")
+	for _, d := range []string{rw, out} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range map[string]string{"above": "a", "entry": rw, "aside": "out", "nothing": "missing", "new": "a/b/rw/new"} {
+		if err := os.Symlink(target, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range []string{root, real} {
+		got := runSandboxed(t, Sandbox{Write: []string{rw}}, nil, map[string]string{"ROOT": root}, `
+import pathlib, shutil
+RW = ROOT + '/a/b/rw'
+t('entry', os.makedirs, RW, exist_ok=True)
+t('slash', os.makedirs, RW + '/', exist_ok=True)
+t('bytes', os.makedirs, os.fsencode(RW), exist_ok=True)
+t('no exist_ok', os.makedirs, RW)
+t('below', os.makedirs, RW + '/c/d', exist_ok=True)
+t('again', os.makedirs, RW + '/c/d', exist_ok=True)
+t('Path', pathlib.Path(RW).mkdir, parents=True, exist_ok=True)
+t('copytree', lambda: shutil.copytree(RW + '/c', RW, dirs_exist_ok=True) == RW)
+t('through a link', os.makedirs, ROOT + '/above/b/rw', exist_ok=True)
+t('a link to it', os.makedirs, ROOT + '/entry', exist_ok=True)
+
+t('mkdir /', os.mkdir, '/')
+t('mkdir above', os.mkdir, ROOT + '/a')
+t('mkdir above/', os.mkdir, ROOT + '/a/b/')
+t('mkdir ..', os.mkdir, RW + '/..')
+t('mkdir link above', os.mkdir, ROOT + '/above')
+t('mkdir link entry', os.mkdir, ROOT + '/entry')
+
+t('mkdir beside', os.mkdir, ROOT + '/out')
+t('mkdir link beside', os.mkdir, ROOT + '/aside')
+t('mkdir link nothing', os.mkdir, ROOT + '/nothing')
+t('mkdir link new', os.mkdir, ROOT + '/new')
+t('mkdir missing', os.mkdir, ROOT + '/a/missing')
+t('mkdir ../missing', os.mkdir, RW + '/../missing')
+t('makedirs beside', os.makedirs, ROOT + '/out', exist_ok=True)
+t('makedirs missing', os.makedirs, ROOT + '/a/missing/x', exist_ok=True)
+
+t('stat', os.stat, ROOT + '/a')
+t('exists', os.path.exists, ROOT + '/a')
+t('listdir', os.listdir, ROOT + '/a')
+t('rmdir', os.rmdir, ROOT + '/a')
+t('rename', os.rename, RW + '/c', ROOT + '/a')
+t('chmod', os.chmod, ROOT + '/a', 0o755)
+`)
+		const acc = "PermissionError 13"
+		checkLines(t, got, `
+		entry: ok None
+		slash: ok None
+		bytes: ok None
+		no exist_ok: FileExistsError 17
+		below: ok None
+		again: ok None
+		Path: ok None
+		copytree: ok True
+		through a link: ok None
+		a link to it: ok None
+		mkdir /: FileExistsError 17
+		mkdir above: FileExistsError 17
+		mkdir above/: FileExistsError 17
+		mkdir ..: FileExistsError 17
+		mkdir link above: FileExistsError 17
+		mkdir link entry: FileExistsError 17
+		mkdir beside: `+acc+`
+		mkdir link beside: `+acc+`
+		mkdir link nothing: `+acc+`
+		mkdir link new: `+acc+`
+		mkdir missing: `+acc+`
+		mkdir ../missing: `+acc+`
+		makedirs beside: `+acc+`
+		makedirs missing: `+acc+`
+		stat: `+acc+`
+		exists: ok False
+		listdir: `+acc+`
+		rmdir: `+acc+`
+		rename: `+acc+`
+		chmod: `+acc+`
+	`)
+	}
+	if names, err := filepath.Glob(filepath.Join(root, "a", "*")); err != nil || len(names) != 1 {
+		t.Errorf("in a: %q, %v", names, err)
+	}
+	if _, err := os.Lstat(filepath.Join(rw, "new")); err == nil {
+		t.Error("mkdir made the target of a link")
+	}
+}

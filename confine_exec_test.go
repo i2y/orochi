@@ -33,6 +33,8 @@ func TestConfineExecutor(t *testing.T) {
 		{"open(" + pyStr(secret+"/f") + ").read()", "exception", ""},
 		{"with open(" + pyStr(out+"/x") + ", 'w') as f:\n    n = f.write('data')\nn", "finished", "4"},
 		{"with open(" + pyStr(out+"/x") + ") as g:\n    s = g.read()\ns", "finished", "'data'"},
+		{"import os\nos.makedirs(" + pyStr(out) + ", exist_ok=True)", "finished", ""},
+		{"os.makedirs(" + pyStr(secret) + ", exist_ok=True)", "exception", ""},
 		{"open(" + pyStr(in+"/x") + ", 'w')", "exception", ""},
 		{"open(" + pyStr(secret+"/x") + ", 'w')", "exception", ""},
 		{"import socket\nsocket.create_connection(" + pyAddr(addr) + ", timeout=60)", "exception", ""},
