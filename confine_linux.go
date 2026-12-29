@@ -901,10 +901,24 @@ func (b *bpfBuilder) assemble() ([]unix.SockFilter, error) {
 
 // confineCommand is hostapi.ConfineCommand.
 func confineCommand(c hostapi.CommandConfinement) error {
-	_, err := confineSelf(commandPolicy(c), &confineCarry{Payload: c.Payload, Secret: c.Secret, Environ: c.Environ})
+	policy := commandPolicy(c)
+	if inheritsConfinement(&c, policy) {
+		return execCommandStage("/proc/self/exe", os.Args, c, true)
+	}
+	_, err := confineSelf(policy, &confineCarry{Payload: c.Payload, Secret: c.Secret, Environ: c.Environ})
 	return err
 }
 
-// checkCommandConfined is for the systems whose confinement has no second
-// stage.
-func checkCommandConfined() error { return errors.New("the process is not confined") }
+// checkCommandConfined checks that the confinement of the process that started
+// this one is in effect here (inheritsConfinement).
+func checkCommandConfined() error {
+	nnp, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0)
+	mode, err2 := unix.PrctlRetInt(unix.PR_GET_SECCOMP, 0, 0, 0, 0)
+	if err != nil || err2 != nil || nnp != 1 || mode != unix.SECCOMP_MODE_FILTER {
+		return errors.New("the process is not confined")
+	}
+	if dir, err := confineCanaryDir(confinePolicy{}); err == nil {
+		return fmt.Errorf("the process is in no Landlock domain (a device node in %s)", dir)
+	}
+	return nil
+}

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -100,7 +101,8 @@ func TestSandbox(t *testing.T) {
 	writeTree(t, src, map[string]string{"main.py": sandboxedProgram, "beside.py": "V = 7\n", "data/own.txt": "own"})
 	writeTree(t, dir, map[string]string{"in/a.txt": "a", "out/old": "", ".env": "in-the-env-file"})
 	writeTree(t, home, map[string]string{"notes/b.txt": "b", ".ssh/id": "in-the-key"})
-	environ := append(childEnv(), "HOME="+home, "APP_MODE=test", "SECRET_KEY=in-the-environment")
+	writeTree(t, filepath.Join(root, "tmp"), map[string]string{"unrelated": ""})
+	environ := append(childEnv(), "HOME="+home, "TMPDIR="+filepath.Join(root, "tmp"), "APP_MODE=test", "SECRET_KEY=in-the-environment")
 	command := func(t *testing.T, app string, args ...string) *exec.Cmd {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		t.Cleanup(cancel)
@@ -139,6 +141,9 @@ func TestSandbox(t *testing.T) {
 			if _, stderr, status := runApp(t, app); status != 0 && os.Getenv("CI") == "" &&
 				(strings.Contains(stderr, "has no Landlock") || strings.Contains(stderr, "in a sandbox of macOS already")) {
 				t.Skip(stderr)
+			}
+			if runtime.GOOS == "linux" {
+				allowed = append(allowed, "-allow-write", filepath.Join(root, "tmp")) // for the locks of multiprocessing
 			}
 			starts := build("starts", append(allowed, "-allow-exec")...)
 			for _, c := range []struct{ app, args, want string }{

@@ -15,6 +15,7 @@
 package vm
 
 import (
+	"os"
 	"runtime"
 	"time"
 	"unsafe"
@@ -283,6 +284,10 @@ func multiprocessingSemlock_new(ts *ThreadState, typ *TypeObject, argsTuple *Tup
 
 	fd, errno := multiprocessingSemOpen(name, true, int64(value))
 	if errno != 0 {
+		if sb := ts.interp.sandbox; sb != nil && errno == EACCES && runtime.GOOS == "linux" {
+			// The confinement by the system refused the file (multiprocessingSemPath).
+			sb.note(SandboxRefusedWrite, os.TempDir())
+		}
 		ts.errno = errno
 		return _PyMp_SetError(ts, nil, MP_STANDARD_ERROR)
 	}

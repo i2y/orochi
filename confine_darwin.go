@@ -354,13 +354,10 @@ func confineCommand(c hostapi.CommandConfinement) error {
 		return err
 	}
 	policy := commandPolicy(c)
-	if c.Exec {
-		c.Environ = append(environWithout(c.Environ, commandConfinedVar), commandConfinedVar+"="+confinementID(policy))
+	if inheritsConfinement(&c, policy) {
+		return execCommandStage(prog, os.Args, c, true)
 	}
 	if vm.ProcessIsSandboxed() {
-		if os.Getenv(commandConfinedVar) == confinementID(policy) {
-			return execCommandStage(prog, append([]string{prog}, os.Args[1:]...), c, true)
-		}
 		return fmt.Errorf("the process is in a sandbox of macOS already, which can add no other")
 	}
 	if _, err := os.Stat(sandboxExecPath); err != nil {

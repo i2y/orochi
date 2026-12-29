@@ -222,16 +222,20 @@ func AOTHelperFiles(args []string) []int {
 	if multiprocessingHelper(frozenHelperArgs(args)) == mpNone {
 		return nil
 	}
-	dir, err := os.Open("/dev/fd")
-	if err != nil {
-		return nil
+	last := 4096 // for a process that is confined already, and may not list them
+	if dir, err := os.Open("/dev/fd"); err == nil {
+		names, _ := dir.Readdirnames(-1)
+		dir.Close()
+		for _, name := range names {
+			if fd, err := strconv.Atoi(name); err == nil {
+				last = max(last, fd)
+			}
+		}
 	}
-	defer dir.Close()
-	names, _ := dir.Readdirnames(-1) // a confined process may not examine them
 	var fds []int
-	for _, name := range names {
+	for fd := 3; fd <= last; fd++ {
 		// Those that this process opened itself are closed on exec.
-		if fd, err := strconv.Atoi(name); err == nil && fd > 2 && fdInherits(fd) {
+		if fdInherits(fd) {
 			fds = append(fds, fd)
 		}
 	}

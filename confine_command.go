@@ -52,10 +52,23 @@ const commandStageVar = "OROCHI_COMMAND_STAGE"
 
 // commandConfinedVar is the variable of the environment by which a program that
 // starts itself, or the command, in a sandbox like its own tells the new process
-// that it is confined already, on a system that cannot confine a process twice:
-// it has the confinementID of the policy. A process that is told so wrongly has
-// the confinement that the one that started it has, and orochi's own checks.
+// that it is confined already, as a confined process cannot confine itself again
+// (macOS), or not see that it did (Linux): it has the confinementID of the
+// policy. A process that is told so wrongly has the confinement that the one
+// that started it has, and orochi's own checks.
 const commandConfinedVar = "OROCHI_CONFINED"
+
+// inheritsConfinement reports whether a process with the policy p started this
+// one, so that it is confined to p already, and lets the program of c, which is
+// to have p, tell the same to the processes that it starts.
+func inheritsConfinement(c *hostapi.CommandConfinement, p confinePolicy) bool {
+	if !c.Exec {
+		return false
+	}
+	id := confinementID(p)
+	c.Environ = append(environWithout(c.Environ, commandConfinedVar), commandConfinedVar+"="+id)
+	return os.Getenv(commandConfinedVar) == id && checkCommandConfined() == nil
+}
 
 // confinementID stands for the policy p. A confined process may not find out
 // what p.temp is, which has the files of any such process.
