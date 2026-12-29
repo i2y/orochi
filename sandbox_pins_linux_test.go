@@ -2,7 +2,9 @@ package orochi
 
 import (
 	"net"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -51,16 +53,9 @@ def nested(kind):
             opened.append(os.dup(opened[0]))
     return f
 
-def lowest():
-    "the lowest number that no descriptor has"
-    fd = os.open(os.devnull, os.O_RDONLY)
-    os.close(fd)
-    return fd
-
 def call(label, kind, f, hooked=True):
     global within, opened
     opened = []
-    before = lowest()
     if hooked:
         within = nested('stream' if kind == STREAM else 'dgram')
     with socket.socket(socket.AF_UNIX, kind) as s:
@@ -75,8 +70,6 @@ def call(label, kind, f, hooked=True):
     print(label, r, len(opened))
     for fd in opened:
         os.close(fd)
-    if lowest() != before:
-        print(label, 'left a descriptor open')
 
 def parts():
     nested('dgram')()
@@ -107,4 +100,17 @@ receiver.close()
 		sendmsg parts (8, b'by parts') 12
 		denied PermissionError
 		denied PermissionError`)
+
+	// The calls have closed the descriptors that their addresses named. Others of
+	// the process come and go, as what earlier tests left is closed.
+	fds, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fd := range fds {
+		name, _ := os.Readlink("/proc/self/fd/" + fd.Name())
+		if strings.HasPrefix(name, ro) || strings.HasPrefix(name, rw) {
+			t.Errorf("a descriptor of %s is still open", name)
+		}
+	}
 }
