@@ -68,7 +68,7 @@ These packages have compiled parts that orochi cannot load. It has the parts bui
 - **asyncpg** works in full, but for Kerberos (`gsslib`), which needs the package `gssapi`.
 - **greenlet** works in full. gevent does not run, because it is a C extension itself.
 - **rpds-py**, whose module is `rpds`, works in full. The entries of its maps and sets come in another order than elsewhere, which rpds-py does not define.
-- **MCP SDK.** Servers and clients that are written with the official Python SDK of the Model Context Protocol run: `pip install mcp` (tested with 2.4.1) needs nothing that orochi lacks, as `cryptography`, `rpds-py` and `pydantic-core` are there. orochi's own server for MCP clients is [another thing](mcp.md).
+- **MCP SDK.** Servers and clients that are written with the official Python SDK of the Model Context Protocol run: `pip install mcp` (tested with 2.4.1) needs nothing that orochi lacks, as `cryptography`, `rpds-py` and `pydantic-core` are there. A server that you do not trust can run [in a sandbox](command.md#run-a-program-in-a-sandbox): with `python --sandbox server.py` as its command, it reaches only the files, hosts and variables that you allow. orochi's own server for MCP clients is [another thing](mcp.md).
 
 ## Projects with uv: `orochi.sync`
 
