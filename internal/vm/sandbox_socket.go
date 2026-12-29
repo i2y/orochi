@@ -52,6 +52,7 @@ func sandbox_socket_check(sb *Sandbox, family, typ, proto int) error {
 		return errSandboxForbidden
 	}
 	if kind&sandbox_sock_inet != 0 && !sb.HasNet() {
+		sb.note(SandboxRefusedNet, "")
 		return errSandboxDenied
 	}
 	return nil
@@ -156,6 +157,7 @@ func sandbox_listen_check(sb *Sandbox, addr unix.Sockaddr) error {
 		return errSandboxForbidden
 	}
 	if (port == 0 || ip.Unmap().IsUnspecified()) && !sb.AllowsAddr(ip, port) {
+		sb.noteAddr(ip, port)
 		return errSandboxDenied
 	}
 	return nil
@@ -237,6 +239,7 @@ func sandbox_sockaddr(ts *ThreadState, s *PySocketSockObject, args Value,
 			port = int(ntohs(addrbuf.in6().Port))
 		}
 		if !ok || !sb.AllowsAddr(ip, port) {
+			sb.noteAddr(ip, port)
 			sandboxRaise(ts, errSandboxDenied, args)
 			return 0
 		}

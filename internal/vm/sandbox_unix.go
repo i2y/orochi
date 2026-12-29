@@ -38,6 +38,7 @@
 package vm
 
 import (
+	"errors"
 	"io"
 	"math"
 	"os"
@@ -55,9 +56,20 @@ type sbPerm uint8
 
 const (
 	sbNone sbPerm = iota
+	// sbCode is to import modules (SandboxConfig.Code): to list directories,
+	// to stat, and to read the files whose names say that they are code
+	// (sbCodeName).
+	sbCode
 	sbRead
 	sbWrite
 )
+
+// sbCodeName reports whether name, the last component of a path without links,
+// is that of a file of code. A link to another file with such a name does not
+// help: the walk has followed it, and name is the name of what it leads to.
+func sbCodeName(name string) bool {
+	return strings.HasSuffix(name, ".py") || strings.HasSuffix(name, ".pyc")
+}
 
 // sandboxID identifies a file: its device and inode.
 type sandboxID struct{ dev, ino uint64 }
@@ -66,7 +78,7 @@ func sandboxStatID(st *unix.Stat_t) sandboxID {
 	return sandboxID{dev: uint64(st.Dev), ino: uint64(st.Ino)}
 }
 
-// sandboxEntry is a Read or Write entry, opened by NewSandbox.
+// sandboxEntry is a Code, Read or Write entry, opened by NewSandbox.
 type sandboxEntry struct {
 	path  string   // absolute, symbolic links evaluated, clean
 	parts []string // the components of path; none for /
@@ -84,7 +96,7 @@ type sandboxEntry struct {
 // sandboxFiles is the file part of a sandbox.
 type sandboxFiles struct {
 	entries []*sandboxEntry // the longest path first
-	// mixed is set when there are entries of both kinds: the walk then
+	// mixed is set when there are entries of several kinds: the walk then
 	// compares what it passes through with the entries (byID).
 	mixed bool
 	byID  map[sandboxID]*sandboxEntry
@@ -98,8 +110,8 @@ type sandboxFiles struct {
 	closed bool
 }
 
-// init opens the entries of read and write.
-func (f *sandboxFiles) init(read, write []string) error {
+// init opens the entries of code, read and write.
+func (f *sandboxFiles) init(code, read, write []string) error {
 	type want struct {
 		path  string
 		perm  sbPerm
@@ -111,7 +123,7 @@ func (f *sandboxFiles) init(read, write []string) error {
 		paths []string
 		perm  sbPerm
 		kind  string
-	}{{read, sbRead, "Read"}, {write, sbWrite, "Write"}} {
+	}{{code, sbCode, "Code"}, {read, sbRead, "Read"}, {write, sbWrite, "Write"}} {
 		for _, p := range list.paths {
 			if p == "" {
 				return sandboxEntryError(list.kind, p, unix.ENOENT)
@@ -130,7 +142,8 @@ func (f *sandboxFiles) init(read, write []string) error {
 	byPath := map[string]*sandboxEntry{}
 	for _, w := range wants {
 		if e := byPath[w.path]; e != nil {
-			// The same path in Read and Write: writing implies reading.
+			// The same path in several: writing implies reading, and reading
+			// importing.
 			e.perm = max(e.perm, w.perm)
 			continue
 		}
@@ -538,6 +551,10 @@ const (
 	sbCreatingDir
 	// sbNoTerminalSlash leaves a slash at the end to the operation.
 	sbNoTerminalSlash
+	// sbWriting is an operation that needs a Write entry, and sbQuiet one
+	// whose refusal nobody is told of: both for SandboxConfig.Refused only.
+	sbWriting
+	sbQuiet
 )
 
 // sbAt is the last component of a path that a walk has resolved: its name
@@ -578,6 +595,41 @@ type sbFunc func(at *sbAt) error
 // walk resolves path in the sandbox and calls fn on its last component.
 // It returns fn's error, an error of the walk, or errSandboxDenied.
 func (sb *Sandbox) walk(path string, flags int, fn sbFunc) error {
+	err := sb.walkPath(path, flags, fn)
+	if err == nil || sb.refused == nil || flags&sbQuiet != 0 {
+		return err
+	}
+	return sb.noteWalk(path, flags, err)
+}
+
+// noteWalk tells of the refusal of path, if err is one. A question about a
+// file that is not there, as each import asks many, is no refusal that
+// anybody could want to change.
+func (sb *Sandbox) noteWalk(path string, flags int, err error) error {
+	var denial sandboxDenial
+	if _, noted := err.(sandboxNoted); noted || !errors.As(err, &denial) {
+		return err
+	}
+	path, aerr := sbAbsolute(strings.Clone(path))
+	if aerr != nil {
+		return err
+	}
+	path = filepath.Clean(path)
+	kind := SandboxRefusedRead
+	if flags&sbWriting != 0 {
+		kind = SandboxRefusedWrite
+	} else {
+		var st unix.Stat_t
+		if unix.Lstat(path, &st) != nil {
+			return err
+		}
+	}
+	sb.note(kind, path)
+	return sandboxNoted{err}
+}
+
+// walkPath is walk without a word about a refusal.
+func (sb *Sandbox) walkPath(path string, flags int, fn sbFunc) error {
 	f := &sb.files
 	if err := f.incref(); err != nil {
 		return err
@@ -857,7 +909,7 @@ func (sb *Sandbox) openWith(path string, flags int, mode uint32,
 	if path == sandboxDevNull {
 		return sbOpenDevNull(flags, mode)
 	}
-	need := sbRead
+	need := sbCode // and more for a file, below
 	if flags&sbWriteFlags != 0 {
 		need = sbWrite
 	}
@@ -868,16 +920,32 @@ func (sb *Sandbox) openWith(path string, flags int, mode uint32,
 	if follow {
 		wflags |= sbFollow
 	}
+	if need == sbWrite {
+		wflags |= sbWriting
+	}
 	fd := -1
 	err := sb.walk(path, wflags, func(at *sbAt) error {
 		if err := sbNeed(at.perm, need); err != nil {
 			return err
 		}
+		// Where only code may be read, anything else that opens is a
+		// directory.
+		dirOnly := at.perm == sbCode && !sbCodeName(at.name)
+		oflags := flags
+		if dirOnly {
+			oflags |= unix.O_DIRECTORY
+		}
 		// A terminal does not become the one of the process (O_NOCTTY).
-		nfd, err := openat(at.dirfd, at.name, flags|unix.O_NOFOLLOW|unix.O_NOCTTY, mode)
+		nfd, err := openat(at.dirfd, at.name, oflags|unix.O_NOFOLLOW|unix.O_NOCTTY, mode)
 		if err != nil {
 			if follow && (err == unix.ELOOP || err == unix.ENOTDIR) {
+				if dirOnly && err == unix.ENOTDIR && flags&unix.O_DIRECTORY == 0 {
+					err = errSandboxDenied // unless it is a link
+				}
 				return sbCheckSymlink(at.dirfd, at.name, err)
+			}
+			if dirOnly && err == unix.ENOTDIR && flags&unix.O_DIRECTORY == 0 {
+				return errSandboxDenied
 			}
 			if createExcl && err == unix.ELOOP {
 				err = unix.EEXIST
@@ -944,7 +1012,7 @@ func (sb *Sandbox) Stat(path string, follow bool, st *unix.Stat_t) error {
 		return sbRetry(func() error { return unix.Stat(path, st) })
 	}
 	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
-		if err := sbNeed(at.perm, sbRead); err != nil {
+		if err := sbNeed(at.perm, sbCode); err != nil {
 			return err
 		}
 		if err := sbRetry(func() error { return unix.Fstatat(at.dirfd, at.name, st, unix.AT_SYMLINK_NOFOLLOW) }); err != nil {
@@ -968,7 +1036,7 @@ func (sb *Sandbox) Access(path string, mode uint32, follow, effective bool) erro
 		return sbRetry(func() error { return unix.Faccessat(unix.AT_FDCWD, path, mode, flags&^unix.AT_SYMLINK_NOFOLLOW) })
 	}
 	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
-		if err := sbNeed(at.perm, sbRead); err != nil {
+		if err := sbNeed(at.perm, sbCode); err != nil {
 			return err
 		}
 		if err := sbResolveLast(at, follow); err != nil {
@@ -985,7 +1053,7 @@ func (sb *Sandbox) Access(path string, mode uint32, follow, effective bool) erro
 func (sb *Sandbox) Readlink(path string) (string, error) {
 	var target string
 	err := sb.walk(path, 0, func(at *sbAt) error {
-		if err := sbNeed(at.perm, sbRead); err != nil {
+		if err := sbNeed(at.perm, sbCode); err != nil {
 			return err
 		}
 		t, err := sbReadlinkat(at.dirfd, at.name)
@@ -1024,7 +1092,7 @@ func (sb *Sandbox) BindUnix(path string, bind func() error) error {
 func (sb *Sandbox) Mkdir(path string, mode uint32) error {
 	sbNames.RLock()
 	defer sbNames.RUnlock()
-	flags := sbCreatingDir
+	flags := sbCreatingDir | sbWriting
 	if sbMkdirNoTerminalSlash {
 		flags |= sbNoTerminalSlash
 	}
@@ -1045,7 +1113,7 @@ func (sb *Sandbox) Unlink(path string, dir bool) error {
 	if dir {
 		uflags = unix.AT_REMOVEDIR
 	}
-	return sb.walk(path, sbOnName, func(at *sbAt) error {
+	return sb.walk(path, sbOnName|sbWriting, func(at *sbAt) error {
 		if err := sbNeed(at.perm, sbWrite); err != nil {
 			return err
 		}
@@ -1060,11 +1128,11 @@ func (sb *Sandbox) Unlink(path string, dir bool) error {
 func (sb *Sandbox) Rename(src, dst string) error {
 	sbNames.RLock()
 	defer sbNames.RUnlock()
-	return sb.walk(src, sbOnName, func(s *sbAt) error {
+	return sb.walk(src, sbOnName|sbWriting, func(s *sbAt) error {
 		if err := sbNeed(s.perm, sbWrite); err != nil {
 			return err
 		}
-		return sb.walk(dst, sbOnName|sbCreatingDir, func(d *sbAt) error {
+		return sb.walk(dst, sbOnName|sbCreatingDir|sbWriting, func(d *sbAt) error {
 			if err := sbNeed(d.perm, sbWrite); err != nil {
 				return err
 			}
@@ -1088,14 +1156,14 @@ func (sb *Sandbox) Rename(src, dst string) error {
 func (sb *Sandbox) Link(src, dst string, follow bool) error {
 	sbNames.RLock()
 	defer sbNames.RUnlock()
-	return sb.walk(src, sbOnName|sbWalkFlags(follow), func(s *sbAt) error {
+	return sb.walk(src, sbOnName|sbWalkFlags(follow)|sbWriting, func(s *sbAt) error {
 		if err := sbNeed(s.perm, sbWrite); err != nil {
 			return err
 		}
 		if err := sbResolveLast(s, follow); err != nil {
 			return err
 		}
-		return sb.walk(dst, sbOnName, func(d *sbAt) error {
+		return sb.walk(dst, sbOnName|sbWriting, func(d *sbAt) error {
 			if err := sbNeed(d.perm, sbWrite); err != nil {
 				return err
 			}
@@ -1170,7 +1238,7 @@ func (sb *Sandbox) Fchmod(fd int, mode uint32) error {
 // Chmod is chmod(2) (follow) or lchmod of path in the sandbox: a Write
 // entry. The change itself never follows a link (sbChmodNoFollow).
 func (sb *Sandbox) Chmod(path string, mode uint32, follow bool) error {
-	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+	return sb.walk(path, sbWalkFlags(follow)|sbWriting, func(at *sbAt) error {
 		if err := sbNeed(at.perm, sbWrite); err != nil {
 			return err
 		}
@@ -1184,7 +1252,7 @@ func (sb *Sandbox) Chmod(path string, mode uint32, follow bool) error {
 // Chown is chown(2) (follow) or lchown(2) of path in the sandbox: a Write
 // entry.
 func (sb *Sandbox) Chown(path string, uid, gid int, follow bool) error {
-	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+	return sb.walk(path, sbWalkFlags(follow)|sbWriting, func(at *sbAt) error {
 		if err := sbNeed(at.perm, sbWrite); err != nil {
 			return err
 		}
@@ -1202,7 +1270,7 @@ func (sb *Sandbox) Utime(path string, times *[2]unix.Timespec, follow bool) erro
 	if times != nil {
 		ts = times[:]
 	}
-	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+	return sb.walk(path, sbWalkFlags(follow)|sbWriting, func(at *sbAt) error {
 		if err := sbNeed(at.perm, sbWrite); err != nil {
 			return err
 		}
@@ -1238,9 +1306,10 @@ func (sb *Sandbox) Truncate(path string, length int64) error {
 // them by path.
 func (sb *Sandbox) WithFile(path string, follow, write bool, fn func(fd int) error) error {
 	const flags = unix.O_RDONLY | unix.O_NONBLOCK | unix.O_NOCTTY | unix.O_CLOEXEC | sbOpenLinkFlags
-	need := sbRead
+	need, wflags := sbRead, sbWalkFlags(follow)
 	if write {
 		need = sbWrite
+		wflags |= sbWriting
 	} else if path == sandboxDevNull {
 		fd, err := sbOpenDevNull(unix.O_RDONLY|unix.O_CLOEXEC, 0)
 		if err != nil {
@@ -1249,7 +1318,7 @@ func (sb *Sandbox) WithFile(path string, follow, write bool, fn func(fd int) err
 		defer unix.Close(fd)
 		return fn(fd)
 	}
-	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+	return sb.walk(path, wflags, func(at *sbAt) error {
 		if err := sbNeed(at.perm, need); err != nil {
 			return err
 		}
@@ -1276,7 +1345,7 @@ func (sb *Sandbox) CheckFdChange(fd int) error { return sb.checkFd(fd, sbWrite) 
 // must be in a Read entry and name that directory still, as for a listing
 // by path. The descriptor may be one that the code did not open: the
 // host's, or the sandbox's own of the directory that holds an entry.
-func (sb *Sandbox) CheckFdRead(fd int) error { return sb.checkFd(fd, sbRead) }
+func (sb *Sandbox) CheckFdRead(fd int) error { return sb.checkFd(fd, sbCode) }
 
 // checkFd checks that the current path of the file of fd is where the
 // sandbox allows need.
@@ -1289,7 +1358,7 @@ func (sb *Sandbox) checkFd(fd int, need sbPerm) error {
 	if !ok || !strings.HasPrefix(path, "/") {
 		return errSandboxDenied
 	}
-	err := sb.walk(path, 0, func(at *sbAt) error {
+	err := sb.walk(path, sbQuiet, func(at *sbAt) error {
 		if err := sbNeed(at.perm, need); err != nil {
 			return err
 		}
@@ -1306,6 +1375,27 @@ func (sb *Sandbox) checkFd(fd int, need sbPerm) error {
 		return errSandboxDenied
 	}
 	return nil
+}
+
+// Chdir is chdir(2) of path in the sandbox: a directory that the code may
+// list. It is for a process that is the code's (sandboxOwnProcess). A relative
+// path that another thread resolves meanwhile starts at one of the two
+// directories, and is walked in the entries like any other.
+func (sb *Sandbox) Chdir(path string) error {
+	fd, err := sb.Open(path, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(fd)
+	return sbRetry(func() error { return unix.Fchdir(fd) })
+}
+
+// Fchdir is fchdir(2) of fd in the sandbox, as Chdir.
+func (sb *Sandbox) Fchdir(fd int) error {
+	if err := sb.CheckFdRead(fd); err != nil {
+		return err
+	}
+	return sbRetry(func() error { return unix.Fchdir(fd) })
 }
 
 // readFile reads the file at path in the sandbox: a Read entry.
@@ -1404,9 +1494,9 @@ func sandboxArgument(ts *ThreadState, cmd sbCommand, size int) bool {
 // renamed into the path in between is followed (see docs/go-api.md).
 func (sb *Sandbox) UnixAddr(path string, bind bool) (int, error) {
 	pinned := -1
-	flags := sbFollow
+	flags := sbFollow | sbWriting
 	if bind {
-		flags = 0
+		flags = sbWriting
 	}
 	err := sb.walk(path, flags, func(at *sbAt) error {
 		if err := sbNeed(at.perm, sbWrite); err != nil {
@@ -1451,12 +1541,13 @@ func (sb *Sandbox) exists(path string, follow bool) error {
 // and for the directory that holds it, where SQLite makes its journals.
 // Links are followed in the sandbox, as SQLite resolves them.
 func (sb *Sandbox) SQLiteFile(path string, write bool) error {
-	need := sbRead
+	need, flags := sbRead, sbFollow
 	if write {
 		need = sbWrite
+		flags |= sbWriting
 	}
 	dir := ""
-	err := sb.walk(path, sbFollow, func(at *sbAt) error {
+	err := sb.walk(path, flags, func(at *sbAt) error {
 		if err := sbNeed(at.perm, need); err != nil {
 			return err
 		}
@@ -1469,7 +1560,7 @@ func (sb *Sandbox) SQLiteFile(path string, write bool) error {
 	if err != nil || !write {
 		return err
 	}
-	return sb.walk(dir, sbFollow, func(at *sbAt) error {
+	return sb.walk(dir, flags, func(at *sbAt) error {
 		return sbNeed(at.perm, sbWrite)
 	})
 }

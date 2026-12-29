@@ -63,7 +63,45 @@ type SandboxConfig struct {
 	// FDs are descriptors of the host that the code may use
 	// (sandbox_fds.go).
 	FDs []int
+
+	// The rest is for the orochi command (sandbox_command.go), whose
+	// process runs one program.
+
+	// Code are directories of which the code may import modules: it may
+	// list them, ask about their files, and read the files whose names end
+	// in .py or .pyc. The files of settings and secrets that lie beside a
+	// program (.env) need a Read entry.
+	Code []string
+	// OwnProcess says that the process is the code's and not a host's: the
+	// code may handle its signals, change its working directory and its
+	// terminal, and end it (sandboxOwnProcess).
+	OwnProcess bool
+	// PrivateNames lets a Net entry that is a name without a wildcard, with
+	// a port, lead to the addresses of private networks (sandboxLocal).
+	PrivateNames bool
+	// Refused, when it is not nil, is told what the sandbox refuses. Any
+	// thread may call it, with or without the GIL.
+	Refused func(SandboxRefusal)
 }
+
+// SandboxRefusal is an operation that a sandbox has refused
+// (SandboxConfig.Refused).
+type SandboxRefusal struct {
+	Kind SandboxRefusalKind
+	// What is the path, the name or address with the port, or "".
+	What string
+}
+
+// SandboxRefusalKind is what an operation needed.
+type SandboxRefusalKind int
+
+const (
+	SandboxRefusedRead  SandboxRefusalKind = iota // a Read entry for What
+	SandboxRefusedWrite                           // a Write entry for What
+	SandboxRefusedNet                             // a Net entry for What
+	SandboxRefusedExec                            // Exec; What is the program, if it is known
+	SandboxRefusedNever                           // nothing: a sandbox never allows it
+)
 
 // Sandbox is the resolved allow-list of an interpreter. Its methods are
 // safe for concurrent use: the interpreters that share it run in parallel,
@@ -73,6 +111,9 @@ type Sandbox struct {
 	net   sandboxNet
 	fds   sandboxFds
 	exec  bool
+	own   bool // SandboxConfig.OwnProcess
+	// refused is SandboxConfig.Refused.
+	refused func(SandboxRefusal)
 
 	// refs counts the interpreters that use the sandbox (NewSandbox's
 	// caller and the subinterpreters that Retain it). The last Release
@@ -90,7 +131,8 @@ type Sandbox struct {
 // fails for an entry that does not exist or cannot be parsed, and on a
 // platform where a part of the sandbox is not implemented.
 func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
-	sb := &Sandbox{exec: cfg.Exec}
+	sb := &Sandbox{exec: cfg.Exec, own: cfg.OwnProcess, refused: cfg.Refused}
+	sb.net.private = cfg.PrivateNames
 	sb.fds.m = make(map[int]*sandboxFd)
 	made := false
 	defer func() {
@@ -104,7 +146,7 @@ func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
 		}
 		sb.fds.addShared(fd)
 	}
-	if err := sb.files.init(cfg.Read, cfg.Write); err != nil {
+	if err := sb.files.init(cfg.Code, cfg.Read, cfg.Write); err != nil {
 		return nil, err
 	}
 	if err := sb.net.init(cfg.Net); err != nil {
@@ -222,8 +264,33 @@ func sandboxRaise(ts *ThreadState, err error, filename Value) Value {
 // sandboxForbid raises the PermissionError (EPERM) of an operation that a
 // sandboxed interpreter never allows, and returns NULL.
 func sandboxForbid(ts *ThreadState) Value {
+	ts.interp.sandbox.note(SandboxRefusedNever, "")
 	return sandboxRaise(ts, errSandboxForbidden, NULL)
 }
+
+// sandboxOwnProcess reports whether the sandbox of the interpreter of ts, if
+// it has one, leaves the code what concerns its process alone: the actions of
+// its signals, its timers, its working directory, its umask and its end. It
+// does when no host shares the process (SandboxConfig.OwnProcess): the worst
+// that the code can do with these is to end itself. What reaches other
+// processes, the terminal's session or the machine stays refused.
+func sandboxOwnProcess(ts *ThreadState) bool {
+	sb := ts.interp.sandbox
+	return sb == nil || sb.own
+}
+
+// note tells SandboxConfig.Refused of a refusal.
+func (sb *Sandbox) note(kind SandboxRefusalKind, what string) {
+	if sb != nil && sb.refused != nil {
+		sb.refused(SandboxRefusal{Kind: kind, What: what})
+	}
+}
+
+// sandboxNoted is a denial that note has told of, so that a check around the
+// one that refused does not tell of it again.
+type sandboxNoted struct{ error }
+
+func (e sandboxNoted) Unwrap() error { return e.error }
 
 // sandboxDeniesFlags reports whether flags, an argument of a system call,
 // has a bit that is not one of known, which a sandbox does not let through:
@@ -378,6 +445,12 @@ func sandboxDeniesFdChange(ts *ThreadState, fd int, class int) bool {
 		sandboxForbid(ts)
 		return true
 	}
+	if sb.own && sb.fds.isShared(fd) && stdioDescriptorIsTerminal(fd) {
+		// orochi: the terminal that the program was started in, which the
+		// prompt and getpass set. TIOCSTI and the change of its process
+		// group are of sbFdForbidden.
+		return false
+	}
 	_save := PyEval_SaveThread(ts)
 	err := sb.CheckFdChange(fd)
 	PyEval_RestoreThread(_save)
@@ -408,10 +481,24 @@ func SandboxRefuses(ts *ThreadState) bool {
 // host's.
 func sandboxDeniesExec(ts *ThreadState, filename Value) bool {
 	if sb := ts.interp.sandbox; sb != nil && !sb.exec {
+		sb.note(SandboxRefusedExec, sandboxProgramName(filename))
 		sandboxRaise(ts, errSandboxDenied, filename)
 		return true
 	}
 	return false
+}
+
+// sandboxProgramName is filename, that of a program, when it is a str or a
+// bytes object.
+func sandboxProgramName(filename Value) string {
+	switch {
+	case filename.IsNULL():
+	case PyUnicode_Check(filename):
+		return PyUnicode_AsUTF8(asStr(filename))
+	case PyBytes_Check(filename):
+		return PyBytes_AS_STRING(filename)
+	}
+	return ""
 }
 
 // sandboxDeniesPid raises the PermissionError (EPERM) of a question about

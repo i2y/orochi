@@ -713,7 +713,7 @@ skipOptionalPos:
 			return NULL
 		}
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the actions of the fatal signals are the whole
 		// process's (sandbox.go).
 		return sandboxForbid(ts)
@@ -962,7 +962,7 @@ skipOptionalPos:
 			return NULL
 		}
 	}
-	if exit != 0 && ts.interp.sandbox != nil {
+	if exit != 0 && !sandboxOwnProcess(ts) {
 		// orochi: exit=True ends the whole process (sandbox.go).
 		return sandboxForbid(ts)
 	}
@@ -1146,7 +1146,7 @@ skipOptionalPos:
 			return NULL
 		}
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the action of a signal is the whole process's
 		// (sandbox.go).
 		return sandboxForbid(ts)
@@ -1263,7 +1263,7 @@ func faulthandler_sigsegv(ts *ThreadState, self Value, args []Value) Value {
 			return NULL
 		}
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: see faulthandler_read_null.
 		return sandboxForbid(ts)
 	}
@@ -1292,7 +1292,7 @@ func faulthandler_fatal_error_thread(interp *Interpreter) {
 }
 
 func faulthandler_fatal_error_c_thread(ts *ThreadState, self Value) Value {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: see faulthandler_read_null.
 		return sandboxForbid(ts)
 	}
@@ -1321,7 +1321,7 @@ func faulthandler_fatal_error_c_thread(ts *ThreadState, self Value) Value {
 }
 
 func faulthandler_sigfpe(ts *ThreadState, self Value) Value {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: see faulthandler_read_null.
 		return sandboxForbid(ts)
 	}
@@ -1338,7 +1338,7 @@ func faulthandler_sigfpe(ts *ThreadState, self Value) Value {
 }
 
 func faulthandler_sigabrt(ts *ThreadState, self Value) Value {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: see faulthandler_read_null.
 		return sandboxForbid(ts)
 	}
@@ -1365,7 +1365,7 @@ func stack_overflow(depth *int, maxdepth int) {
 }
 
 func faulthandler_stack_overflow(ts *ThreadState, self Value) Value {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: see faulthandler_read_null.
 		return sandboxForbid(ts)
 	}

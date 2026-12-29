@@ -58,7 +58,7 @@ const os_abort__doc__ = "abort($module, /)\n" +
 
 // os_abort_impl is os.abort.
 func os_abort_impl(ts *ThreadState, module Value) Value {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the process is the host's (sandbox.go).
 		return sandboxForbid(ts)
 	}

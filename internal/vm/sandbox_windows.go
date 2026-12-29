@@ -12,7 +12,7 @@ import (
 // sandboxFiles is the file part of a sandbox; Windows has none.
 type sandboxFiles struct{}
 
-func (f *sandboxFiles) init(read, write []string) error {
+func (f *sandboxFiles) init(code, read, write []string) error {
 	return errors.New("orochi: the sandbox is not implemented on windows")
 }
 
@@ -69,3 +69,5 @@ func sbCloseFd(fd int) error {
 func sbValidFd(fd int) error {
 	return errors.New("orochi: the sandbox is not implemented on windows")
 }
+
+func stdioDescriptorIsTerminal(fd int) bool { return false }

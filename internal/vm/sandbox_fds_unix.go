@@ -5,6 +5,14 @@
 
 package vm
 
+import "golang.org/x/sys/unix"
+
+// stdioDescriptorIsTerminal reports whether fd is a terminal.
+func stdioDescriptorIsTerminal(fd int) bool {
+	_, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
+	return err == nil
+}
+
 // sandboxFdClose closes fd for the code of ts, whose interpreter has a
 // sandbox, through its table (close), and sets ts.errno for an error.
 // It returns 0, or -1 with ts.errno set (the posix_result convention).

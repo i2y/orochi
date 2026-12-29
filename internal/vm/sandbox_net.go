@@ -17,7 +17,9 @@
 // (sandboxGlobal): an address of the loopback interface, of a private or
 // link-local network or of another special range needs an address entry, so
 // that a name, through DNS rebinding for example, cannot lead the code to a
-// local service. Numeric hosts need no resolution. gethostbyaddr and
+// local service. (The orochi command, whose user writes the names of services,
+// lets some names lead to private networks: sandboxLocal.) Numeric hosts need
+// no resolution. gethostbyaddr and
 // getnameinfo, which look names up, need the address to be allowed. bind to
 // port 0 needs an entry without a port.
 
@@ -47,6 +49,9 @@ type sandboxNetRule struct {
 // sandboxNet is the network part of a sandbox.
 type sandboxNet struct {
 	rules []sandboxNetRule
+
+	// private is SandboxConfig.PrivateNames.
+	private bool
 
 	// mu guards learned: the addresses that allowed names resolved to,
 	// with the ports of the entries that allowed them (0: any).
@@ -233,8 +238,61 @@ func sandboxGlobal(addr netip.Addr) bool {
 	return !in(private) || in(exceptions)
 }
 
+// The networks of the services that a cloud gives its machines by IPv6, in the
+// range of the unique local addresses: credentials (the metadata services of
+// AWS and Google Cloud, the pod identities of EKS), names and the time.
+var sandboxCloud6 = sandboxPrefixes("fd00:ec2::/32", "fd20:ce::/32")
+
+// sandboxLocal reports whether r, an entry that a name matches, may lead to
+// addr, an address that is not global, where SandboxConfig.PrivateNames holds:
+// an address of a private network (RFC 1918 and RFC 4193), as "db:5432" has in
+// a network of containers, and one of the loopback interface for "localhost".
+//
+// The entry is a name in full, with a port: whoever controls the names below a
+// wildcard, and there are such names for sale below some domains, could give
+// one the address of any local service. The link-local networks, where the
+// services of a cloud give out credentials, and the other special networks
+// always need an entry of their own.
+func (r *sandboxNetRule) sandboxLocal(addr netip.Addr) bool {
+	if r.host == "" || r.wild || r.port == 0 {
+		return false
+	}
+	addr = sandboxAddr(addr)
+	if addr.IsLoopback() {
+		return r.host == "localhost"
+	}
+	for _, p := range sandboxCloud6 {
+		if p.Contains(addr) {
+			return false
+		}
+	}
+	return addr.IsPrivate()
+}
+
 // HasNet reports whether the sandbox has a Net entry.
 func (sb *Sandbox) HasNet() bool { return len(sb.net.rules) > 0 }
+
+// sandboxNoteName is what a refusal tells of the lookup of a name for port, an
+// argument of getaddrinfo: the entry that would allow it.
+func sandboxNoteName(name, port string) string {
+	if n, err := strconv.Atoi(port); err == nil && n > 0 && n <= 65535 {
+		return sandboxHostName(name) + ":" + strconv.Itoa(n)
+	}
+	return sandboxHostName(name)
+}
+
+// noteAddr tells of the refusal of addr at port (SandboxConfig.Refused).
+func (sb *Sandbox) noteAddr(addr netip.Addr, port int) {
+	if sb.refused == nil {
+		return
+	}
+	addr = sandboxAddr(addr)
+	if port == 0 {
+		sb.note(SandboxRefusedNet, addr.String())
+		return
+	}
+	sb.note(SandboxRefusedNet, netip.AddrPortFrom(addr, uint16(port)).String())
+}
 
 // AllowsAddr reports whether the sandbox allows reaching addr at port
 // (bind and connect). port 0 (bind to any port) needs an entry without a
@@ -308,21 +366,21 @@ func (sb *Sandbox) AllowsName(name string) bool {
 }
 
 // Learn records that the allowed name resolved to addrs: those that are
-// global (sandboxGlobal) are allowed for the ports of the entries that
-// match name.
+// global (sandboxGlobal), and with SandboxConfig.PrivateNames those that an
+// entry may lead to all the same (sandboxLocal), are allowed for the ports of
+// the entries that match name.
 func (sb *Sandbox) Learn(name string, addrs []netip.Addr) {
 	if _, err := netip.ParseAddr(name); err == nil {
 		return
 	}
 	name = sandboxHostName(name)
-	var ports []int
+	var rules []*sandboxNetRule
 	for i := range sb.net.rules {
-		r := &sb.net.rules[i]
-		if r.matchName(name) {
-			ports = append(ports, r.port)
+		if r := &sb.net.rules[i]; r.matchName(name) {
+			rules = append(rules, r)
 		}
 	}
-	if len(ports) == 0 {
+	if len(rules) == 0 {
 		return
 	}
 	n := &sb.net
@@ -330,16 +388,17 @@ func (sb *Sandbox) Learn(name string, addrs []netip.Addr) {
 	defer n.mu.Unlock()
 	for _, a := range addrs {
 		a = sandboxAddr(a)
-		if !sandboxGlobal(a) {
-			continue
-		}
-		m := n.learned[a]
-		if m == nil {
-			m = map[int]bool{}
-			n.learned[a] = m
-		}
-		for _, p := range ports {
-			m[p] = true
+		global := sandboxGlobal(a)
+		for _, r := range rules {
+			if !global && !(n.private && r.sandboxLocal(a)) {
+				continue
+			}
+			m := n.learned[a]
+			if m == nil {
+				m = map[int]bool{}
+				n.learned[a] = m
+			}
+			m[r.port] = true
 		}
 	}
 }

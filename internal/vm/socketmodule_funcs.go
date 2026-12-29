@@ -257,6 +257,7 @@ func socket_gethostbyaddr(ts *ThreadState, self Value, args *TupleObject) Value 
 		// orochi: the lookup of the name reaches the network
 		// (sandbox_net.go).
 		if a, ok := netip.AddrFromSlice(ap); !ok || !sb.AllowsAddrLookup(a) {
+			sb.noteAddr(a, 0)
 			sandboxRaise(ts, errSandboxDenied, PyUnicode_FromString(ip_num))
 			goto finally
 		}
@@ -692,6 +693,7 @@ func socket_getaddrinfo(ts *ThreadState, self Value, args *TupleObject, kwargs *
 	}
 	if sb := ts.interp.sandbox; sb != nil && !hptr.isNULL() && flags&AI_NUMERICHOST == 0 && !sb.AllowsName(hptr.s) {
 		// orochi: the resolution reaches the network (sandbox_net.go).
+		sb.note(SandboxRefusedNet, sandboxNoteName(hptr.s, pptr.s))
 		sandboxRaise(ts, errSandboxDenied, PyUnicode_FromString(hptr.s))
 		goto err
 	}
@@ -821,6 +823,7 @@ func socket_getnameinfo(ts *ThreadState, self Value, args *TupleObject) Value {
 		// orochi: the lookup of the name reaches the network
 		// (sandbox_net.go).
 		if a, ok := sandbox_sockaddr_ip(res[0].ai_addr); !ok || !sb.AllowsAddrLookup(a) {
+			sb.noteAddr(a, 0)
 			sandboxRaise(ts, errSandboxDenied, sa)
 			goto fail
 		}

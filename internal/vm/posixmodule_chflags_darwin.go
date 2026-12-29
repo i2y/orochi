@@ -19,7 +19,7 @@ const SF_RESTRICTED = 0x00080000
 // entry. It needs no right to read the file, but on a file system without
 // setattrlist.
 func (sb *Sandbox) Chflags(path string, flags uint32, follow bool) error {
-	err := sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
+	err := sb.walk(path, sbWalkFlags(follow)|sbWriting, func(at *sbAt) error {
 		if err := sbNeed(at.perm, sbWrite); err != nil {
 			return err
 		}

@@ -213,6 +213,15 @@ type _PyRuntimeState struct {
 	// orochi.
 	isCommand bool
 
+	// commandSandbox is the sandbox of a command line that has one, and
+	// commandOrigArgv its arguments as the user gave them
+	// (Py_BytesMainInSandbox); nil in other runs. pathsOnly says that the
+	// run is that of Py_CommandPaths, which stops before code that is not
+	// orochi's own.
+	commandSandbox  *Sandbox
+	commandOrigArgv []string
+	pathsOnly       bool
+
 	// aotProgram is the program of the run of a binary that orochi-compile
 	// built (AOTMain), nil in other runs.
 	aotProgram *aotProgram

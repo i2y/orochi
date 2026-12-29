@@ -102,6 +102,15 @@ func (t *sandboxFds) addShared(fd int) {
 	t.mu.Unlock()
 }
 
+// isShared reports whether fd is a descriptor of the host that the code may
+// use now: a standard stream, or one of SandboxConfig.FDs.
+func (t *sandboxFds) isShared(fd int) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	e := t.m[fd]
+	return e != nil && e.shared && !e.closing
+}
+
 // has reports whether the code may use fd now.
 func (t *sandboxFds) has(fd int) bool {
 	t.mu.Lock()

@@ -88,6 +88,14 @@ func pymain_init(runtime *_PyRuntimeState, args *_PyArgv) (*ThreadState, PyStatu
 	if runtime.aotProgram != nil {
 		configureEmbeddedProgram(&config, runtime.aotProgram)
 	}
+	// orochi: a command line with a sandbox (sandbox_command.go).
+	config.Sandbox = runtime.commandSandbox
+	for _, arg := range runtime.commandOrigArgv {
+		config.OrigArgv = append(config.OrigArgv, Py_DecodeLocale(runtime, arg))
+	}
+	if runtime.pathsOnly {
+		config.InitMain = 0
+	}
 
 	/* pass NULL as the config: config is read from command line arguments,
 	   environment variables, configuration files */
@@ -885,8 +893,17 @@ func pymain_main(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, envir
 // a single-binary command, and the program of an orochi-compile binary
 // (nil for the command: AOTMain).
 func pymainMainEmbedded(args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string, embeddedStdlib fs.FS, cacheDir string, program *aotProgram, extensions ...BuiltinModule) int {
+	return pymainMainSetUp(nil, args, stdin, stdout, stderr, environ, embeddedStdlib, cacheDir, program, extensions...)
+}
+
+// pymainMainSetUp is pymainMainEmbedded with setUp, which sets more fields of
+// the state of the run once it is initialized, or nil.
+func pymainMainSetUp(setUp func(runtime *_PyRuntimeState), args *_PyArgv, stdin io.Reader, stdout, stderr io.Writer, environ []string, embeddedStdlib fs.FS, cacheDir string, program *aotProgram, extensions ...BuiltinModule) int {
 	runtime := new(_PyRuntimeState)
 	_PyRuntimeState_Init(runtime, stdin, stdout, stderr, environ)
+	if setUp != nil {
+		setUp(runtime)
+	}
 	runtime.embeddedStdlib = embeddedStdlib
 	runtime.embeddedStdlibCacheDir = cacheDir
 	runtime.isCommand = true

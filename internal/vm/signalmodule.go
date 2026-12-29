@@ -361,7 +361,7 @@ func trip_signal(state *_signals_runtime_state, sig_num int, ends int32) {
 // signal_alarm_impl arranges for SIGALRM to arrive after the given number
 // of seconds.
 func signal_alarm_impl(ts *ThreadState, module Value, seconds int) int64 {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the alarm is the whole process's (sandbox.go).
 		sandboxForbid(ts)
 		return -1
@@ -399,7 +399,7 @@ func signal_pause_impl(ts *ThreadState, module Value) Value {
 // signal_raise_signal_impl sends a signal to the executing process.
 func signal_raise_signal_impl(ts *ThreadState, module Value, signalnum int) Value {
 	var err int
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: a signal may take its default action, which ends the
 		// whole process (sandbox.go).
 		return sandboxForbid(ts)
@@ -440,7 +440,7 @@ func signal_signal_impl(ts *ThreadState, module Value, signalnum int, handler Va
 			"signal number out of range")
 		return NULL
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the action of a signal is the whole process's
 		// (signalmodule_unix.go, sandbox.go).
 		return sandboxForbid(ts)
@@ -522,7 +522,7 @@ func signal_siginterrupt_impl(ts *ThreadState, module Value, signalnum int, flag
 			"signal number out of range")
 		return NULL
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the action of a signal is the whole process's
 		// (sandbox.go).
 		return sandboxForbid(ts)
@@ -621,7 +621,7 @@ func signal_setitimer_impl(ts *ThreadState, module Value, which int, seconds Val
 		return NULL
 	}
 
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the interval timers are the whole process's
 		// (sandbox.go).
 		return sandboxForbid(ts)
@@ -885,7 +885,7 @@ func signal_pthread_kill_impl(ts *ThreadState, module Value, thread_id uint64, s
 	if PySys_Audit(ts, "signal.pthread_kill", PyLong_FromUnsignedLong(thread_id), signalnum) < 0 {
 		return NULL
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: a signal may take its default action, which ends the
 		// whole process (sandbox.go).
 		return sandboxForbid(ts)

@@ -1144,7 +1144,7 @@ func sandboxStatx(sb *Sandbox, path string, follow bool, flags, mask int, stx *u
 		return sbRetry(func() error { return unix.Statx(unix.AT_FDCWD, path, flags, mask, stx) })
 	}
 	return sb.walk(path, sbWalkFlags(follow), func(at *sbAt) error {
-		if err := sbNeed(at.perm, sbRead); err != nil {
+		if err := sbNeed(at.perm, sbCode); err != nil {
 			return err
 		}
 		if follow {

@@ -887,6 +887,7 @@ func setipaddr(ts *ThreadState, state *socket_state, name string, addr_ret *sock
 	sb := ts.interp.sandbox
 	if sb != nil && !sb.AllowsName(name) {
 		// orochi: the resolution reaches the network (sandbox_net.go).
+		sb.note(SandboxRefusedNet, name)
 		sandboxRaise(ts, errSandboxDenied, PyUnicode_FromString(name))
 		return -1
 	}

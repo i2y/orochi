@@ -1547,16 +1547,22 @@ func os_chdir_impl(ts *ThreadState, module Value, path *path_t) Value {
 	if PySys_Audit(ts, "os.chdir", path.object) < 0 {
 		return NULL
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the working directory is the whole process's.
 		if path.is_fd {
 			return sandboxForbid(ts)
 		}
+		ts.interp.sandbox.note(SandboxRefusedNever, "")
 		return sandboxRaise(ts, errSandboxForbidden, path.object)
 	}
+	sb := ts.interp.sandbox
 
 	_save := PyEval_SaveThread(ts)
-	if path.is_fd { // HAVE_FCHDIR
+	if sb != nil && path.is_fd {
+		result = posix_result(ts, sb.Fchdir(path.fd))
+	} else if sb != nil {
+		result = posix_result(ts, sb.Chdir(*path.narrow))
+	} else if path.is_fd { // HAVE_FCHDIR
 		result = posix_result(ts, unix.Fchdir(path.fd))
 	} else {
 		result = posix_result(ts, unix.Chdir(*path.narrow))
@@ -1575,9 +1581,12 @@ func os_fchdir_impl(ts *ThreadState, module Value, fd int) Value {
 	if PySys_Audit(ts, "os.chdir", fd) < 0 {
 		return NULL
 	}
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the working directory is the whole process's.
 		return sandboxForbid(ts)
+	}
+	if sb := ts.interp.sandbox; sb != nil {
+		return posix_fildes_fd(ts, fd, sb.Fchdir)
 	}
 	return posix_fildes_fd(ts, fd, unix.Fchdir)
 }
@@ -2378,7 +2387,7 @@ func os_rmdir_impl(ts *ThreadState, module Value, path *path_t, dir_fd int) Valu
 
 // os_umask_impl is os.umask.
 func os_umask_impl(ts *ThreadState, module Value, mask int) Value {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the mask is the whole process's (sandbox.go).
 		return sandboxForbid(ts)
 	}
@@ -2723,7 +2732,7 @@ func os_utime_impl(ts *ThreadState, module Value, path *path_t, times Value, ns 
 // os__exit_impl is os._exit: the process ends with status, without
 // normal exit processing.
 func os__exit_impl(ts *ThreadState, module Value, status int) Value {
-	if ts.interp.sandbox != nil {
+	if !sandboxOwnProcess(ts) {
 		// orochi: the process is the host's (sandbox.go).
 		return sandboxForbid(ts)
 	}
@@ -2857,8 +2866,10 @@ func os_kill_impl(ts *ThreadState, module Value, pid int, signal int) Value {
 	if PySys_Audit(ts, "os.kill", pid, signal) < 0 {
 		return NULL
 	}
-	if ts.interp.sandbox != nil {
-		// orochi: the processes are the host's (sandbox.go).
+	if !sandboxOwnProcess(ts) || ts.interp.sandbox != nil && pid != os.Getpid() {
+		// orochi: the processes are the host's (sandbox.go). Where the process
+		// is the code's, it may send itself a signal, by its number: 0 and the
+		// negative ones are groups.
 		return sandboxForbid(ts)
 	}
 	settleAllFiles(ts) // orochi: dropped_files.go
