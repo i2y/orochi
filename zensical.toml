@@ -28,6 +28,7 @@ nav = [
     { "Go and Python together" = "guide/go-python.md" },
     { "Extension modules in Go" = "guide/extensions.md" },
     { "Running untrusted code" = "guide/safety.md" },
+    { "A malicious package" = "guide/malicious-package.md" },
     { "Running code from AI agents" = "guide/agents.md" },
     { "Agent frameworks" = "guide/frameworks.md" },
     { "Code mode for agents: orochi-codemode" = "https://i2y.github.io/orochi-codemode/" },

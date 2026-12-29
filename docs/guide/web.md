@@ -176,6 +176,7 @@ $ ./server
 - Build paths from `Path(__file__).parent`, as above. A relative path such as `Jinja2Templates("templates")` is looked for in the working directory, as always.
 - The application can read the files that `-data` names, and not write them. Files that change, such as uploads and a SQLite database, belong outside the executable.
 - Do not put secrets into it: whoever has the executable can take its files out.
+- It can hold its permissions too: with `-allow-net 0.0.0.0:8000`, for example, it [always runs in a sandbox](compile.md#a-program-with-its-permissions) that allows nothing but this address.
 
 ## Several interpreters share the requests
 
@@ -302,7 +303,15 @@ In an endpoint that is written with `def`, which FastAPI runs in a thread, use a
 
 ## Limit what the application can reach
 
-`Options.Sandbox` works for web applications as for any other code. This one may read its own files and packages, and nothing else: no other files, no network, no subprocesses.
+With the command, put the flags of [the sandbox](command.md#run-a-program-in-a-sandbox) before `-m`:
+
+```bash
+orochi --allow-net 127.0.0.1:8000 --allow-net db:5432 --allow-env DATABASE_URL --allow-read templates -m orochi.serve main:app
+```
+
+The application, in each of its interpreters, and all its packages can serve at `127.0.0.1:8000`, connect to `db:5432`, and read `DATABASE_URL`, the files in `templates` and their own code. The key of `--keyfile` stays out of their reach.
+
+In a Go program, `Options.Sandbox` works for web applications as for any other code. This one may read its own files and packages, and nothing else: no other files, no network, no subprocesses.
 
 ```go
 Sandbox: &orochi.Sandbox{

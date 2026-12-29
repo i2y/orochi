@@ -124,7 +124,7 @@ Details worth knowing:
 
 ## The sandbox of the command
 
-`orochi --sandbox` and the `--allow-` flags put a whole program in the sandbox, without a line of Go. [The orochi command](command.md#run-a-program-in-a-sandbox) describes the flags. They are meant for a program that you trust and packages that you cannot all read.
+`orochi --sandbox` and the `--allow-` flags put a whole program in the sandbox, without a line of Go. [The orochi command](command.md#run-a-program-in-a-sandbox) describes the flags. They are meant for a program that you trust and packages that you cannot all read. [`orochi-compile`](compile.md#a-program-with-its-permissions) builds them into an executable.
 
 | A malicious package tries to | In the sandbox |
 |---|---|
@@ -137,7 +137,7 @@ Details worth knowing:
 | Read what the program itself can read, and send it to a host that the program may reach | **Not prevented** |
 | Change what the program does, or its answers | **Not prevented** |
 
-So the packages of a program share its permissions: give a program few hosts, and the secrets that it needs only.
+So the packages of a program share its permissions: give a program few hosts, and the secrets that it needs only. [A malicious package](malicious-package.md) tries all this in a web application, with one command that you can run yourself.
 
 Two rules differ from those of `Options.Sandbox`, since the process belongs to the program and not to a host:
 

@@ -13,7 +13,9 @@ package for Go programs:
 
 - **A sandbox**: code that you do not trust gets no file, network host or
   process that you did not allow, and stops after the time, the steps or the
-  memory that you give it.
+  memory that you give it. `orochi --allow-net db:5432 app.py` runs a whole
+  program so, with its packages, and `orochi-compile` builds these permissions
+  into an executable.
 - **A compiler**: `orochi-compile` translates the functions and loops of a
   Python program to Go and builds one executable that needs no Python. The
   program needs no type annotations and no changes.
@@ -44,6 +46,7 @@ calls the tools of the agent, and orochi runs it in the sandbox.
 
     go install github.com/i2y/orochi/cmd/orochi@latest
     orochi app.py                   # run a program
+    orochi --sandbox app.py         # with no file, host or secret but its own
 
     go install github.com/i2y/orochi/cmd/orochi-compile@latest
     orochi-compile -o app app.py    # compile it to an executable
@@ -510,7 +513,13 @@ raises `PermissionError`. It does not cover Go code (host functions) or
 resources: code that you do not trust should also run in a process of its own,
 under the isolation and the resource limits of the operating system. docs/go-api.md
 ("Sandbox") gives each rule and what it leaves out; it is not available on
-Windows. A limit of the stack's depth that the host sets is on the
+Windows. The flags `--sandbox`, `--allow-read`, `--allow-write`, `--allow-net`,
+`--allow-env` and `--allow-exec` of the `orochi` command give one to a whole
+program, also to an application that `orochi.serve` serves, and those of
+`orochi-compile` build it into an executable; there the operating system
+confines the process too. [The guide](https://i2y.github.io/orochi/guide/malicious-package/)
+has a table of what a malicious package can do without them and with them, which
+`orochi examples/malicious-package/compare.py` makes. A limit of the stack's depth that the host sets is on the
 [roadmap](#roadmap).
 
 `orochi.Executor` puts these together for the code that an AI agent writes,

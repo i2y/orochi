@@ -78,6 +78,30 @@ All packages of the folder go in, whether the program imports them or not. Exten
 
 The packages run in the interpreter; only the program's own functions are compiled.
 
+## A program with its permissions
+
+The [sandbox flags of the `orochi` command](command.md#run-a-program-in-a-sandbox) become a part of the executable:
+
+```
+orochi-compile -o server -path .venv/lib/python3.15/site-packages -data templates \
+    -allow-net 127.0.0.1:8000 -allow-net db:5432 -allow-env DATABASE_URL main.py
+```
+
+`./server` then always runs in the sandbox, and its command line cannot change that. It can read its own files, those inside the executable, without a flag. Whoever runs it needs to trust neither its packages nor a wrapper around it with the right options.
+
+| Flag | Allows |
+|---|---|
+| `-sandbox` | Nothing more than its own files |
+| `-allow-read PATH`, `-allow-write PATH` | Reading, or reading and writing, the file or the directory tree `PATH` |
+| `-allow-net HOST[:PORT]` | Connecting to the host, or serving at the address |
+| `-allow-env NAME` | Seeing the environment variable `NAME`, or with `NAME*` all that start so |
+| `-allow-exec` | Starting other programs, and itself, as `multiprocessing` does. On Linux that needs `-allow-write /tmp` too, for the files of its locks |
+
+- **Paths belong to the computer that runs the program.** A relative path starts at the directory in which the program is started, and `'~/.config/app'`, in quotes, at the home directory of the user. The path must exist when the program starts, or it ends with an error.
+- **`-sandbox-log`** makes the program write each refusal to standard error. It is easier to find the permissions with `orochi --sandbox-log --allow-... main.py` first, and to compile the program then.
+- **The operating system confines the process too**, on macOS and Linux. Where it cannot, the program ends with an error. `-confine none` builds one that relies on orochi's own checks alone.
+- **The permissions protect the user from the program, not the program from its user.** Whoever starts the executable controls its process.
+
 ## What compiles
 
 Functions, methods and the loops of a module compile, with or without annotations, as far as the types of their values are known:

@@ -70,7 +70,9 @@ hide:
 
     Code gets no file, no network host and no process unless you allow it. It stops after the time, the steps or the memory that you give it, and you can watch every sensitive operation. This takes no container: a fresh interpreter is ready in about 4 ms, inside your process.
 
-    [:lucide-arrow-right: Running untrusted code](guide/safety.md)
+    `orochi --allow-net db:5432 app.py` does the same for a whole program and its packages, and the operating system confines the process too.
+
+    [:lucide-arrow-right: Running untrusted code](guide/safety.md) · [:lucide-arrow-right: A malicious package](guide/malicious-package.md)
 
 -   :lucide-hammer: **A compiler for ordinary programs**
 
