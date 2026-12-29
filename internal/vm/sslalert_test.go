@@ -57,6 +57,74 @@ for version in V2, V3:
 `)
 }
 
+// TestSSLServerWithoutCertificate tests the version, the error and the alert of
+// a server that has no certificate, or gets one, or loses it, in the servername
+// callback or by a new context.
+func TestSSLServerWithoutCertificate(t *testing.T) {
+	checkSameAsCPython(t, sslAlertPrelude+`
+def server(versions, cert=False):
+    sc = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    sc.minimum_version, sc.maximum_version = versions
+    if cert:
+        sc.load_cert_chain(base + 'keycert3.pem')
+    return sc
+
+# What is done to the context sc of the server, and the context that the
+# server's object gets before the handshake.
+def nothing(sc, versions):
+    pass
+def callback(sc, versions):
+    sc.sni_callback = lambda s, name, ctx: None
+def callback_other(sc, versions):
+    new = server(versions)
+    sc.sni_callback = lambda s, name, ctx: setattr(s, 'context', new)
+def callback_cert(sc, versions):
+    new = server(versions, True)
+    sc.sni_callback = lambda s, name, ctx: setattr(s, 'context', new)
+def replaced(sc, versions):
+    return server(versions)
+def replaced_cert(sc, versions):
+    return server(versions, True)
+def callback_replaced(sc, versions):
+    callback(sc, versions)
+    return server(versions)
+def replaced_callback(sc, versions):
+    new = server(versions)
+    callback(new, versions)
+    return new
+def verifies(sc, versions):
+    sc.verify_mode = ssl.CERT_REQUIRED
+def alpn(sc, versions):
+    sc.set_alpn_protocols(['h2'])
+
+class Context:
+    """A server context whose objects get the context new after they are made."""
+    def __init__(self, sc, new):
+        self.sc, self.new = sc, new
+    def wrap_bio(self, *args, **kwargs):
+        s = self.sc.wrap_bio(*args, **kwargs)
+        if self.new is not None:
+            s.context = self.new
+        return s
+
+ranges = (V2, V3), (V2, V2), (V3, V3)
+for versions in ranges:
+    for client in ranges:
+        for cert in False, True:
+            for change in (nothing, callback, callback_other, callback_cert, replaced, replaced_cert, callback_replaced,
+                           replaced_callback, verifies, alpn):
+                for name in 'localhost', None:
+                    print(*(v.name for v in versions + client), 'certificate' if cert else 'none', change.__name__, name)
+                    sc = server(versions, cert)
+                    cc = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+                    cc.check_hostname = False
+                    cc.verify_mode = ssl.CERT_NONE
+                    cc.minimum_version, cc.maximum_version = client
+                    cc.set_alpn_protocols(['http/1.1'])
+                    handshake(cc, Context(sc, change(sc, versions)), name)
+`)
+}
+
 // TestSSLVerifyAlert tests the alert for a certificate that fails the
 // verification in a TLS 1.2 handshake.
 func TestSSLVerifyAlert(t *testing.T) {

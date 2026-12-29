@@ -1474,9 +1474,17 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 			// since SSL_new, and the certificate is that context's: the
 			// Python thread decides (handleSNICallback) unless the
 			// socket still has its first context, which has no callback.
+			withoutCallback := func() *tls.Config {
+				if hasCert {
+					return adjustALPN(cfg)
+				}
+				c := cfg.Clone()
+				e.setNoCertificate(c, false)
+				return adjustALPN(c)
+			}
 			cur := e.socketContext.Load()
 			if cur == nil || cur == sslContextCast(ctxv) && !cur.sniSet.Load() {
-				return adjustALPN(cfg), nil
+				return withoutCallback(), nil
 			}
 			req := &sslSNICallbackRequest{
 				serverName: hello.ServerName,
@@ -1500,13 +1508,15 @@ func sslBuildTLSConfig(ts *ThreadState, e *sslEngine, ctxv Value, serverSide boo
 			case <-e.transport.closed:
 				return nil, net.ErrClosed
 			}
-			if res.config != nil {
-				res.config = adjustALPN(res.config)
-			}
 			if res.err != nil {
 				e.transport.setAlert(res.alert, sslHelloTLS13(cfg, hello))
+				return nil, res.err
 			}
-			return res.config, res.err
+			if res.config == nil {
+				// The context's callback was removed in the meantime.
+				return withoutCallback(), nil
+			}
+			return adjustALPN(res.config), nil
 		}
 	} else {
 		// _ssl_configure_hostname: the SNI extension is sent only for a
@@ -1714,6 +1724,33 @@ func sslServerCertificate(certs []tls.Certificate, store *sslX509Store) func(*tl
 		}
 		c = sslAutoChain(store, c)
 		return &c, nil
+	}
+}
+
+// The errors of a server without a certificate, with texts of crypto/tls, for
+// which sslRaiseGoError has OpenSSL's.
+var (
+	errSSLNoSharedCipher       = errors.New("tls: no cipher suite supported by both client and server")
+	errSSLNoSignatureAlgorithm = errors.New("tls: peer doesn't support any of the certificate's signature algorithms")
+)
+
+// setNoCertificate makes cfg that of a server without a certificate, which
+// crypto/tls would answer with an unrecognized_name alert. In TLS 1.2 no
+// cipher suite can be used without one (ssl3_choose_cipher), and in TLS 1.3 no
+// signature algorithm (tls_choose_sigalg): handshake_failure. TLS 1.3 is only
+// chosen when a servername callback could still set a certificate
+// (is_tls13_capable).
+func (e *sslEngine) setNoCertificate(cfg *tls.Config, callback bool) {
+	if !callback {
+		cfg.MaxVersion = min(cfg.MaxVersion, tls.VersionTLS12)
+	}
+	cfg.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		tls13 := sslHelloTLS13(cfg, hello)
+		e.transport.setAlert(ssl_AD_HANDSHAKE_FAILURE, tls13)
+		if tls13 {
+			return nil, errSSLNoSignatureAlgorithm
+		}
+		return nil, errSSLNoSharedCipher
 	}
 }
 
@@ -2126,7 +2163,11 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	if cb.IsNULL() {
 		res.err = nil
 		if !Is(ctxv, e.contextObject()) {
-			res.config = e.sniConfig(req, ctx)
+			// The callback of the socket's first context counts for
+			// is_tls13_capable, but SSL_set_SSL_CTX has replaced the
+			// SSL_CTX whose callback runs.
+			first := e.contextObject()
+			res.config = e.sniConfig(req, ctx, !first.IsNULL() && sslContextCast(first).sniSet.Load())
 		}
 		req.response <- res
 		return
@@ -2181,7 +2222,7 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 	if Is(result, Py_None) {
 		// The callback customarily assigns sslobj.context. Use the context now
 		// associated with the socket for the rest of the handshake.
-		res.config = e.sniConfig(req, sslContextCast(obj.ctxValue))
+		res.config = e.sniConfig(req, sslContextCast(obj.ctxValue), true)
 		res.err = nil
 		req.response <- res
 		return
@@ -2203,8 +2244,9 @@ func (e *sslEngine) handleSNICallback(ts *ThreadState, req *sslSNICallbackReques
 // store verifies the client's certificate and whose cipher list and ALPN
 // callback apply. What SSL_new copied from the original context stays:
 // the verify mode and parameters, the options and protocol versions, the
-// groups, and the session and ticket settings (s->session_ctx).
-func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctx *PySSLContext) *tls.Config {
+// groups, and the session and ticket settings (s->session_ctx). callback is
+// whether there was a callback when the version was chosen.
+func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctx *PySSLContext, callback bool) *tls.Config {
 	ctx.mu.Lock()
 	certs := sslSigalgCerts(ctx.certificates, ctx.serverSigalgs, &e.localSigalg)
 	hasCert := ctx.hasCertificate
@@ -2220,6 +2262,8 @@ func (e *sslEngine) sniConfig(req *sslSNICallbackRequest, ctx *PySSLContext) *tl
 	cfg.GetCertificate = nil
 	if hasCert {
 		cfg.GetCertificate = sslServerCertificate(certs, store)
+	} else {
+		e.setNoCertificate(cfg, callback)
 	}
 	cfg.CipherSuites = sslCipherSuiteIDs(cipherRule)
 	e.setServerCipherIDs(cfg.CipherSuites)
