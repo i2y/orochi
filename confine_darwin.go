@@ -9,6 +9,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"golang.org/x/sys/unix"
+
+	"github.com/i2y/orochi/internal/hostapi"
+	"github.com/i2y/orochi/internal/vm"
 )
 
 // On macOS the host starts the child under a Seatbelt profile that it makes
@@ -281,6 +286,26 @@ func seatbeltProfile(p confinePolicy, prog string) (string, error) {
 	for _, path := range append(reads, p.write...) {
 		meta.add(path)
 	}
+	// The directories of code: their listing, the metadata of all that is in
+	// them, and the files whose names are those of code (the names after the
+	// links: sbCodeName of internal/vm).
+	code, err := sbPaths(p.code, false)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range code {
+		rule("(allow file-read-metadata%s)", sbFilters([]string{c}))
+		rule("(allow file-read-data (require-all%s (require-any (vnode-type DIRECTORY) (regex #\"\\.pyc?$\"))))", sbFilters([]string{c}))
+		meta.add(c)
+	}
+	// The interpreter's own files.
+	own, _ := sbPaths(p.own, true)
+	if len(own) != 0 {
+		rule("(allow file-read*%s)", sbFilters(own))
+		for _, path := range p.own {
+			meta.add(path)
+		}
+	}
 	// The working directory, which the child inherits, and whose listing
 	// the getcwd of macOS's C library reads.
 	if wd, err := os.Getwd(); err == nil {
@@ -291,6 +316,19 @@ func seatbeltProfile(p confinePolicy, prog string) (string, error) {
 	}
 	rule("(allow file-read-metadata%s)", meta.filters())
 	rule("(allow file-read* file-write-data file-ioctl (literal \"/dev/null\"))")
+	if p.command {
+		// The terminal that the command was started in, whose descriptors it
+		// has. The profile refuses TIOCSTI all the same: it is no
+		// file-ioctl to Seatbelt.
+		rule("(allow file-ioctl (regex #\"^/dev/ttys[0-9]+$\"))")
+		if p.exec {
+			// The locks of multiprocessing, by the names that it gives them.
+			rule("(allow ipc-posix-sem* (ipc-posix-name-regex #\"^/mp-\"))")
+		}
+		// What the new process sees by whether the profile is in effect
+		// (checkCommandConfined).
+		rule("(deny file-read-data (literal %s))", sbQuote(sandboxExecPath))
+	}
 	return b.String(), nil
 }
 
@@ -303,3 +341,36 @@ func sbUnixFilters(dir string) string {
 // confineResumeCarry is the second stage of Linux's confinement, which
 // this system does not have.
 func confineResumeCarry() (*confineCarry, error) { return nil, nil }
+
+// confineCommand is hostapi.ConfineCommand.
+func confineCommand(c hostapi.CommandConfinement) error {
+	if vm.ProcessIsSandboxed() {
+		return fmt.Errorf("the process is in a sandbox of macOS already, which can add no other")
+	}
+	if _, err := os.Stat(sandboxExecPath); err != nil {
+		return err
+	}
+	prog, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	profile, err := seatbeltProfile(commandPolicy(c), prog)
+	if err != nil {
+		return err
+	}
+	args := append([]string{sandboxExecPath, "-p", profile + confineTestProfile, "--", prog}, os.Args[1:]...)
+	return execCommandStage(sandboxExecPath, args, c, true)
+}
+
+// checkCommandConfined checks that a profile of confineCommand is in effect:
+// it refuses to read sandbox-exec, which any other process may.
+func checkCommandConfined() error {
+	fd, err := unix.Open(sandboxExecPath, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	if err == nil {
+		unix.Close(fd)
+	}
+	if err != unix.EPERM || !vm.ProcessIsSandboxed() {
+		return fmt.Errorf("the profile of the first process is not in effect")
+	}
+	return nil
+}

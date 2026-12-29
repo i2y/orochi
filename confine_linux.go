@@ -18,6 +18,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/i2y/orochi/internal/hostapi"
 )
 
 // On Linux the child confines itself (childConfineSelf), before it makes its
@@ -386,11 +388,11 @@ func confineStage1(p confinePolicy, abi int, carry *confineCarry) error {
 		return err
 	}
 	env := []string{confineStageVar + "=" + strconv.Itoa(memfd)}
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, confineStageVar+"=") {
-			env = append(env, kv)
-		}
+	environ := os.Environ()
+	if carry != nil && carry.Environ != nil {
+		environ = carry.Environ
 	}
+	env = append(env, environWithout(environ, confineStageVar)...)
 	if carry != nil {
 		env = append(env, carry.Env...)
 	}
@@ -542,6 +544,12 @@ func landlockRuleset(p confinePolicy, abi int) (int, error) {
 	for _, path := range p.write {
 		rules = append(rules, llRule{path: path, access: write, entry: true})
 	}
+	for _, path := range p.code {
+		rules = append(rules, llRule{path: path, access: llRead, entry: true})
+	}
+	for _, path := range p.own {
+		rules = append(rules, llRule{path: path, access: llRead})
+	}
 	rules = append(rules, childNeeds(p)...)
 	for _, rule := range rules {
 		if err := landlockAdd(fd, rule, attr.handledAccessFS); err != nil {
@@ -598,6 +606,7 @@ func landlockAdd(fd int, rule llRule, handled uint64) error {
 
 // The seccomp filter. Its program checks the architecture (another is
 // killed: the i386 ABI, and x32 on amd64), then refuses with EPERM the
+// ioctls that type into a terminal, the
 // system calls that no code of the child needs and that reach outside it
 // (seccompDenied), and those that the Sandbox does not allow: socket(2) of a
 // family that it does not allow, clone(2) with the flags of namespaces,
@@ -680,6 +689,7 @@ func seccompFilter(p confinePolicy, abi int) ([]unix.SockFilter, error) {
 	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, unix.SYS_CLONE, "clone", "")
 	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, unix.SYS_SOCKET, "socket", "")
 	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, unix.SYS_PERSONALITY, "personality", "")
+	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, unix.SYS_IOCTL, "ioctl", "")
 	inert := !p.net && !p.exec
 	if inert {
 		for _, nr := range []uintptr{unix.SYS_CONNECT, unix.SYS_BIND, unix.SYS_LISTEN, unix.SYS_SENDMSG, unix.SYS_SENDMMSG} {
@@ -768,6 +778,15 @@ func seccompFilter(p confinePolicy, abi int) ([]unix.SockFilter, error) {
 	b.stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, seccompOffArg0)
 	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, 0, "allow", "")
 	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, 0xffffffff, "allow", "eperm")
+
+	// The two ioctls that put characters in the input of a terminal, which
+	// the shell that started the process would read as a command: TIOCSTI, and
+	// TIOCLINUX of the consoles (the paste of the selection). The kernel takes
+	// the low half of the argument.
+	b.label("ioctl")
+	b.stmt(unix.BPF_LD|unix.BPF_W|unix.BPF_ABS, seccompOffArg1)
+	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, unix.TIOCSTI, "eperm", "")
+	b.jump(unix.BPF_JMP|unix.BPF_JEQ|unix.BPF_K, unix.TIOCLINUX, "eperm", "allow")
 
 	if !p.exec {
 		// kill, tgkill and the queues of signals to the child itself, as the
@@ -874,3 +893,13 @@ func (b *bpfBuilder) assemble() ([]unix.SockFilter, error) {
 	}
 	return b.ins, nil
 }
+
+// confineCommand is hostapi.ConfineCommand.
+func confineCommand(c hostapi.CommandConfinement) error {
+	_, err := confineSelf(commandPolicy(c), &confineCarry{Payload: c.Payload, Environ: c.Environ})
+	return err
+}
+
+// checkCommandConfined is for the systems whose confinement has no second
+// stage.
+func checkCommandConfined() error { return errors.New("the process is not confined") }

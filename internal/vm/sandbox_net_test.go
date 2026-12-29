@@ -178,3 +178,50 @@ func TestSandboxZones(t *testing.T) {
 		}
 	}
 }
+
+// TestSandboxPrivateNames checks to which addresses that are not global a name
+// of the orochi command's --allow-net leads (SandboxConfig.PrivateNames): from
+// a name in full with a port to a private network, and from localhost to the
+// loopback interface; and that no name of an embedding program's Net does.
+func TestSandboxPrivateNames(t *testing.T) {
+	addrs := []string{"10.1.2.3", "172.16.0.1", "192.168.1.1", "::ffff:10.1.2.4", "fd12:3456::1",
+		"127.0.0.1", "::1",
+		"8.8.8.8",
+		// Never by a name.
+		"169.254.169.254", "169.254.170.2", "fd00:ec2::254", "fd20:ce::254", "fe80::1", "100.100.100.200",
+		"0.0.0.0", "::", "224.0.0.251", "255.255.255.255", "172.32.0.0", "192.0.2.1"}
+	private := map[string]bool{"10.1.2.3": true, "172.16.0.1": true, "192.168.1.1": true, "::ffff:10.1.2.4": true, "fd12:3456::1": true}
+	loopback := map[string]bool{"127.0.0.1": true, "::1": true}
+	global := map[string]bool{"8.8.8.8": true, "172.32.0.0": true}
+	for _, tc := range []struct {
+		rule, name       string
+		private, looping bool
+	}{
+		{"db:5432", "db", true, false},
+		{"DB.internal.:5432", "db.internal", true, false},
+		{"localhost:5432", "localhost", true, true},
+		{"db", "db", false, false}, // any port
+		{"localhost", "localhost", false, false},
+		{"*.internal:5432", "db.internal", false, false},
+		{"*.localhost:5432", "a.localhost", false, false},
+	} {
+		for _, command := range []bool{false, true} {
+			sb, err := NewSandbox(SandboxConfig{Net: []string{tc.rule}, PrivateNames: command})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range addrs {
+				addr := netip.MustParseAddr(a)
+				sb.Learn(tc.name, []netip.Addr{addr})
+				want := global[a] || command && (tc.private && private[a] || tc.looping && loopback[a])
+				if got := sb.AllowsAddr(addr, 5432); got != want {
+					t.Errorf("command %v: %s, which has the address %s: %v, want %v", command, tc.rule, a, got, want)
+				}
+				if sb.AllowsAddr(addr, 22) && strings.Contains(tc.rule, ":") {
+					t.Errorf("command %v: %s, which has the address %s, leads to another port", command, tc.rule, a)
+				}
+			}
+			sb.Release()
+		}
+	}
+}

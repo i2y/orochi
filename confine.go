@@ -236,6 +236,11 @@ type confinePolicy struct {
 	noLandlock, noSeccomp bool
 	// extraRead are more Read entries, for the probes of the tests.
 	extraRead []string
+	// command says that the process is the orochi command's own
+	// (confine_command.go), code are its directories of code, and own the
+	// directories that the interpreter reads for itself.
+	command   bool
+	code, own []string
 }
 
 // confineCarry is what the caller of confineSelf keeps through the
@@ -246,11 +251,14 @@ type confineCarry struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
 	FDs     []int           `json:"fds,omitempty"`
 	Env     []string        `json:"-"`
+	// Environ is the environment of the new image instead of the process's,
+	// when it is not nil.
+	Environ []string `json:"-"`
 }
 
 // key returns p as a string, which the two stages of the confinement compare.
 func (p confinePolicy) key() string {
-	b, _ := json.Marshal([]any{p.read, p.write, p.net, p.exec, p.testABI, p.noLandlock, p.noSeccomp, p.extraRead})
+	b, _ := json.Marshal([]any{p.read, p.write, p.net, p.exec, p.testABI, p.noLandlock, p.noSeccomp, p.extraRead, p.command, p.code, p.own})
 	return string(b)
 }
 

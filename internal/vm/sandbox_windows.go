@@ -70,4 +70,4 @@ func sbValidFd(fd int) error {
 	return errors.New("orochi: the sandbox is not implemented on windows")
 }
 
-func stdioDescriptorIsTerminal(fd int) bool { return false }
+func descriptorIsTerminal(fd int) bool { return false }

@@ -82,9 +82,8 @@ func os_killpg_impl(ts *ThreadState, module Value, pgid int, signal int) Value {
 	if PySys_Audit(ts, "os.killpg", pgid, signal) < 0 {
 		return NULL
 	}
-	if ts.interp.sandbox != nil {
-		// orochi: the processes are the host's (sandbox.go).
-		return sandboxForbid(ts)
+	if sandboxDeniesKill(ts, -1) {
+		return NULL
 	}
 	/* XXX some man pages make the `pgid` parameter an int, others
 	   a pid_t. Since getpgrp() returns a pid_t, we assume killpg should

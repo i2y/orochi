@@ -155,6 +155,10 @@ func TestConfineLinuxFilter(t *testing.T) {
 			for flag, v := range namespaces {
 				check("clone "+flag, eperm, unix.SYS_CLONE, fork|v)
 			}
+			check("ioctl TIOCGWINSZ", allow, unix.SYS_IOCTL, 0, unix.TIOCGWINSZ)
+			check("ioctl TIOCSTI", eperm, unix.SYS_IOCTL, 0, unix.TIOCSTI)
+			check("ioctl TIOCSTI with a high half", eperm, unix.SYS_IOCTL, 0, 1<<32|unix.TIOCSTI)
+			check("ioctl TIOCLINUX", eperm, unix.SYS_IOCTL, 0, unix.TIOCLINUX)
 			check("personality 0", allow, unix.SYS_PERSONALITY, 0)
 			check("personality query", allow, unix.SYS_PERSONALITY, 0xffffffff)
 			check("personality ADDR_NO_RANDOMIZE", eperm, unix.SYS_PERSONALITY, 0x0040000)

@@ -75,6 +75,23 @@ func Main(modules ...*orochi.Module) {
 	if len(os.Args) > 1 && os.Args[1] == "--mcp" {
 		os.Exit(runMCP(os.Args[2:], modules))
 	}
+	cacheDir := ""
+	if userCacheDir, err := os.UserCacheDir(); err == nil {
+		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
+	}
+	// The flags of the sandbox (sandbox.go), which python3 rejects too. The
+	// process that they start comes here again, and gets its sandbox.
+	sandbox, sandboxed := resumeSandboxed()
+	if sandbox == nil {
+		flags, args, err := parseSandboxFlags(os.Args)
+		if err != nil {
+			writeSandboxUsage(os.Stderr, err)
+			os.Exit(2)
+		}
+		if flags != nil {
+			startSandboxed(flags, args, cacheDir)
+		}
+	}
 
 	// python3 is a C program, which starts with the default action of
 	// every signal; Go's runtime ignores SIGALRM, SIGUSR1 and others that
@@ -110,11 +127,12 @@ func Main(modules ...*orochi.Module) {
 		}
 		profile = f
 	}
-	cacheDir := ""
-	if userCacheDir, err := os.UserCacheDir(); err == nil {
-		cacheDir = userCacheDir + string(os.PathSeparator) + "orochi"
+	var status int
+	if sandbox != nil {
+		status = vm.Py_BytesMainInSandbox(sandbox, sandboxed.Args, sandboxed.OrigArgs, os.Stdin, os.Stdout, os.Stderr, stdlib.FS, sandboxed.CacheDir, extensions...)
+	} else {
+		status = vm.Py_BytesMainWithEmbeddedStdlib(os.Args, os.Stdin, os.Stdout, os.Stderr, stdlib.FS, cacheDir, extensions...)
 	}
-	status := vm.Py_BytesMainWithEmbeddedStdlib(os.Args, os.Stdin, os.Stdout, os.Stderr, stdlib.FS, cacheDir, extensions...)
 	vm.PairStatsDump()
 	if profile != nil {
 		pprof.StopCPUProfile()

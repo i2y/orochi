@@ -619,8 +619,9 @@ func (sb *Sandbox) noteWalk(path string, flags int, err error) error {
 	if flags&sbWriting != 0 {
 		kind = SandboxRefusedWrite
 	} else {
+		// The operating system may refuse this question too (Seatbelt).
 		var st unix.Stat_t
-		if unix.Lstat(path, &st) != nil {
+		if serr := unix.Lstat(path, &st); serr == unix.ENOENT || serr == unix.ENOTDIR {
 			return err
 		}
 	}

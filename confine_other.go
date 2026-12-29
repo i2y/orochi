@@ -5,6 +5,8 @@ package orochi
 import (
 	"fmt"
 	"runtime"
+
+	"github.com/i2y/orochi/internal/hostapi"
 )
 
 // The operating system's confinement of the child process is implemented on
@@ -21,3 +23,9 @@ func confineSelf(p confinePolicy, carry *confineCarry) (*childConfined, error) {
 // confineResumeCarry is the second stage of Linux's confinement, which
 // this system does not have.
 func confineResumeCarry() (*confineCarry, error) { return nil, nil }
+
+func confineCommand(c hostapi.CommandConfinement) error {
+	return fmt.Errorf("the confinement is not implemented on %s", runtime.GOOS)
+}
+
+func checkCommandConfined() error { return fmt.Errorf("the process is not confined") }

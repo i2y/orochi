@@ -226,11 +226,17 @@ func sandboxStrerror(errno int) string {
 
 // GrantStdio puts the standard streams of the interpreter in the table of
 // descriptors of sb when they are the host's descriptors (*os.File), as
-// create_stdio opens them: they are the code's to use, and the host's.
+// create_stdio opens them: they are the code's to use, and the host's. In a
+// process that is the code's own (sandboxOwnProcess) they are its own: it may
+// close them, and put other files in their place (dup2).
 func (sb *Sandbox) GrantStdio(streams ...any) {
 	for _, f := range streams {
 		if file, ok := f.(*os.File); ok && file != nil {
-			sb.fds.addShared(int(file.Fd()))
+			if sb.own {
+				sb.fds.add(int(file.Fd()))
+			} else {
+				sb.fds.addShared(int(file.Fd()))
+			}
 		}
 	}
 }
@@ -277,6 +283,22 @@ func sandboxForbid(ts *ThreadState) Value {
 func sandboxOwnProcess(ts *ThreadState) bool {
 	sb := ts.interp.sandbox
 	return sb == nil || sb.own
+}
+
+// sandboxDeniesKill raises the PermissionError (EPERM) of a signal to the
+// process pid (0 and the negative numbers are groups) that the sandbox of ts,
+// if it has one, refuses. The processes are the host's, but for a process that
+// is the code's (sandboxOwnProcess): it may signal itself. With Exec it may
+// signal others, as it could start /bin/kill, and must end the programs that it
+// has started (Popen.terminate): how far that reaches is the operating
+// system's to confine, as it is for those programs.
+func sandboxDeniesKill(ts *ThreadState, pid int) bool {
+	sb := ts.interp.sandbox
+	if sb == nil || sb.own && (sb.exec || pid == os.Getpid()) {
+		return false
+	}
+	sandboxForbid(ts)
+	return true
 }
 
 // note tells SandboxConfig.Refused of a refusal.
@@ -445,10 +467,10 @@ func sandboxDeniesFdChange(ts *ThreadState, fd int, class int) bool {
 		sandboxForbid(ts)
 		return true
 	}
-	if sb.own && sb.fds.isShared(fd) && stdioDescriptorIsTerminal(fd) {
+	if sb.own && sb.fds.has(fd) && descriptorIsTerminal(fd) {
 		// orochi: the terminal that the program was started in, which the
-		// prompt and getpass set. TIOCSTI and the change of its process
-		// group are of sbFdForbidden.
+		// prompt and getpass set, or one that it has made (openpty).
+		// TIOCSTI and the change of the process group are of sbFdForbidden.
 		return false
 	}
 	_save := PyEval_SaveThread(ts)

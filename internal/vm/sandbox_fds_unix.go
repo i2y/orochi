@@ -7,8 +7,8 @@ package vm
 
 import "golang.org/x/sys/unix"
 
-// stdioDescriptorIsTerminal reports whether fd is a terminal.
-func stdioDescriptorIsTerminal(fd int) bool {
+// descriptorIsTerminal reports whether fd is a terminal.
+func descriptorIsTerminal(fd int) bool {
 	_, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
 	return err == nil
 }

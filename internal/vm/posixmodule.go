@@ -2866,11 +2866,8 @@ func os_kill_impl(ts *ThreadState, module Value, pid int, signal int) Value {
 	if PySys_Audit(ts, "os.kill", pid, signal) < 0 {
 		return NULL
 	}
-	if !sandboxOwnProcess(ts) || ts.interp.sandbox != nil && pid != os.Getpid() {
-		// orochi: the processes are the host's (sandbox.go). Where the process
-		// is the code's, it may send itself a signal, by its number: 0 and the
-		// negative ones are groups.
-		return sandboxForbid(ts)
+	if sandboxDeniesKill(ts, pid) {
+		return NULL
 	}
 	settleAllFiles(ts) // orochi: dropped_files.go
 	// orochi: _PyOS_Kill waits for the hub to trip a signal the process

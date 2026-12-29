@@ -36,3 +36,36 @@ type Module interface{ Name() string }
 // that of the orochi command, or of a program that orochi-compile built. It
 // is an error when Options.Modules cannot be modules either.
 var Extensions func(modules []Module) ([]vm.BuiltinModule, error)
+
+// CommandConfinement is what the orochi command asks the operating system to
+// confine its own process to, for the program that it runs in a sandbox, and
+// what it hands the process that it starts again as.
+type CommandConfinement struct {
+	// Code, Read and Write are the entries of the sandbox, and Net and Exec
+	// say that it has the others (vm.SandboxConfig).
+	Code, Read, Write []string
+	Net, Exec         bool
+	// Own are directories that the interpreter reads for itself, and its
+	// code cannot.
+	Own []string
+	// Environ is the environment of the new process.
+	Environ []string
+	// Payload is for the new process (ResumeCommand).
+	Payload []byte
+}
+
+// ConfineCommand executes the program of this process again, as the same
+// process, with the command line of now and the environment c.Environ,
+// confined by the operating system to c. It returns only an error: the system
+// cannot confine it.
+var ConfineCommand func(c CommandConfinement) error
+
+// RestartCommand is ConfineCommand without the confinement.
+var RestartCommand func(c CommandConfinement) error
+
+// ResumeCommand completes the confinement in the process that ConfineCommand
+// or RestartCommand executed, before it runs any code: policy returns the
+// CommandConfinement of the payload, the same as before. It reports whether
+// this is such a process. When it returns an error, the process may be
+// confined to less than it should be, and must end.
+var ResumeCommand func(policy func(payload []byte) (CommandConfinement, error)) (bool, error)
