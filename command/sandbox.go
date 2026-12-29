@@ -168,10 +168,11 @@ type sandboxState struct {
 	Log      bool     `json:"log,omitempty"`
 	CacheDir string   `json:"cache_dir,omitempty"`
 	// Search is where the interpreter looks for the standard library and the
-	// packages, and Above the directories above the program, the working
-	// directory and the home directory. Code that resolves a path
-	// (os.path.realpath) asks about each directory on the way: the log does not
-	// tell of that, let alone advise to allow all that is in them.
+	// packages, and Above the directories above the entries, the program, the
+	// working directory and the home directory. Code that resolves a path
+	// (os.path.realpath) or makes sure that a directory is there (os.makedirs)
+	// asks about each directory on the way: the log does not tell of that, let
+	// alone advise to allow all that is in them.
 	Search []string `json:"search,omitempty"`
 	Above  []string `json:"above,omitempty"`
 }
@@ -209,7 +210,8 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 	if err != nil {
 		sandboxFail(err)
 	}
-	for _, path := range []string{sandboxAbs(""), sandboxAbs(paths.Script), sandboxHome(os.Getenv), os.Getenv("HOME")} {
+	known := []string{sandboxAbs(""), sandboxAbs(paths.Script), sandboxHome(os.Getenv), os.Getenv("HOME")}
+	for _, path := range append(append(known, state.Read...), state.Write...) {
 		if real, err := filepath.EvalSymlinks(path); err == nil && filepath.IsAbs(path) {
 			state.Above = append(state.Above, filepath.Dir(path), filepath.Dir(real))
 		}

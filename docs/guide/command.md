@@ -79,6 +79,8 @@ What is not allowed raises `PermissionError`. With `--sandbox-log`, orochi also 
 orochi: sandbox: refused to read /srv/app/.env; allow it with --allow-read /srv/app/.env
 ```
 
+The log leaves out reads of the directories above your program and above the paths that you allow. Python asks about them when it resolves a path or makes a directory, and the program seldom needs them.
+
 **What every program gets.** You need no flag for these:
 
 - its own modules: the `.py` and `.pyc` files in the directory of the script and in those of `PYTHONPATH`. It can list these directories, but not read their other files: a `.env` file, a template or a data file needs `--allow-read`;

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -246,6 +247,40 @@ t('real', lambda: os.path.realpath('pkg') == os.getcwd() + '/pkg')
 	}
 	env := filepath.Join(p.dir, ".env")
 	checkOutput(t, "the log", rest, "orochi: sandbox: refused to read "+env+"; allow it with --allow-read "+env+"\n")
+}
+
+// TestSandboxCommandLogAbove checks that --sandbox-log does not advise to allow
+// the directories above an entry, which os.makedirs and os.path.realpath ask
+// about, and that it still tells of what lies beside the entry.
+func TestSandboxCommandLogAbove(t *testing.T) {
+	t.Parallel()
+	p := newSandboxProgram(t, sandboxTry+`
+for path in sys.argv[1:]:
+    t('make', lambda: os.makedirs(path, exist_ok=True))
+    t('real', lambda: os.path.basename(os.path.realpath(path)))
+    t('beside', lambda: os.listdir(path + '/../beside'))
+`)
+	root := filepath.Dir(p.dir)
+	writeFiles(t, root, map[string]string{"far/deep/data/in.txt": "input", "far/deep/beside/in.txt": "input", "far/read/in.txt": "input"})
+	if err := os.Symlink("far", filepath.Join(root, "link")); err != nil {
+		t.Fatal(err)
+	}
+	real, link := filepath.Join(root, "far", "deep", "data"), filepath.Join(root, "link", "deep", "data")
+	for _, allowed := range []string{real, link} {
+		out, stderr, status := p.run(t, "--sandbox-log", "--confine=none", "--allow-read", filepath.Join(root, "far", "read", "in.txt"),
+			"--allow-write", allowed, "app.py", allowed, real)
+		if status != 0 {
+			t.Errorf("status %d: %s", status, stderr)
+		}
+		checkOutput(t, "the program", out, strings.Repeat("make None\nreal data\nbeside PermissionError 13\n", 2))
+		_, rest, _ := strings.Cut(stderr, "\n") // the variables
+		want := ""
+		for _, dir := range slices.Compact([]string{filepath.Dir(allowed), filepath.Dir(real)}) {
+			beside := filepath.Join(dir, "beside")
+			want += "orochi: sandbox: refused to read " + beside + "; allow it with --allow-read " + beside + "\n"
+		}
+		checkOutput(t, "the log", rest, want)
+	}
 }
 
 // TestSandboxOwnProcess checks which operations on the process a program may
