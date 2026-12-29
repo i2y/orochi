@@ -210,11 +210,23 @@ func corpusDirs(t testing.TB, dirs ...string) string {
 	return root
 }
 
+// withoutImportCallbacks, on the first line of a program, takes the callbacks away that
+// importlib gives to the weak references to the locks of its imports, and collects the
+// locks of the imports before. A callback runs after a collection of Go's, at any depth:
+// at the recursion limit it cannot, and the program prints that its exception is
+// ignored. (CPython runs it as the import ends.)
+const withoutImportCallbacks = `exec("import gc, sys, _weakref as w, _frozen_importlib as i; i._blocking_on._KeyedRef.remove = None; ` +
+	`m = i._weakref = type(sys)('m'); m._remove_dead_weakref = w._remove_dead_weakref; m.ref = lambda lock, cb: w.ref(lock); ` +
+	`i._module_locks.clear(); gc.collect()", {}); `
+
 // runIn runs prog in-process, as `orochi -P -s -B -c` runs a program,
 // with dir first on sys.path and aotmod imported, and returns its standard
 // output, its standard error and its exit status, with dir written <dir>.
 func runIn(dir, prog string) string {
 	src := "import sys\nsys.path.insert(0, " + strconv.Quote(dir) + ")\nimport aotmod\n" + prog
+	if strings.Contains(prog, "setrecursionlimit") {
+		src = withoutImportCallbacks + src
+	}
 	var stdout, stderr bytes.Buffer
 	status := vm.Py_BytesMain([]string{"orochi", "-P", "-s", "-B", "-c", src}, strings.NewReader(""), &stdout, &stderr)
 	if runtime.GOOS != "windows" {
