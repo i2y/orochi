@@ -110,8 +110,9 @@ func newServer() *server {
 	}
 }
 
-// listen takes the address, and reads the certificate.
-func (s *server) listen() error {
+// listen takes the address, and reads the certificate, with the rights of the
+// sandbox of ts, if it has one.
+func (s *server) listen(ts *vm.ThreadState) error {
 	var err error
 	if s.proxies, err = newProxies(s.opt.Forwarded); err != nil {
 		return err
@@ -123,7 +124,7 @@ func (s *server) listen() error {
 		}
 		var pair [2][]byte
 		for i, name := range []string{cert, key} {
-			if pair[i], err = os.ReadFile(name); err != nil {
+			if pair[i], err = vm.SandboxReadFile(ts, name); err != nil {
 				return &errorAt{name: name, err: err}
 			}
 		}
@@ -133,14 +134,18 @@ func (s *server) listen() error {
 		}
 		s.tls = &tls.Config{Certificates: []tls.Certificate{c}}
 	}
+	host, ok := vm.SandboxListenHost(ts, s.opt.Host, s.opt.Port)
+	if !ok {
+		return errRaised
+	}
 	// "tcp" would take the addresses of IPv6 for 0.0.0.0, too.
 	network := "tcp"
-	if a, err := netip.ParseAddr(s.opt.Host); err == nil {
+	if a, err := netip.ParseAddr(host); err == nil {
 		if network = "tcp6"; a.Is4() {
 			network = "tcp4"
 		}
 	}
-	addr := net.JoinHostPort(s.opt.Host, strconv.Itoa(s.opt.Port))
+	addr := net.JoinHostPort(host, strconv.Itoa(s.opt.Port))
 	if s.listener, err = net.Listen(network, addr); err != nil {
 		return &errorAt{name: addr, network: true, err: err}
 	}

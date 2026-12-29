@@ -6,11 +6,11 @@ package vm
 
 // PyConfig_Another returns a function that makes the configuration of
 // another interpreter for the program of ts: with the options, the
-// environment (a venv too) and the standard library of the interpreter of
-// ts, but without what that one runs and its handlers of signals. path is
-// the sys.path of the new interpreter, to which site adds what it does not
-// have yet, argv its sys.argv, two lists of str, and environ its
-// environment. It returns nil with an exception set.
+// environment (a venv too), the standard library and the sandbox of the
+// interpreter of ts, but without what that one runs and its handlers of
+// signals. path is the sys.path of the new interpreter, to which site adds
+// what it does not have yet, argv its sys.argv, two lists of str, and environ
+// its environment. It returns nil with an exception set.
 //
 // The function can be called without the GIL, and each of its results is
 // for one interpreter.
@@ -40,6 +40,12 @@ func PyConfig_Another(ts *ThreadState, path, argv Value, environ []string) func(
 	base.PathconfigWarnings = 0
 	base.InitMain = 1
 	base.Embedded = 1
+	// It is shared and not made anew from its entries: code that has run since
+	// can have moved what they name.
+	base.SandboxShared = base.Sandbox != nil
+	// A mistake of orochi's ends that interpreter and not the process, as with
+	// one that a Go program makes. The runtime below is made with it.
+	base.EndOnFault = true
 	base.runtime = nil
 	preconfig, extensions := _Py_GetConfig(ts).runtime.preconfig, _Py_GetConfig(ts).runtime.extensions
 	return func() (*PyConfig, PyStatus) {

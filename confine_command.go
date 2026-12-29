@@ -51,12 +51,23 @@ const commandStageVar = "OROCHI_COMMAND_STAGE"
 type commandStage struct {
 	Confined bool            `json:"confined"`
 	Payload  json.RawMessage `json:"payload"`
+	// Secret is the descriptor of a pipe that has CommandConfinement.Secret, or
+	// 0: other processes of the user can read an environment.
+	Secret int `json:"secret,omitempty"`
 }
 
 // execCommandStage executes path with args and the environment of c, with
 // the commandStage of c. It returns only an error.
 func execCommandStage(path string, args []string, c hostapi.CommandConfinement, confined bool) error {
-	stage, err := json.Marshal(commandStage{Confined: confined, Payload: c.Payload})
+	st := commandStage{Confined: confined, Payload: c.Payload}
+	if len(c.Secret) != 0 {
+		fd, err := secretPipe(c.Secret)
+		if err != nil {
+			return err
+		}
+		st.Secret = fd
+	}
+	stage, err := json.Marshal(st)
 	if err != nil {
 		return err
 	}
@@ -78,14 +89,21 @@ func environWithout(environ []string, name string) []string {
 	return out
 }
 
-func resumeCommand(policy func(payload []byte) (hostapi.CommandConfinement, error)) (bool, error) {
+func resumeCommand(policy func(payload, secret []byte) (hostapi.CommandConfinement, error)) (bool, error) {
 	if v, ok := os.LookupEnv(commandStageVar); ok {
 		os.Unsetenv(commandStageVar)
 		var stage commandStage
 		if err := json.Unmarshal([]byte(v), &stage); err != nil {
 			return true, fmt.Errorf("the state of the first process: %w", err)
 		}
-		if _, err := policy(stage.Payload); err != nil {
+		var secret []byte
+		if stage.Secret != 0 {
+			var err error
+			if secret, err = readSecretPipe(stage.Secret); err != nil {
+				return true, fmt.Errorf("the state of the first process: %w", err)
+			}
+		}
+		if _, err := policy(stage.Payload, secret); err != nil {
 			return true, err
 		}
 		if stage.Confined {
@@ -103,7 +121,7 @@ func resumeCommand(policy func(payload []byte) (hostapi.CommandConfinement, erro
 	if len(carry.Payload) == 0 {
 		return true, errors.New("the first process left no state")
 	}
-	c, err := policy(carry.Payload)
+	c, err := policy(carry.Payload, carry.Secret)
 	if err != nil {
 		return true, err
 	}

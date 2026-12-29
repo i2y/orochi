@@ -79,6 +79,10 @@ type SandboxConfig struct {
 	// PrivateNames lets a Net entry that is a name without a wildcard, with
 	// a port, lead to the addresses of private networks (sandboxLocal).
 	PrivateNames bool
+	// HostFiles are the contents of files that Go code of orochi reads for the
+	// code, by the names that the command line gives them, and that the code
+	// may not read itself (SandboxReadFile): the key of a server's certificate.
+	HostFiles map[string][]byte
 	// Refused, when it is not nil, is told what the sandbox refuses. Any
 	// thread may call it, with or without the GIL.
 	Refused func(SandboxRefusal)
@@ -112,6 +116,8 @@ type Sandbox struct {
 	fds   sandboxFds
 	exec  bool
 	own   bool // SandboxConfig.OwnProcess
+	// hostFiles is SandboxConfig.HostFiles.
+	hostFiles map[string][]byte
 	// refused is SandboxConfig.Refused.
 	refused func(SandboxRefusal)
 
@@ -131,7 +137,7 @@ type Sandbox struct {
 // fails for an entry that does not exist or cannot be parsed, and on a
 // platform where a part of the sandbox is not implemented.
 func NewSandbox(cfg SandboxConfig) (*Sandbox, error) {
-	sb := &Sandbox{exec: cfg.Exec, own: cfg.OwnProcess, refused: cfg.Refused}
+	sb := &Sandbox{exec: cfg.Exec, own: cfg.OwnProcess, hostFiles: cfg.HostFiles, refused: cfg.Refused}
 	sb.net.private = cfg.PrivateNames
 	sb.fds.m = make(map[int]*sandboxFd)
 	made := false

@@ -853,7 +853,13 @@ func pycore_create_interpreter(runtime *_PyRuntimeState, src_config *PyConfig, t
 	interp.config.safePath = interp.config.SafePath != 0
 	// orochi: the sandbox holds from the interpreter's first Python code.
 	interp.sandbox = src_config.Sandbox
-	if sb := src_config.Sandbox; sb != nil {
+	if sb := src_config.Sandbox; sb != nil && src_config.SandboxShared {
+		// orochi: as in new_interpreter. The streams are not granted again:
+		// code can have closed one, whose number can be a connection of the
+		// Go code by now.
+		sb.Retain()
+		interp.sandboxRetained = true
+	} else if sb != nil {
 		// orochi: the standard streams that are descriptors are the
 		// code's to use (sandbox_fds.go).
 		sb.GrantStdio(readerOrNil(src_config.Stdin), writerOrNil(src_config.Stdout), writerOrNil(src_config.Stderr))

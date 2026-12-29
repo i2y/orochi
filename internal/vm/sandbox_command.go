@@ -42,6 +42,8 @@ type CommandPaths struct {
 	// (-m), or "".
 	Script string
 	Module string
+	// Args are the arguments of the program, sys.argv without its first item.
+	Args []string
 	// Program is the first entry of sys.path, the directory of the program,
 	// where HasProgram is set; "" is the working directory. It is the
 	// Script itself when that is a directory.
@@ -104,6 +106,11 @@ func commandPaths(runtime *_PyRuntimeState, config *PyConfig) *CommandPaths {
 	}
 	for i := range config.ModuleSearchPaths {
 		p.SearchPath = append(p.SearchPath, encode(&config.ModuleSearchPaths[i]))
+	}
+	for i := range config.Argv {
+		if i > 0 {
+			p.Args = append(p.Args, encode(&config.Argv[i]))
+		}
 	}
 	if env := encode(config.PythonpathEnv); env != "" {
 		p.PythonPath = splitSearchPath(env)

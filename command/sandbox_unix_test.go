@@ -737,7 +737,7 @@ func TestSandboxCommandErrors(t *testing.T) {
 		{"--allow-net app.py", "this is a file, not a host"},
 		{"--sandbox missing.py", "can't open file"},
 		{"--sandbox -Q app.py", "nknown option"},
-		{"--sandbox -m orochi.serve app:app", "-m orochi.serve does not run in the sandbox"},
+		{"--sandbox -m orochi.install", "-m orochi.install does not run in the sandbox"},
 		{"--sandbox -m orochi.sync", "-m orochi.sync does not run in the sandbox"},
 	} {
 		out, stderr, status := p.run(t, strings.Fields(tc.args)...)

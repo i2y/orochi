@@ -165,6 +165,11 @@ func childNeeds(p confinePolicy) []llRule {
 		add(rf|rd, false, "/etc/ssl", "/etc/pki", "/etc/ca-certificates", "/usr/share/ca-certificates",
 			"/usr/local/share/ca-certificates", "/usr/local/ssl")
 	}
+	if p.net && p.command {
+		// The length of the queue of connections, which Go's net.Listen reads
+		// (orochi.serve).
+		add(rf, true, "/proc/sys/net/core/somaxconn")
+	}
 	if p.exec {
 		add(rf|rd|llExec, false, "/bin", "/sbin", "/usr/bin", "/usr/sbin", "/usr/libexec",
 			"/usr/lib", "/usr/lib32", "/usr/lib64", "/usr/libx32", "/lib", "/lib32", "/lib64", "/libx32")
@@ -896,7 +901,7 @@ func (b *bpfBuilder) assemble() ([]unix.SockFilter, error) {
 
 // confineCommand is hostapi.ConfineCommand.
 func confineCommand(c hostapi.CommandConfinement) error {
-	_, err := confineSelf(commandPolicy(c), &confineCarry{Payload: c.Payload, Environ: c.Environ})
+	_, err := confineSelf(commandPolicy(c), &confineCarry{Payload: c.Payload, Secret: c.Secret, Environ: c.Environ})
 	return err
 }
 

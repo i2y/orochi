@@ -782,6 +782,12 @@ type PyConfig struct {
 	// has it from its creation, before its first Python code runs.
 	Sandbox *Sandbox
 
+	// SandboxShared says that Sandbox is that of another interpreter of the
+	// process (PyConfig_Another), which the new one shares, as a
+	// subinterpreter does: with its table of descriptors, which has the
+	// standard streams already, or not any more.
+	SandboxShared bool
+
 	// BuiltinModules are built-in modules of the run only: its table of
 	// built-in modules has them after PyImport_Inittab's. They are the
 	// host modules of an embedding, which C adds to PyImport_Inittab

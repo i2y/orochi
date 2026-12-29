@@ -129,9 +129,16 @@ func startServe(t *testing.T, dir string, args ...string) *served {
 
 func startServeWith(t *testing.T, exe, dir string, args ...string) *served {
 	t.Helper()
-	s := &served{t: t, cmd: cpytest.Child(t, exe, args...)}
-	s.cmd.Dir = dir
-	s.cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
+	cmd := cpytest.Child(t, exe, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "OROCHI_TEST_MAIN=1", "PYTHONDONTWRITEBYTECODE=1")
+	return startServeCommand(t, cmd)
+}
+
+func startServeCommand(t *testing.T, cmd *exec.Cmd) *served {
+	t.Helper()
+	args := cmd.Args[1:]
+	s := &served{t: t, cmd: cmd}
 	s.cmd.Stdout = &s.out
 	pipe, err := s.cmd.StderrPipe()
 	if err == nil {
@@ -492,8 +499,9 @@ func TestServeErrors(t *testing.T) {
 	}
 }
 
-func TestServeTLS(t *testing.T) {
-	dir := serveDir(t)
+// testCertificate returns a certificate for 127.0.0.1 and its key, as PEM.
+func testCertificate(t *testing.T) (certPEM, keyPEM []byte) {
+	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -510,8 +518,12 @@ func TestServeTLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER})
+}
+
+func TestServeTLS(t *testing.T) {
+	dir := serveDir(t)
+	cert, keyPEM := testCertificate(t)
 	for name, data := range map[string][]byte{"cert.pem": cert, "key.pem": keyPEM, "both.pem": append(keyPEM, cert...)} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 			t.Fatal(err)

@@ -254,6 +254,7 @@ type confinePolicy struct {
 // caller sets it again), and variables of the environment.
 type confineCarry struct {
 	Payload json.RawMessage `json:"payload,omitempty"`
+	Secret  []byte          `json:"secret,omitempty"`
 	FDs     []int           `json:"fds,omitempty"`
 	Env     []string        `json:"-"`
 	// Environ is the environment of the new image instead of the process's,

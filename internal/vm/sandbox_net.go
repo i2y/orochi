@@ -275,8 +275,15 @@ func (sb *Sandbox) HasNet() bool { return len(sb.net.rules) > 0 }
 // sandboxNoteName is what a refusal tells of the lookup of a name for port, an
 // argument of getaddrinfo: the entry that would allow it.
 func sandboxNoteName(name, port string) string {
-	if n, err := strconv.Atoi(port); err == nil && n > 0 && n <= 65535 {
-		return sandboxHostName(name) + ":" + strconv.Itoa(n)
+	n, _ := strconv.Atoi(port)
+	return sandboxHostPort(name, n)
+}
+
+// sandboxHostPort is the entry for name and port, or for any port when port is
+// none that an entry can have.
+func sandboxHostPort(name string, port int) string {
+	if port > 0 && port <= 65535 {
+		return sandboxHostName(name) + ":" + strconv.Itoa(port)
 	}
 	return sandboxHostName(name)
 }

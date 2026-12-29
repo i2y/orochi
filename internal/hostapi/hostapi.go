@@ -50,8 +50,11 @@ type CommandConfinement struct {
 	Own []string
 	// Environ is the environment of the new process.
 	Environ []string
-	// Payload is for the new process (ResumeCommand).
+	// Payload is for the new process (ResumeCommand), and Secret too: no other
+	// process and no code that the new one runs can see it on the way, as they
+	// could see the environment in which Payload may go.
 	Payload []byte
+	Secret  []byte
 }
 
 // ConfineCommand executes the program of this process again, as the same
@@ -68,4 +71,4 @@ var RestartCommand func(c CommandConfinement) error
 // CommandConfinement of the payload, the same as before. It reports whether
 // this is such a process. When it returns an error, the process may be
 // confined to less than it should be, and must end.
-var ResumeCommand func(policy func(payload []byte) (CommandConfinement, error)) (bool, error)
+var ResumeCommand func(policy func(payload, secret []byte) (CommandConfinement, error)) (bool, error)

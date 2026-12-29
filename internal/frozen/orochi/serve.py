@@ -258,7 +258,10 @@ def main(argv=None):
     try:
         run(args.pop("app"), **args)
     except (OSError, ValueError) as exc:
-        parser.exit(1, f"orochi.serve: {exc}\n")
+        hint = ""
+        if isinstance(exc, PermissionError) and "by the sandbox" in str(exc):
+            hint = " (orochi --sandbox-log names the flag that allows it)"
+        parser.exit(1, f"orochi.serve: {exc}{hint}\n")
 
 
 if __name__ == "__main__":

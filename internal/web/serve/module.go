@@ -3,8 +3,8 @@
 // _orochi_serve, the Go half of the module orochi.serve.
 //
 // The server has an http.Server and an App of package asgi or wsgi, whose
-// interpreters have the configuration of the one that calls it
-// (vm.PyConfig_Another). That one waits in Server.run, where its main thread
+// interpreters have the configuration of the one that calls it, and share its
+// sandbox (vm.PyConfig_Another). That one waits in Server.run, where its main thread
 // handles the signals: the handlers are Python's (orochi.serve).
 package serve
 
@@ -62,9 +62,7 @@ func initModule(ts *vm.ThreadState) vm.Value {
 }
 
 func listen(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
-	if vm.SandboxRefuses(ts) {
-		// The server uses the network and files itself, and its
-		// interpreters would have no sandbox.
+	if !vm.SandboxServes(ts) {
 		return vm.NULL
 	}
 	if len(args) != 5 {
@@ -109,17 +107,26 @@ func listen(ts *vm.ThreadState, self vm.Value, args []vm.Value) vm.Value {
 	} else {
 		s.object = args[1]
 	}
-	if err := s.listen(); err != nil {
+	if err := s.listen(ts); err != nil {
 		return raiseGoError(ts, err)
 	}
 	return vm.ValueOf(s)
 }
 
+// errRaised is the error of a function that has raised its exception.
+var errRaised = errors.New("an exception is set")
+
 // raiseGoError raises OSError for err, with its errno and its file or
 // address, or ValueError.
 func raiseGoError(ts *vm.ThreadState, err error) vm.Value {
+	if err == errRaised {
+		return vm.NULL
+	}
 	var at *errorAt
 	var errno syscall.Errno
+	if errors.As(err, &at) && vm.SandboxRaise(ts, err, at.name) {
+		return vm.NULL
+	}
 	if errors.As(err, &errno) {
 		name := ""
 		if errors.As(err, &at) {

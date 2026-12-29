@@ -175,13 +175,17 @@ type sandboxState struct {
 	// alone advise to allow all that is in them.
 	Search []string `json:"search,omitempty"`
 	Above  []string `json:"above,omitempty"`
+
+	// files are vm.SandboxConfig.HostFiles, which go beside the rest
+	// (CommandConfinement.Secret).
+	files map[string][]byte
 }
 
 // config is the sandbox of the interpreter.
 func (s *sandboxState) config() vm.SandboxConfig {
 	cfg := vm.SandboxConfig{
 		Code: s.Code, Read: s.Read, Write: s.Write, Net: s.Net, Exec: s.Exec,
-		OwnProcess: true, PrivateNames: true,
+		OwnProcess: true, PrivateNames: true, HostFiles: s.files,
 	}
 	if s.Log {
 		cfg.Refused = newRefusalLog(os.Stderr, append(s.Search, s.Above...)).refused
@@ -209,6 +213,11 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 	state, err := newSandboxState(flags, paths, os.Getenv)
 	if err != nil {
 		sandboxFail(err)
+	}
+	if paths.Module == "orochi.serve" {
+		if state.files, err = serverFiles(paths.Args); err != nil {
+			sandboxFail(err)
+		}
 	}
 	known := []string{sandboxAbs(""), sandboxAbs(paths.Script), sandboxHome(os.Getenv), os.Getenv("HOME")}
 	for _, path := range append(append(known, state.Read...), state.Write...) {
@@ -241,6 +250,11 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 	}
 	c := state.confinement(environ)
 	c.Payload = payload
+	if len(state.files) != 0 {
+		if c.Secret, err = json.Marshal(state.files); err != nil {
+			sandboxFail(err)
+		}
+	}
 	if flags.noConfine {
 		err = hostapi.RestartCommand(c)
 	} else {
@@ -269,9 +283,14 @@ func (s *sandboxState) confinement(environ []string) hostapi.CommandConfinement 
 // interpreter and the state, or nil when this process is no second one.
 func resumeSandboxed() (*vm.Sandbox, *sandboxState) {
 	var state sandboxState
-	ok, err := hostapi.ResumeCommand(func(payload []byte) (hostapi.CommandConfinement, error) {
+	ok, err := hostapi.ResumeCommand(func(payload, secret []byte) (hostapi.CommandConfinement, error) {
 		if err := json.Unmarshal(payload, &state); err != nil {
 			return hostapi.CommandConfinement{}, err
+		}
+		if len(secret) != 0 {
+			if err := json.Unmarshal(secret, &state.files); err != nil {
+				return hostapi.CommandConfinement{}, err
+			}
 		}
 		return state.confinement(nil), nil
 	})
@@ -296,9 +315,9 @@ func resumeSandboxed() (*vm.Sandbox, *sandboxState) {
 // only: settings and secrets often lie beside a program (.env).
 func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(string) string) (*sandboxState, error) {
 	switch paths.Module {
-	case "orochi.serve", "orochi.install", "orochi.sync":
+	case "orochi.install", "orochi.sync":
 		// Their Go code reaches files and the network past the sandbox, which
-		// refuses it (internal/web/serve, internal/installer).
+		// refuses it (internal/installer).
 		return nil, fmt.Errorf("-m %s does not run in the sandbox", paths.Module)
 	}
 	s := &sandboxState{Net: flags.net, Exec: flags.exec, Log: flags.log}
@@ -439,6 +458,36 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 		}
 	}
 	return s, nil
+}
+
+// serverFiles reads the certificate and its key that args, the arguments of -m
+// orochi.serve, name. The server is Go code and gets them with
+// CommandConfinement.Secret: the process may not read the files, and Python code
+// does not see the key.
+func serverFiles(args []string) (map[string][]byte, error) {
+	files := map[string][]byte{}
+	for i := 0; i < len(args) && args[i] != "--"; i++ {
+		flag, name, ok := strings.Cut(args[i], "=")
+		// argparse takes the beginning of a flag for the flag.
+		if len(flag) < 3 || !strings.HasPrefix("--certfile", flag) && !strings.HasPrefix("--keyfile", flag) {
+			continue
+		}
+		if !ok {
+			if i++; i == len(args) {
+				break // argparse tells of it
+			}
+			name = args[i]
+		}
+		if _, ok := files[name]; ok {
+			continue
+		}
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return nil, fmt.Errorf("%s %s: %w", flag, name, errors.Unwrap(err))
+		}
+		files[name] = data
+	}
+	return files, nil
 }
 
 // sandboxEntries makes the paths of the flag name absolute, and checks that

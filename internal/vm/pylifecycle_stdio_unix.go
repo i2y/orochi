@@ -61,6 +61,11 @@ func create_stdio(tstate *ThreadState, config *PyConfig, ioModule Value, f any, 
 		if _Py_IsValidFD(tstate, fd) == 0 {
 			return Py_None
 		}
+		// orochi: with the sandbox of another interpreter whose code has closed
+		// the stream, the descriptor is something else of the process.
+		if sb := tstate.interp.sandbox; sb != nil && !sb.fds.has(fd) {
+			return Py_None
+		}
 		buf = PyObject_CallMethodObjArgs(tstate, ioModule, _Py_ID.open.value(),
 			MakeInt(int64(fd)), PyUnicode_FromString(mode), MakeInt(int64(buffering)),
 			Py_None, Py_None, /* encoding, errors */
