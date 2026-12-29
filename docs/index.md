@@ -55,9 +55,9 @@ hide:
     ```console
     $ go install github.com/i2y/orochi/cmd/orochi@latest
     $ orochi -c 'import sys; print(sys.version)'
-    3.15.3 (orochi v0.22.0) [Go go1.27.5]
+    3.15.3 (orochi v0.23.0) [Go go1.27.5]
     $ orochi
-    Python 3.15.3 (orochi v0.22.0) [Go go1.27.5] on darwin
+    Python 3.15.3 (orochi v0.23.0) [Go go1.27.5] on darwin
     Type "help", "copyright", "credits" or "license" for more information.
     >>> 6 * 7
     42
@@ -81,7 +81,7 @@ hide:
 
     ---
 
-    `orochi-compile` translates the functions and loops of a program to Go and builds one executable, with the packages and data files that it needs. It finds the types itself, so programs compile as they are. On [44 small programs](benchmarks.md#compiled-programs) the result is five times as fast as CPython on average, and up to 66 times for loops of arithmetic.
+    `orochi-compile` translates the functions and loops of a program to Go and builds one executable, with the packages and data files that it needs. It finds the types itself, so programs compile as they are. On [44 small programs](benchmarks.md#compiled-programs) the result is five times as fast as CPython on average, and up to 64 times for loops of arithmetic.
 
     [:lucide-arrow-right: Compile a program](guide/compile.md)
 
