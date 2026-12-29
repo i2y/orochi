@@ -282,7 +282,10 @@ func aotHash(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
 func aotHashSlow(ts *ThreadState, key Value) (hash Py_hash_t, ok bool) {
 	switch aotClassOf(key) {
 	case aotTuple:
-		if asTuple(key).obHash == -1 && !aotHashable(ts, asTuple(key).ObItem, 1) {
+		if hash = flatTupleHash(asTuple(key)); hash != -1 {
+			return hash, true
+		}
+		if !aotHashable(ts, asTuple(key).ObItem, 1) {
 			return 0, false
 		}
 	case aotOther:

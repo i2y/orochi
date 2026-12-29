@@ -335,6 +335,38 @@ func _PyTuple_HASH_XXROTATE(x uint64) uint64 {
 
 const _PyTuple_HASH_EMPTY = _PyTuple_HASH_XXPRIME_5 + (_PyTuple_HASH_XXPRIME_5 ^ 3527539)
 
+// flatTupleHash is tuple_hash of a tuple of a few items that are ints or exact
+// strs, which has a hash or gets one here; for others it returns -1. Nothing
+// can fail or run for long there, so it checks nothing.
+func flatTupleHash(v *TupleObject) Py_hash_t {
+	if v.obHash != -1 {
+		return v.obHash
+	}
+	if len(v.ObItem) > 8 {
+		return -1
+	}
+	acc := uint64(_PyTuple_HASH_XXPRIME_5)
+	for _, item := range v.ObItem {
+		var h Py_hash_t
+		if item.O == smallIntObject {
+			h = longHashSmall(int64(item.N))
+		} else if item.O == nil || item.O.ObType != &PyUnicode_Type {
+			return -1
+		} else if h = cast[StrObject](item.O).hash; h == -1 {
+			return -1
+		}
+		acc += uint64(h) * _PyTuple_HASH_XXPRIME_2
+		acc = _PyTuple_HASH_XXROTATE(acc)
+		acc *= _PyTuple_HASH_XXPRIME_1
+	}
+	acc += uint64(len(v.ObItem)) ^ (_PyTuple_HASH_XXPRIME_5 ^ 3527539)
+	if acc == ^uint64(0) {
+		acc = 1546275796
+	}
+	v.obHash = Py_hash_t(acc)
+	return v.obHash
+}
+
 /* Hash for tuples. This is a slightly simplified version of the xxHash
    non-cryptographic hash:
    - we do not use any parallelism, there is only 1 accumulator.
@@ -353,6 +385,10 @@ func tuple_hash(ts *ThreadState, op Value) Py_hash_t {
 	acc := uint64(v.obHash)
 	if acc != ^uint64(0) { // (Py_uhash_t)-1
 		return Py_hash_t(acc)
+	}
+
+	if h := flatTupleHash(v); h != -1 {
+		return h
 	}
 
 	length := len(v.ObItem)

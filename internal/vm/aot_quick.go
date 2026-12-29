@@ -444,7 +444,7 @@ func AOTAsDict(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &P
 func AOTAsSet(v Value) (Value, bool) { return v, v.O != nil && v.O.ObType == &PySet_Type }
 
 // AOTQuickItem is o[k] of an exact list, tuple, str or array with an int as the
-// index, and of an exact dict.
+// index, and of a dict.
 func AOTQuickItem(ts *ThreadState, o, k Value) (Value, bool) {
 	if o.O == nil {
 		return NULL, false
@@ -453,6 +453,9 @@ func AOTQuickItem(ts *ThreadState, o, k Value) (Value, bool) {
 	if tp == &PyDict_Type {
 		v, found, _ := AOTDictFind(ts, o, k)
 		return v, found
+	}
+	if tp.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 {
+		return aotSubdictItem(ts, o, k)
 	}
 	if k.O != smallIntObject {
 		return NULL, false
@@ -470,6 +473,33 @@ func AOTQuickItem(ts *ThreadState, o, k Value) (Value, bool) {
 		}
 	}
 	return NULL, false
+}
+
+// aotSubdictItem is o[k] of an instance of a subclass of dict that reads its
+// items as dict does: of one that is there, and of a defaultdict one that a
+// builtin type makes.
+func aotSubdictItem(ts *ThreadState, o, k Value) (Value, bool) {
+	tp := o.O.ObType
+	if !slotIs(&tp.MpSubscript, dict_subscript) {
+		return NULL, false
+	}
+	v, found, ok := AOTDictFind(ts, o, k)
+	if found || !ok || tp != &defdict_type {
+		return v, found
+	}
+	switch factory := defdictobject_CAST(o).defaultFactory; factory.O {
+	case &PyLong_Type.Object:
+		v = MakeInt(0)
+	case &PyList_Type.Object:
+		v = PyList_New(0).value()
+	case &PyDict_Type.Object, &PySet_Type.Object, &PyFloat_Type.Object, &PyUnicode_Type.Object:
+		if v, ok = aotDone(ts, _PyObject_CallNoArgs(ts, factory)); !ok {
+			return NULL, false
+		}
+	default:
+		return NULL, false
+	}
+	return v, AOTDictStore(ts, o, k, v)
 }
 
 // aotArrayIndex returns the index of the item of the array o that the int k
@@ -520,7 +550,7 @@ func aotArrayStore(o, k, v Value) bool {
 }
 
 // AOTQuickStore is o[k] = v of an exact list or array with an int as the index,
-// and of an exact dict.
+// and of a dict, or an instance of a subclass that stores its items as dict does.
 func AOTQuickStore(ts *ThreadState, o, k, v Value) bool {
 	switch {
 	case o.O == nil:
@@ -530,6 +560,8 @@ func AOTQuickStore(ts *ThreadState, o, k, v Value) bool {
 		return AOTListSetItem(o, int64(k.N), v)
 	case o.O.ObType == &Arraytype && k.O == smallIntObject:
 		return aotArrayStore(o, k, v)
+	case o.O.ObType.TpFlags&Py_TPFLAGS_DICT_SUBCLASS != 0 && slotIs(&o.O.ObType.MpAssSubscript, dict_ass_sub):
+		return AOTDictStore(ts, o, k, v)
 	}
 	return false
 }

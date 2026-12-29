@@ -99,8 +99,13 @@ func aotDictStore(ts *ThreadState, mp *DictObject, key, v Value) bool {
 	if mp.maKeys == Py_EMPTY_KEYS {
 		return insert_to_emptydict(mp, key, hash, v) == 0
 	}
-	if aotDictLookup(ts, mp, key, hash) == aotNotSafe {
+	ix := aotDictLookup(ts, mp, key, hash)
+	if ix == aotNotSafe {
 		return false
+	}
+	if dk := mp.maKeys; ix >= 0 && dk.dkKind == DICT_KEYS_GENERAL && mp.maVersion&dictLazyWatch == 0 {
+		generalEntryAt(dk.dkEntries, ix).meValue = v
+		return true
 	}
 	// insertdict makes the comparisons of the lookup again. It raises when
 	// there is no memory for a larger table, before it changes anything.

@@ -145,6 +145,9 @@ func dictProbeObjectIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject
 				same = tableNumberHash(k) == hash
 			}
 			if same {
+				if k.O.ObType == &PyTuple_Type && key.O.ObType == &PyTuple_Type && identicalItems(asTuple(Value{O: k.O}).ObItem, asTuple(key).ObItem) {
+					return ix
+				}
 				v := Value{O: k.O} // k.value()
 				if k.O == small || k.O == float {
 					v.N = k.N
@@ -161,6 +164,20 @@ func dictProbeObjectIndices[T int8 | int16 | int32 | int64](dk *PyDictKeysObject
 		perturb >>= PERTURB_SHIFT
 		i = mask & (i*5 + perturb + 1)
 	}
+}
+
+// identicalItems reports whether a and b are the same few objects. Long ones
+// are left to the comparison that can be interrupted.
+func identicalItems(a, b []Value) bool {
+	if len(a) != len(b) || len(a) > 8 {
+		return false
+	}
+	for i := range a {
+		if !Is(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // dictSetFast does mp[key] = value, as insertdict does, for an int held in

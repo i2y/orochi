@@ -199,6 +199,142 @@ none.frombytes(b"\xff\xff\xff\x7f")
 	aotQuiet(t, ts, "an item that is no character")
 }
 
+// TestAOTQuickSubdict reads and stores items of dicts and of instances of its
+// subclasses next to the interpreter: the result and the mapping after it are
+// the same, no method of the program runs where the operation is left to the
+// interpreter, and those of a defaultdict are covered.
+func TestAOTQuickSubdict(t *testing.T) {
+	a := newAttrTest(t)
+	ts := a.ts
+	a.run(`
+from collections import Counter, OrderedDict, defaultdict
+calls = []
+def noted(name, value=None):
+    calls.append(name)
+    return value
+def broken():
+    raise ValueError
+def factory():
+    return noted('factory', 3)
+class Sub(dict): pass
+class Missing(dict):
+    def __missing__(self, k): return noted('missing', 7)
+class Get(dict):
+    def __getitem__(self, k): return noted('get', 8)
+class Set(dict):
+    def __setitem__(self, k, v): noted('set')
+class Del(dict):
+    def __delitem__(self, k): noted('del')
+class SubDefault(defaultdict): pass
+class MissingDefault(defaultdict):
+    def __missing__(self, k): return noted('missing', 9)
+class Key:
+    def __hash__(self): return noted('hash', 1)
+    def __eq__(self, other): return noted('eq', False)
+key = Key()
+nan = float('nan')
+`)
+	const items = "{'a': 1, 'b': [2], 1: 'x', 2.5: 'y', (1, 'a'): 3, ('a', 'b'): 4, (nan,): 5, ((1,), 2): 6}"
+	mappings := []string{items, "{}", "OrderedDict(" + items + ")", "Counter(" + items + ")", "Counter()"}
+	for _, class := range []string{"Sub", "Missing", "Get", "Set", "Del"} {
+		mappings = append(mappings, class+"("+items+")")
+	}
+	covered := map[string]bool{}
+	for _, factory := range []string{"int", "list", "dict", "set", "float", "str", "tuple", "None", "broken", "factory"} {
+		for _, class := range []string{"defaultdict", "SubDefault", "MissingDefault"} {
+			src := class + "(" + factory + ", " + items + ")"
+			mappings = append(mappings, src, class+"("+factory+")")
+			covered[src] = class == "defaultdict"
+		}
+	}
+	keys := strings.Split("'a'; 'b'; 'absent'; 1; True; 1.0; 2; 2.5; 2**70; None; (1, 'a'); (1.0, 'a'); (True, 'a'); ('a', 'b'); ('a', 'c'); (); (nan,); (float('nan'),); ((1,), 2); ((1,), 3); [1]; ([1],); {}; key; (key,)", "; ")
+	state := func(m Value) string { return reprOf(t, ts, m) + reprOf(t, ts, a.eval("calls")) }
+	for _, src := range mappings {
+		for _, k := range keys {
+			for _, store := range []bool{false, true} {
+				name := fmt.Sprintf("%s[%s], store %v", src, k, store)
+				o, p, key, v := a.eval(src), a.eval(src), a.eval(k), a.eval("[0]")
+				a.run("calls.clear()")
+				before := state(o)
+				var got, want Value
+				var ok, raised bool
+				if store {
+					ok = AOTQuickStore(ts, o, key, v)
+				} else {
+					got, ok = AOTQuickItem(ts, o, key)
+				}
+				aotQuiet(t, ts, name)
+				after := state(o)
+				a.run("calls.clear()")
+				if store {
+					raised = PyObject_SetItem(ts, p, key, v) < 0
+				} else {
+					want = PyObject_GetItem(ts, p, key)
+					raised = want.IsNULL()
+				}
+				PyErr_Clear(ts)
+				switch {
+				case ok && raised:
+					t.Errorf("%s: done, and the interpreter raises", name)
+				case ok && after != state(p):
+					t.Errorf("%s: %s, want %s", name, after, state(p))
+				case ok && !store && reprOf(t, ts, got) != reprOf(t, ts, want):
+					t.Errorf("%s: %s, want %s", name, reprOf(t, ts, got), reprOf(t, ts, want))
+				case !ok && after != before:
+					t.Errorf("%s: not done, and there is %s after %s", name, after, before)
+				case !ok && !raised && covered[src] && !strings.Contains(k, "key") && !strings.Contains(src, "tuple") && !strings.Contains(src, "factory"):
+					t.Errorf("%s: not covered", name)
+				}
+			}
+		}
+	}
+	// The object that the lookup makes is the one in the dict.
+	d := a.eval("defaultdict(list)")
+	made, ok := AOTQuickItem(ts, d, MakeInt(5))
+	if again := PyObject_GetItem(ts, d, MakeInt(5)); !ok || !Is(made, again) {
+		t.Error("the new list is not the one in the defaultdict")
+	}
+}
+
+// TestFlatTupleHash compares the hashes of tuples of ints and strs with those
+// of CPython, and with a sum over the hashes of the items.
+func TestFlatTupleHash(t *testing.T) {
+	a := newAttrTest(t)
+	ts := a.ts
+	for src, want := range map[string]Py_hash_t{
+		"()": 5740354900026072187, "(0,)": -8753497827991233192, "(-1,)": 8078679518589016365,
+		"(1, 2)": -3550055125485641917, "(1, -2, 3)": -7250808254517930442,
+		"(2**61 - 1, 2**61 - 2)": 6617989806557080636, "(-2**63, 2**63 - 1)": -6844301837982144433,
+		"tuple(range(8))": -4095117430987111330, "(5,) * 7": 3404351737497336096,
+	} {
+		// eval gives a new tuple: a constant can have its hash already.
+		v := a.eval("tuple(list(" + src + "))")
+		if h := PyObject_Hash(ts, v); h != want {
+			t.Errorf("hash(%s) = %d, want %d", src, h, want)
+		}
+	}
+	reference := func(v Value) Py_hash_t {
+		acc := uint64(_PyTuple_HASH_XXPRIME_5)
+		for _, x := range asTuple(v).ObItem {
+			acc = _PyTuple_HASH_XXROTATE(acc+uint64(PyObject_Hash(ts, x))*_PyTuple_HASH_XXPRIME_2) * _PyTuple_HASH_XXPRIME_1
+		}
+		return Py_hash_t(acc + (uint64(len(asTuple(v).ObItem)) ^ (_PyTuple_HASH_XXPRIME_5 ^ 3527539)))
+	}
+	// New strs have no hash yet: the function leaves the first tuple of them to
+	// tuple_hash.
+	for _, src := range []string{"('a',)", "('a', 1)", "(''.join(['x', 'y']), 2, 'z')", "(1.5, 'a')", "('a', None)", "((1, 'b'), 'a')", "(2**70, 1)", "('q',) * 9"} {
+		v := a.eval("tuple(list(" + src + "))")
+		if h, want := PyObject_Hash(ts, v), reference(v); h != want {
+			t.Errorf("hash(%s) = %d, want %d", src, h, want)
+		}
+	}
+	for src, flat := range map[string]bool{"(1, 2)": true, "('a', 1)": true, "(1.5, 'a')": false, "(None,)": false, "(1,) * 9": false} {
+		if v := a.eval("tuple(list(" + src + "))"); flatTupleHash(asTuple(v)) != -1 != flat {
+			t.Errorf("%s: flat is %v", src, !flat)
+		}
+	}
+}
+
 // aotQuiet fails the test when an exception is set after what name says, which
 // compiled code did or left to the interpreter.
 func aotQuiet(t *testing.T, ts *ThreadState, name string) {
