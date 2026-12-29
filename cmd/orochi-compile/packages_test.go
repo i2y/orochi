@@ -319,6 +319,8 @@ func TestGoPackages(t *testing.T) {
 		{"import pydantic", false},
 		{"try:\n    from greenlet import getcurrent\nexcept ImportError: pass", true},
 		{"import greenlets", false},
+		{"from rpds import HashTrieMap", true},
+		{"import rpds_py", false},
 		{"import asyncpg.pool", true},
 		{"import asyncpg_extra", false},
 	} {
@@ -370,8 +372,8 @@ func TestBytecode(t *testing.T) {
 }
 
 // TestOtherVersions checks a folder of packages with other versions than those
-// that orochi has: the one of greenlet is left out, with a line that says so, and
-// that of pydantic_core is an error.
+// that orochi has: those of greenlet and rpds-py are left out, with a line that
+// says so, and that of pydantic_core is an error.
 func TestOtherVersions(t *testing.T) {
 	folder := func(names ...string) (*packageFolder, error) {
 		dir := t.TempDir()
@@ -386,17 +388,21 @@ func TestOtherVersions(t *testing.T) {
 		f := &packageFolder{source: dir}
 		return f, f.read()
 	}
-	f, err := folder("app.py", "greenlet/__init__.py", "greenlet-3.2.4.dist-info/METADATA")
+	f, err := folder("app.py", "greenlet/__init__.py", "greenlet-3.2.4.dist-info/METADATA", "rpds/__init__.py", "rpds_py-0.27.1.dist-info/METADATA")
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
 	writeFolders(&out, []*packageFolder{f})
-	want := "left out greenlet 3.2.4: greenlet 3.5.6 is a part of orochi and takes its place\n"
-	if len(f.files) != 1 || !strings.Contains(out.String(), want) {
-		t.Errorf("%d files, output %q, want %q", len(f.files), out.String(), want)
+	for _, want := range []string{
+		"left out greenlet 3.2.4: greenlet 3.5.6 is a part of orochi and takes its place\n",
+		"left out rpds-py 0.27.1: rpds-py 2026.12.2 is a part of orochi and takes its place\n",
+	} {
+		if len(f.files) != 1 || !strings.Contains(out.String(), want) {
+			t.Errorf("%d files, output %q, want %q", len(f.files), out.String(), want)
+		}
 	}
-	if f, err = folder("greenlet-3.5.6.dist-info/METADATA"); err != nil || len(f.replaced) != 0 {
+	if f, err = folder("greenlet-3.5.6.dist-info/METADATA", "rpds_py-2026.12.2.dist-info/METADATA"); err != nil || len(f.replaced) != 0 {
 		t.Errorf("the version of orochi: %v, %q", err, f.replaced)
 	}
 	if _, err = folder("pydantic_core-1.0.dist-info/METADATA"); err == nil || !strings.Contains(err.Error(), "install the version that goes with it") {
@@ -423,8 +429,9 @@ func TestGoPackageVersions(t *testing.T) {
 		}
 	}
 	for _, p := range goPackages {
-		if p.name == "greenlet" || p.name == "asyncpg" {
-			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", p.name, "python", p.name+"-"+p.version+".dist-info")); err != nil {
+		if p.name == "greenlet" || p.name == "asyncpg" || p.name == "rpds" {
+			info := strings.ReplaceAll(p.distribution(), "-", "_") + "-" + p.version + ".dist-info"
+			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", p.name, "python", info)); err != nil {
 				t.Error(err)
 			}
 		}

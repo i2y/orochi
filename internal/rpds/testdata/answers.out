@@ -1,0 +1,1684 @@
+--- the classes
+['HashTrieMap', 'HashTrieSet', 'List', 'Stack', 'Queue'] '' rpds.rpds ['HashTrieMap', 'HashTrieSet', 'List', 'Stack', 'Queue']
+== rpds HashTrieMap ['HashTrieMap', 'object'] '' (value=None, **kwds)
+   __reduce__ method_descriptor ($self)
+   convert classmethod_descriptor ($cls, value)
+   discard method_descriptor ($self, key)
+   fromkeys classmethod_descriptor ($cls, keys, val=None)
+   get method_descriptor ($self, key, default=None)
+   insert method_descriptor ($self, key, value)
+   items method_descriptor ($self)
+   keys method_descriptor ($self)
+   remove method_descriptor ($self, key)
+   update method_descriptor ($self, *maps, **kwds)
+   values method_descriptor ($self)
+   ['__contains__', '__getitem__']
+   ['Mapping', 'Iterable', 'Hashable', 'Sized', 'Container', 'Collection']
+subclass: TypeError: type 'rpds.HashTrieMap' is not an acceptable base type
+subscript: TypeError: type 'rpds.HashTrieMap' is not subscriptable
+   False True
+len: 1
+reversed: TypeError: 'rpds.HashTrieMap' object is not reversible
+attribute: AttributeError: 'rpds.HashTrieMap' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+item: KeyError: 0
+pickle: (HashTrieMap[('a', 1)], True, True)
+copy: (HashTrieMap[('a', 1)], True, True)
+== rpds HashTrieSet ['HashTrieSet', 'object'] '' (value=None)
+   __reduce__ method_descriptor ($self)
+   difference method_descriptor ($self, other)
+   discard method_descriptor ($self, value)
+   insert method_descriptor ($self, value)
+   intersection method_descriptor ($self, other)
+   remove method_descriptor ($self, value)
+   symmetric_difference method_descriptor ($self, other)
+   union method_descriptor ($self, other)
+   update method_descriptor ($self, *iterables)
+   ['__and__', '__contains__', '__sub__']
+   ['Set', 'Iterable', 'Hashable', 'Sized', 'Container', 'Collection']
+subclass: TypeError: type 'rpds.HashTrieSet' is not an acceptable base type
+subscript: TypeError: type 'rpds.HashTrieSet' is not subscriptable
+   False True
+len: 3
+reversed: TypeError: 'rpds.HashTrieSet' object is not reversible
+attribute: AttributeError: 'rpds.HashTrieSet' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: False
+item: TypeError: 'rpds.HashTrieSet' object is not subscriptable
+pickle: (HashTrieSet[1, 2, 3], True, True)
+copy: (HashTrieSet[1, 2, 3], True, True)
+== rpds List ['List', 'object'] '' (*elements)
+   __reduce__ method_descriptor ($self)
+   __reversed__ method_descriptor ($self)
+   drop_first method_descriptor ($self)
+   first getset_descriptor None
+   push_front method_descriptor ($self, other)
+   rest getset_descriptor None
+   []
+   ['Iterable', 'Hashable', 'Sized', 'Reversible']
+subclass: TypeError: type 'rpds.List' is not an acceptable base type
+subscript: TypeError: type 'rpds.List' is not subscriptable
+   False True
+len: 3
+reversed: [3, 2, 1]
+attribute: AttributeError: 'rpds.List' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.List'
+item: TypeError: 'rpds.List' object is not subscriptable
+pickle: (List([1, 2, 3]), True, True)
+copy: (List([1, 2, 3]), True, True)
+== rpds Queue ['Queue', 'object'] '' (*elements)
+   dequeue method_descriptor ($self)
+   enqueue method_descriptor ($self, value)
+   is_empty method_descriptor ($self)
+   peek method_descriptor ($self)
+   []
+   ['Iterable', 'Hashable', 'Sized']
+subclass: TypeError: type 'rpds.Queue' is not an acceptable base type
+subscript: TypeError: type 'rpds.Queue' is not subscriptable
+   False True
+len: 3
+reversed: TypeError: 'rpds.Queue' object is not reversible
+attribute: AttributeError: 'rpds.Queue' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Queue'
+item: TypeError: 'rpds.Queue' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.Queue' object
+copy: TypeError: cannot pickle 'rpds.Queue' object
+== rpds Stack ['Stack', 'object'] '' (*args)
+   peek method_descriptor ($self)
+   pop method_descriptor ($self)
+   push method_descriptor ($self, other)
+   []
+   ['Iterable', 'Hashable', 'Sized']
+subclass: TypeError: type 'rpds.Stack' is not an acceptable base type
+subscript: TypeError: type 'rpds.Stack' is not subscriptable
+   False True
+len: 3
+reversed: TypeError: 'rpds.Stack' object is not reversible
+attribute: AttributeError: 'rpds.Stack' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Stack'
+item: TypeError: 'rpds.Stack' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.Stack' object
+copy: TypeError: cannot pickle 'rpds.Stack' object
+== rpds KeysView ['KeysView', 'object'] None None
+   intersection method_descriptor ($self, other)
+   union method_descriptor ($self, other)
+   ['__and__', '__contains__']
+   ['Set', 'Iterable', 'Sized', 'Container', 'KeysView', 'Collection']
+new: TypeError: cannot create 'rpds.KeysView' instances
+subclass: TypeError: type 'rpds.KeysView' is not an acceptable base type
+subscript: TypeError: type 'rpds.KeysView' is not subscriptable
+   False True
+len: 1
+reversed: TypeError: 'rpds.KeysView' object is not reversible
+attribute: AttributeError: 'rpds.KeysView' object has no attribute 'none'
+hash: TypeError: unhashable type: 'rpds.KeysView'
+compare: (True, False, False)
+less: False
+item: TypeError: 'rpds.KeysView' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.KeysView' object
+copy: TypeError: cannot pickle 'rpds.KeysView' object
+== rpds ValuesView ['ValuesView', 'object'] None None
+   []
+   ['Iterable', 'Hashable', 'Sized', 'Container', 'ValuesView', 'Collection']
+new: TypeError: cannot create 'rpds.ValuesView' instances
+subclass: TypeError: type 'rpds.ValuesView' is not an acceptable base type
+subscript: TypeError: type 'rpds.ValuesView' is not subscriptable
+   False True
+len: 1
+reversed: TypeError: 'rpds.ValuesView' object is not reversible
+attribute: AttributeError: 'rpds.ValuesView' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.ValuesView' and 'rpds.ValuesView'
+item: TypeError: 'rpds.ValuesView' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.ValuesView' object
+copy: TypeError: cannot pickle 'rpds.ValuesView' object
+== rpds ItemsView ['ItemsView', 'object'] None None
+   intersection method_descriptor ($self, other)
+   union method_descriptor ($self, other)
+   ['__and__', '__contains__']
+   ['Set', 'Iterable', 'Sized', 'Container', 'ItemsView', 'Collection']
+new: TypeError: cannot create 'rpds.ItemsView' instances
+subclass: TypeError: type 'rpds.ItemsView' is not an acceptable base type
+subscript: TypeError: type 'rpds.ItemsView' is not subscriptable
+   False True
+len: 1
+reversed: TypeError: 'rpds.ItemsView' object is not reversible
+attribute: AttributeError: 'rpds.ItemsView' object has no attribute 'none'
+hash: TypeError: unhashable type: 'rpds.ItemsView'
+compare: (True, False, False)
+less: False
+item: TypeError: 'rpds.ItemsView' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.ItemsView' object
+copy: TypeError: cannot pickle 'rpds.ItemsView' object
+== rpds KeysIterator ['KeysIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.KeysIterator' instances
+subclass: TypeError: type 'rpds.KeysIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.KeysIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.KeysIterator' has no len()
+reversed: TypeError: 'rpds.KeysIterator' object is not reversible
+attribute: AttributeError: 'rpds.KeysIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.KeysIterator' and 'rpds.KeysIterator'
+item: TypeError: 'rpds.KeysIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.KeysIterator' object
+copy: TypeError: cannot pickle 'rpds.KeysIterator' object
+== rpds SetIterator ['SetIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.SetIterator' instances
+subclass: TypeError: type 'rpds.SetIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.SetIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.SetIterator' has no len()
+reversed: TypeError: 'rpds.SetIterator' object is not reversible
+attribute: AttributeError: 'rpds.SetIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.SetIterator' and 'rpds.SetIterator'
+item: TypeError: 'rpds.SetIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.SetIterator' object
+copy: TypeError: cannot pickle 'rpds.SetIterator' object
+== rpds ListIterator ['ListIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.ListIterator' instances
+subclass: TypeError: type 'rpds.ListIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.ListIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.ListIterator' has no len()
+reversed: TypeError: 'rpds.ListIterator' object is not reversible
+attribute: AttributeError: 'rpds.ListIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.ListIterator' and 'rpds.ListIterator'
+item: TypeError: 'rpds.ListIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.ListIterator' object
+copy: TypeError: cannot pickle 'rpds.ListIterator' object
+== rpds QueueIterator ['QueueIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.QueueIterator' instances
+subclass: TypeError: type 'rpds.QueueIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.QueueIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.QueueIterator' has no len()
+reversed: TypeError: 'rpds.QueueIterator' object is not reversible
+attribute: AttributeError: 'rpds.QueueIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.QueueIterator' and 'rpds.QueueIterator'
+item: TypeError: 'rpds.QueueIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.QueueIterator' object
+copy: TypeError: cannot pickle 'rpds.QueueIterator' object
+== rpds StackIterator ['StackIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.StackIterator' instances
+subclass: TypeError: type 'rpds.StackIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.StackIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.StackIterator' has no len()
+reversed: TypeError: 'rpds.StackIterator' object is not reversible
+attribute: AttributeError: 'rpds.StackIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.StackIterator' and 'rpds.StackIterator'
+item: TypeError: 'rpds.StackIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.StackIterator' object
+copy: TypeError: cannot pickle 'rpds.StackIterator' object
+== rpds KeysIterator ['KeysIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.KeysIterator' instances
+subclass: TypeError: type 'rpds.KeysIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.KeysIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.KeysIterator' has no len()
+reversed: TypeError: 'rpds.KeysIterator' object is not reversible
+attribute: AttributeError: 'rpds.KeysIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.KeysIterator' and 'rpds.KeysIterator'
+item: TypeError: 'rpds.KeysIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.KeysIterator' object
+copy: TypeError: cannot pickle 'rpds.KeysIterator' object
+== rpds ValuesIterator ['ValuesIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.ValuesIterator' instances
+subclass: TypeError: type 'rpds.ValuesIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.ValuesIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.ValuesIterator' has no len()
+reversed: TypeError: 'rpds.ValuesIterator' object is not reversible
+attribute: AttributeError: 'rpds.ValuesIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.ValuesIterator' and 'rpds.ValuesIterator'
+item: TypeError: 'rpds.ValuesIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.ValuesIterator' object
+copy: TypeError: cannot pickle 'rpds.ValuesIterator' object
+== rpds ItemsIterator ['ItemsIterator', 'object'] None None
+   ['__next__']
+   ['Iterable', 'Iterator', 'Hashable']
+new: TypeError: cannot create 'rpds.ItemsIterator' instances
+subclass: TypeError: type 'rpds.ItemsIterator' is not an acceptable base type
+subscript: TypeError: type 'rpds.ItemsIterator' is not subscriptable
+   True True
+len: TypeError: object of type 'rpds.ItemsIterator' has no len()
+reversed: TypeError: 'rpds.ItemsIterator' object is not reversible
+attribute: AttributeError: 'rpds.ItemsIterator' object has no attribute 'none'
+hash: int
+compare: (True, False, False)
+less: TypeError: '<' not supported between instances of 'rpds.ItemsIterator' and 'rpds.ItemsIterator'
+item: TypeError: 'rpds.ItemsIterator' object is not subscriptable
+pickle: TypeError: cannot pickle 'rpds.ItemsIterator' object
+copy: TypeError: cannot pickle 'rpds.ItemsIterator' object
+empty: (HashTrieMap[], 0, False)
+empty: (HashTrieSet[], 0, False)
+empty: (List([]), 0, False)
+empty: (Queue([]), 0, False)
+empty: (Stack([]), 0, False)
+HashTrieMap({}) HashTrieMap({'a': 1}) HashTrieSet({1}) List([1, 2, 3]) Queue([1, 2, 3]) Stack([1, 2, 3]) keys_view({'a'}) values_view([1]) items_view([('a', 1)]) keys_view({}) values_view([]) items_view([])
+HashTrieMap({List([1]): HashTrieSet({HashTrieMap({1: 2})})}) List([1, 2, 3])
+reduce: ((HashTrieMap, ([(1, 2)])), (HashTrieSet, ([1])), (List, ([1, 2, 3])), (HashTrieMap, ([])))
+--- new maps
+NoneType new: HashTrieMap[]
+NoneType update: TypeError: 'NoneType' object is not iterable
+NoneType convert: TypeError: 'NoneType' object is not iterable
+NoneType fromkeys: TypeError: 'NoneType' object is not iterable
+NoneType HashTrieSet: HashTrieSet[]
+NoneType List: TypeError: 'NoneType' object is not reversible
+NoneType Queue: TypeError: 'NoneType' object is not iterable
+NoneType Stack: TypeError: 'NoneType' object is not iterable
+NoneType set update: TypeError: 'NoneType' object is not iterable
+int new: TypeError: 'int' object is not iterable
+int update: TypeError: 'int' object is not iterable
+int convert: TypeError: 'int' object is not iterable
+int fromkeys: TypeError: 'int' object is not iterable
+int HashTrieSet: TypeError: 'int' object is not iterable
+int List: TypeError: 'int' object is not reversible
+int Queue: TypeError: 'int' object is not iterable
+int Stack: TypeError: 'int' object is not iterable
+int set update: TypeError: 'int' object is not iterable
+str new: TypeError: 'str' object is not an instance of 'tuple'
+str update: TypeError: 'str' object is not an instance of 'tuple'
+str convert: TypeError: 'str' object is not an instance of 'tuple'
+str fromkeys: HashTrieMap[('a', None), ('b', None)]
+str HashTrieSet: HashTrieSet['a', 'b']
+str List: List(['a', 'b'])
+str Queue: Queue(['a', 'b'])
+str Stack: Stack(['a', 'b'])
+str set update: HashTrieSet['a', 'b', 1, 2, 3]
+list new: TypeError: 'int' object is not an instance of 'tuple'
+list update: TypeError: 'int' object is not an instance of 'tuple'
+list convert: TypeError: 'int' object is not an instance of 'tuple'
+list fromkeys: HashTrieMap[(1, None)]
+list HashTrieSet: HashTrieSet[1]
+list List: List([1])
+list Queue: Queue([1])
+list Stack: Stack([1])
+list set update: HashTrieSet[1, 2, 3]
+list new: TypeError: 'str' object is not an instance of 'tuple'
+list update: TypeError: 'str' object is not an instance of 'tuple'
+list convert: TypeError: 'str' object is not an instance of 'tuple'
+list fromkeys: HashTrieMap[('ab', None)]
+list HashTrieSet: HashTrieSet['ab']
+list List: List(['ab'])
+list Queue: Queue(['ab'])
+list Stack: Stack(['ab'])
+list set update: HashTrieSet['ab', 1, 2, 3]
+list new: TypeError: 'None' is not an instance of 'tuple'
+list update: TypeError: 'None' is not an instance of 'tuple'
+list convert: TypeError: 'None' is not an instance of 'tuple'
+list fromkeys: HashTrieMap[(None, None)]
+list HashTrieSet: HashTrieSet[None]
+list List: List([None])
+list Queue: Queue([None])
+list Stack: Stack([None])
+list set update: HashTrieSet[1, 2, 3, None]
+list new: HashTrieMap[('a', 2)]
+list update: HashTrieMap[('a', 2)]
+list convert: HashTrieMap[('a', 2)]
+list fromkeys: HashTrieMap[(('a', 2), None)]
+list HashTrieSet: HashTrieSet[('a', 2)]
+list List: List([('a', 2)])
+list Queue: Queue([('a', 2)])
+list Stack: Stack([('a', 2)])
+list set update: HashTrieSet[('a', 2), 1, 2, 3]
+list new: HashTrieMap[(1, 2)]
+list update: HashTrieMap[('a', 1), (1, 2)]
+list convert: HashTrieMap[(1, 2)]
+list fromkeys: HashTrieMap[(N(a=1, b=2), None)]
+list HashTrieSet: HashTrieSet[N(a=1, b=2)]
+list List: List([N(a=1, b=2)])
+list Queue: Queue([N(a=1, b=2)])
+list Stack: Stack([N(a=1, b=2)])
+list set update: HashTrieSet[1, 2, 3, N(a=1, b=2)]
+list new: ValueError: expected tuple of length 2, but got tuple of length 3
+list update: ValueError: expected tuple of length 2, but got tuple of length 3
+list convert: ValueError: expected tuple of length 2, but got tuple of length 3
+list fromkeys: HashTrieMap[((1, 2, 3), None)]
+list HashTrieSet: HashTrieSet[(1, 2, 3)]
+list List: List([(1, 2, 3)])
+list Queue: Queue([(1, 2, 3)])
+list Stack: Stack([(1, 2, 3)])
+list set update: HashTrieSet[(1, 2, 3), 1, 2, 3]
+list new: ValueError: expected tuple of length 2, but got tuple of length 1
+list update: ValueError: expected tuple of length 2, but got tuple of length 1
+list convert: ValueError: expected tuple of length 2, but got tuple of length 1
+list fromkeys: HashTrieMap[((1,), None)]
+list HashTrieSet: HashTrieSet[(1,)]
+list List: List([(1,)])
+list Queue: Queue([(1,)])
+list Stack: Stack([(1,)])
+list set update: HashTrieSet[(1,), 1, 2, 3]
+list new: TypeError: unhashable type: 'list'
+list update: TypeError: unhashable type: 'list'
+list convert: TypeError: unhashable type: 'list'
+list fromkeys: TypeError: unhashable type: 'list'
+list HashTrieSet: TypeError: unhashable type: 'list'
+list List: List([([], 1)])
+list Queue: Queue([([], 1)])
+list Stack: Stack([([], 1)])
+list set update: TypeError: unhashable type: 'list'
+dict new: HashTrieMap[]
+dict update: HashTrieMap[('a', 1)]
+dict convert: HashTrieMap[]
+dict fromkeys: HashTrieMap[]
+dict HashTrieSet: HashTrieSet[]
+dict List: List([])
+dict Queue: Queue([])
+dict Stack: Stack([])
+dict set update: HashTrieSet[1, 2, 3]
+dict new: HashTrieMap[('a', 2)]
+dict update: HashTrieMap[('a', 2)]
+dict convert: HashTrieMap[('a', 2)]
+dict fromkeys: HashTrieMap[('a', None)]
+dict HashTrieSet: HashTrieSet['a']
+dict List: List(['a'])
+dict Queue: Queue(['a'])
+dict Stack: Stack(['a'])
+dict set update: HashTrieSet['a', 1, 2, 3]
+OrderedDict new: HashTrieMap[('a', 1)]
+OrderedDict update: HashTrieMap[('a', 1)]
+OrderedDict convert: HashTrieMap[('a', 1)]
+OrderedDict fromkeys: HashTrieMap[('a', None)]
+OrderedDict HashTrieSet: HashTrieSet['a']
+OrderedDict List: List(['a'])
+OrderedDict Queue: Queue(['a'])
+OrderedDict Stack: Stack(['a'])
+OrderedDict set update: HashTrieSet['a', 1, 2, 3]
+mappingproxy new: HashTrieMap[('a', 1)]
+mappingproxy update: HashTrieMap[('a', 1)]
+mappingproxy convert: HashTrieMap[('a', 1)]
+mappingproxy fromkeys: HashTrieMap[('a', None)]
+mappingproxy HashTrieSet: HashTrieSet['a']
+mappingproxy List: List(['a'])
+mappingproxy Queue: Queue(['a'])
+mappingproxy Stack: Stack(['a'])
+mappingproxy set update: HashTrieSet['a', 1, 2, 3]
+ChainMap new: HashTrieMap[('a', 1)]
+ChainMap update: HashTrieMap[('a', 1)]
+ChainMap convert: HashTrieMap[('a', 1)]
+ChainMap fromkeys: HashTrieMap[('a', None)]
+ChainMap HashTrieSet: HashTrieSet['a']
+ChainMap List: TypeError: 'ChainMap' object is not reversible
+ChainMap Queue: Queue(['a'])
+ChainMap Stack: Stack(['a'])
+ChainMap set update: HashTrieSet['a', 1, 2, 3]
+UserDict new: HashTrieMap[('a', 1)]
+UserDict update: HashTrieMap[('a', 1)]
+UserDict convert: HashTrieMap[('a', 1)]
+UserDict fromkeys: HashTrieMap[('a', None)]
+UserDict HashTrieSet: HashTrieSet['a']
+UserDict List: TypeError: 'UserDict' object is not reversible
+UserDict Queue: Queue(['a'])
+UserDict Stack: Stack(['a'])
+UserDict set update: HashTrieSet['a', 1, 2, 3]
+D new: HashTrieMap[('z', 1)]
+D update: HashTrieMap[('a', 1), ('z', 1)]
+D convert: HashTrieMap[('z', 1)]
+D fromkeys: HashTrieMap[('z', None)]
+D HashTrieSet: HashTrieSet['z']
+D List: List(['z'])
+D Queue: Queue(['z'])
+D Stack: Stack(['z'])
+D set update: HashTrieSet['z', 1, 2, 3]
+Keys new: HashTrieMap[]
+Keys update: HashTrieMap[('a', 1)]
+Keys convert: HashTrieMap[]
+Keys fromkeys: HashTrieMap[]
+Keys HashTrieSet: HashTrieSet[]
+Keys List: TypeError: object of type 'Keys' has no len()
+Keys Queue: Queue([])
+Keys Stack: Stack([])
+Keys set update: HashTrieSet[1, 2, 3]
+Broken new: ZeroDivisionError: iter
+Broken update: ZeroDivisionError: iter
+Broken convert: ZeroDivisionError: iter
+Broken fromkeys: ZeroDivisionError: iter
+Broken HashTrieSet: ZeroDivisionError: iter
+Broken List: TypeError: 'Broken' object is not reversible
+Broken Queue: ZeroDivisionError: iter
+Broken Stack: ZeroDivisionError: iter
+Broken set update: ZeroDivisionError: iter
+HashTrieMap new: HashTrieMap[('a', 1)]
+HashTrieMap update: HashTrieMap[('a', 1)]
+HashTrieMap convert: HashTrieMap[('a', 1)]
+HashTrieMap fromkeys: HashTrieMap[('a', None)]
+HashTrieMap HashTrieSet: HashTrieSet['a']
+HashTrieMap List: TypeError: 'rpds.HashTrieMap' object is not reversible
+HashTrieMap Queue: Queue(['a'])
+HashTrieMap Stack: Stack(['a'])
+HashTrieMap set update: HashTrieSet['a', 1, 2, 3]
+ItemsView new: HashTrieMap[('a', 1)]
+ItemsView update: HashTrieMap[('a', 1)]
+ItemsView convert: HashTrieMap[('a', 1)]
+ItemsView fromkeys: HashTrieMap[(('a', 1), None)]
+ItemsView HashTrieSet: HashTrieSet[('a', 1)]
+ItemsView List: TypeError: 'rpds.ItemsView' object is not reversible
+ItemsView Queue: Queue([('a', 1)])
+ItemsView Stack: Stack([('a', 1)])
+ItemsView set update: HashTrieSet[('a', 1), 1, 2, 3]
+dict_items new: HashTrieMap[('x', 5)]
+dict_items update: HashTrieMap[('a', 1), ('x', 5)]
+dict_items convert: HashTrieMap[('x', 5)]
+dict_items fromkeys: HashTrieMap[(('x', 5), None)]
+dict_items HashTrieSet: HashTrieSet[('x', 5)]
+dict_items List: List([('x', 5)])
+dict_items Queue: Queue([('x', 5)])
+dict_items Stack: Stack([('x', 5)])
+dict_items set update: HashTrieSet[('x', 5), 1, 2, 3]
+set new: HashTrieMap[(1, 2), (3, 4)]
+set update: HashTrieMap[('a', 1), (1, 2), (3, 4)]
+set convert: HashTrieMap[(1, 2), (3, 4)]
+set fromkeys: HashTrieMap[((1, 2), None), ((3, 4), None)]
+set HashTrieSet: HashTrieSet[(1, 2), (3, 4)]
+set List: TypeError: 'set' object is not reversible
+set Queue: Queue([(1, 2), (3, 4)])
+set Stack: Stack([(1, 2), (3, 4)])
+set set update: HashTrieSet[(1, 2), (3, 4), 1, 2, 3]
+generator new: ZeroDivisionError: generator
+names: HashTrieMap[('x', 1)]
+names: HashTrieMap[('a', 1), ('b', 2)]
+names: HashTrieMap[('a', 1)]
+names: HashTrieMap[('x', 2)]
+names: HashTrieMap[('', 3), ('self', 2), ((), 1)]
+two: TypeError: HashTrieMap.__new__() takes from 0 to 1 positional arguments but 2 were given
+two: TypeError: HashTrieMap.__new__() got multiple values for argument 'value'
+convert: True
+fromkeys: HashTrieMap[('a', 5), ('b', 5)]
+fromkeys: HashTrieMap[('a', 5)]
+--- maps
+get: (1, 1, None, 5, 1, True, False)
+no key: KeyError: 'b'
+unhashable: TypeError: unhashable type: 'list'
+no key: KeyError: 'b'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+unhashable: TypeError: unhashable type: 'list'
+remove: (HashTrieMap[], HashTrieMap[], HashTrieMap[('a', 1)], False, HashTrieMap[('a', 1)])
+insert: (HashTrieMap[('a', 1), ('b', 2)], HashTrieMap[('a', 2)], HashTrieMap[('a', 1), ('q', 1)], HashTrieMap[('a', 1)])
+update: (HashTrieMap[('a', 1), ('b', 2), ('c', 3), ('d', 4)], HashTrieMap[('a', 1)], HashTrieMap[('a', 1), ('x', 2)], HashTrieMap[('a', 3)], HashTrieMap[('a', 1), ('maps', 2), ('value', 1)], HashTrieMap[('a', 1)])
+key: (HashTrieMap[(1.0, 'b')], HashTrieMap[(True, 'a')], HashTrieMap[(1.0, 'b')], KeysView['a'], ValuesView[1], ItemsView[('a', 1)])
+hash: (True, True, False, True)
+hash: TypeError: Unhashable type in HashTrieMap of key 'a': []
+mapping: 1
+pattern 1
+1 end end
+equal: (True, False)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (False, True)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (False, True)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (False, True)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (False, True)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'dict'
+equal: (True, False)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (True, False)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: ZeroDivisionError: eq
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (False, True)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (True, False)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: ZeroDivisionError: bool
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieMap'
+equal: (False, True)
+less: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'NoneType'
+errors: ZeroDivisionError: eq
+errors: 1
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: eq
+errors: ZeroDivisionError: hash
+errors: ZeroDivisionError: hash
+errors: TypeError: Unhashable type in HashTrieMap of key 1: E
+errors: TypeError: Unhashable type at 1 element in List: E
+errors: TypeError: Unhashable type at 1 element in Queue: E
+errors: TypeError: Unhashable type at 0 element in Stack: E
+--- sets
+s and HashTrieSet union: HashTrieSet[1, 2, 3, 4]
+s and HashTrieSet intersection: HashTrieSet[2, 3]
+s and HashTrieSet difference: HashTrieSet[1]
+s and HashTrieSet symmetric_difference: HashTrieSet[1, 4]
+s and HashTrieSet update: HashTrieSet[1, 2, 3, 4]
+s and HashTrieSet s | o: HashTrieSet[1, 2, 3, 4]
+s and HashTrieSet o | s: HashTrieSet[1, 2, 3, 4]
+s and HashTrieSet s & o: HashTrieSet[2, 3]
+s and HashTrieSet o & s: HashTrieSet[2, 3]
+s and HashTrieSet s - o: HashTrieSet[1]
+s and HashTrieSet o - s: HashTrieSet[4]
+s and HashTrieSet s ^ o: HashTrieSet[1, 4]
+s and HashTrieSet o ^ s: HashTrieSet[1, 4]
+s and HashTrieSet s == o: False
+s and HashTrieSet o == s: False
+s and HashTrieSet s != o: True
+s and HashTrieSet o != s: True
+s and HashTrieSet s < o: False
+s and HashTrieSet o < s: False
+s and HashTrieSet s <= o: False
+s and HashTrieSet o <= s: False
+s and HashTrieSet s > o: False
+s and HashTrieSet o > s: False
+s and HashTrieSet s >= o: False
+s and HashTrieSet o >= s: False
+s and HashTrieSet union: HashTrieSet[1, 2, 3]
+s and HashTrieSet intersection: HashTrieSet[]
+s and HashTrieSet difference: HashTrieSet[1, 2, 3]
+s and HashTrieSet symmetric_difference: HashTrieSet[1, 2, 3]
+s and HashTrieSet update: HashTrieSet[1, 2, 3]
+s and HashTrieSet s | o: HashTrieSet[1, 2, 3]
+s and HashTrieSet o | s: HashTrieSet[1, 2, 3]
+s and HashTrieSet s & o: HashTrieSet[]
+s and HashTrieSet o & s: HashTrieSet[]
+s and HashTrieSet s - o: HashTrieSet[1, 2, 3]
+s and HashTrieSet o - s: HashTrieSet[]
+s and HashTrieSet s ^ o: HashTrieSet[1, 2, 3]
+s and HashTrieSet o ^ s: HashTrieSet[1, 2, 3]
+s and HashTrieSet s == o: False
+s and HashTrieSet o == s: False
+s and HashTrieSet s != o: True
+s and HashTrieSet o != s: True
+s and HashTrieSet s < o: False
+s and HashTrieSet o < s: True
+s and HashTrieSet s <= o: False
+s and HashTrieSet o <= s: True
+s and HashTrieSet s > o: True
+s and HashTrieSet o > s: False
+s and HashTrieSet s >= o: True
+s and HashTrieSet o >= s: False
+s and HashTrieSet union: HashTrieSet[1, 2, 3]
+s and HashTrieSet intersection: HashTrieSet[1, 2, 3]
+s and HashTrieSet difference: HashTrieSet[]
+s and HashTrieSet symmetric_difference: HashTrieSet[]
+s and HashTrieSet update: HashTrieSet[1, 2, 3]
+s and HashTrieSet s | o: HashTrieSet[1, 2, 3]
+s and HashTrieSet o | s: HashTrieSet[1, 2, 3]
+s and HashTrieSet s & o: HashTrieSet[1, 2, 3]
+s and HashTrieSet o & s: HashTrieSet[1, 2, 3]
+s and HashTrieSet s - o: HashTrieSet[]
+s and HashTrieSet o - s: HashTrieSet[]
+s and HashTrieSet s ^ o: HashTrieSet[]
+s and HashTrieSet o ^ s: HashTrieSet[]
+s and HashTrieSet s == o: True
+s and HashTrieSet o == s: True
+s and HashTrieSet s != o: False
+s and HashTrieSet o != s: False
+s and HashTrieSet s < o: False
+s and HashTrieSet o < s: False
+s and HashTrieSet s <= o: True
+s and HashTrieSet o <= s: True
+s and HashTrieSet s > o: False
+s and HashTrieSet o > s: False
+s and HashTrieSet s >= o: True
+s and HashTrieSet o >= s: True
+s and HashTrieSet union: HashTrieSet[1, 2, 3]
+s and HashTrieSet intersection: HashTrieSet[1, 2]
+s and HashTrieSet difference: HashTrieSet[3]
+s and HashTrieSet symmetric_difference: HashTrieSet[3]
+s and HashTrieSet update: HashTrieSet[1, 2, 3]
+s and HashTrieSet s | o: HashTrieSet[1, 2, 3]
+s and HashTrieSet o | s: HashTrieSet[1, 2, 3]
+s and HashTrieSet s & o: HashTrieSet[1, 2]
+s and HashTrieSet o & s: HashTrieSet[1, 2]
+s and HashTrieSet s - o: HashTrieSet[3]
+s and HashTrieSet o - s: HashTrieSet[]
+s and HashTrieSet s ^ o: HashTrieSet[3]
+s and HashTrieSet o ^ s: HashTrieSet[3]
+s and HashTrieSet s == o: False
+s and HashTrieSet o == s: False
+s and HashTrieSet s != o: True
+s and HashTrieSet o != s: True
+s and HashTrieSet s < o: False
+s and HashTrieSet o < s: True
+s and HashTrieSet s <= o: False
+s and HashTrieSet o <= s: True
+s and HashTrieSet s > o: True
+s and HashTrieSet o > s: False
+s and HashTrieSet s >= o: True
+s and HashTrieSet o >= s: False
+s and HashTrieSet union: HashTrieSet[1.0, 2, 3, 9]
+s and HashTrieSet intersection: HashTrieSet[1.0]
+s and HashTrieSet difference: HashTrieSet[2, 3]
+s and HashTrieSet symmetric_difference: HashTrieSet[2, 3, 9]
+s and HashTrieSet update: HashTrieSet[1.0, 2, 3, 9]
+s and HashTrieSet s | o: HashTrieSet[1.0, 2, 3, 9]
+s and HashTrieSet o | s: HashTrieSet[1.0, 2, 3, 9]
+s and HashTrieSet s & o: HashTrieSet[1.0]
+s and HashTrieSet o & s: HashTrieSet[1.0]
+s and HashTrieSet s - o: HashTrieSet[2, 3]
+s and HashTrieSet o - s: HashTrieSet[9]
+s and HashTrieSet s ^ o: HashTrieSet[2, 3, 9]
+s and HashTrieSet o ^ s: HashTrieSet[2, 3, 9]
+s and HashTrieSet s == o: False
+s and HashTrieSet o == s: False
+s and HashTrieSet s != o: True
+s and HashTrieSet o != s: True
+s and HashTrieSet s < o: False
+s and HashTrieSet o < s: False
+s and HashTrieSet s <= o: False
+s and HashTrieSet o <= s: False
+s and HashTrieSet s > o: False
+s and HashTrieSet o > s: False
+s and HashTrieSet s >= o: False
+s and HashTrieSet o >= s: False
+s and set union: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set intersection: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set difference: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set symmetric_difference: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set update: HashTrieSet[1, 2, 3, 4]
+s and set s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'set'
+s and set o | s: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.HashTrieSet'
+s and set s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'set'
+s and set o & s: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.HashTrieSet'
+s and set s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'set'
+s and set o - s: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.HashTrieSet'
+s and set s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'set'
+s and set o ^ s: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.HashTrieSet'
+s and set s == o: False
+s and set o == s: False
+s and set s != o: True
+s and set o != s: True
+s and set s < o: False
+s and set o < s: False
+s and set s <= o: False
+s and set o <= s: False
+s and set s > o: False
+s and set o > s: False
+s and set s >= o: False
+s and set o >= s: False
+s and set union: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set intersection: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set difference: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set symmetric_difference: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set update: HashTrieSet[1, 2, 3]
+s and set s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'set'
+s and set o | s: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.HashTrieSet'
+s and set s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'set'
+s and set o & s: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.HashTrieSet'
+s and set s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'set'
+s and set o - s: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.HashTrieSet'
+s and set s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'set'
+s and set o ^ s: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.HashTrieSet'
+s and set s == o: True
+s and set o == s: True
+s and set s != o: False
+s and set o != s: False
+s and set s < o: False
+s and set o < s: False
+s and set s <= o: True
+s and set o <= s: True
+s and set s > o: False
+s and set o > s: False
+s and set s >= o: True
+s and set o >= s: True
+s and set union: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set intersection: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set difference: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set symmetric_difference: TypeError: 'set' object is not an instance of 'HashTrieSet'
+s and set update: HashTrieSet[1, 2, 3, 4]
+s and set s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'set'
+s and set o | s: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.HashTrieSet'
+s and set s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'set'
+s and set o & s: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.HashTrieSet'
+s and set s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'set'
+s and set o - s: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.HashTrieSet'
+s and set s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'set'
+s and set o ^ s: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.HashTrieSet'
+s and set s == o: False
+s and set o == s: False
+s and set s != o: True
+s and set o != s: True
+s and set s < o: True
+s and set o < s: False
+s and set s <= o: True
+s and set o <= s: False
+s and set s > o: False
+s and set o > s: True
+s and set s >= o: False
+s and set o >= s: True
+s and frozenset union: TypeError: 'frozenset' object is not an instance of 'HashTrieSet'
+s and frozenset intersection: TypeError: 'frozenset' object is not an instance of 'HashTrieSet'
+s and frozenset difference: TypeError: 'frozenset' object is not an instance of 'HashTrieSet'
+s and frozenset symmetric_difference: TypeError: 'frozenset' object is not an instance of 'HashTrieSet'
+s and frozenset update: HashTrieSet[1, 2, 3]
+s and frozenset s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'frozenset'
+s and frozenset o | s: TypeError: unsupported operand type(s) for |: 'frozenset' and 'rpds.HashTrieSet'
+s and frozenset s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'frozenset'
+s and frozenset o & s: TypeError: unsupported operand type(s) for &: 'frozenset' and 'rpds.HashTrieSet'
+s and frozenset s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'frozenset'
+s and frozenset o - s: TypeError: unsupported operand type(s) for -: 'frozenset' and 'rpds.HashTrieSet'
+s and frozenset s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'frozenset'
+s and frozenset o ^ s: TypeError: unsupported operand type(s) for ^: 'frozenset' and 'rpds.HashTrieSet'
+s and frozenset s == o: False
+s and frozenset o == s: False
+s and frozenset s != o: True
+s and frozenset o != s: True
+s and frozenset s < o: False
+s and frozenset o < s: True
+s and frozenset s <= o: False
+s and frozenset o <= s: True
+s and frozenset s > o: True
+s and frozenset o > s: False
+s and frozenset s >= o: True
+s and frozenset o >= s: False
+s and list union: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list intersection: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list difference: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list symmetric_difference: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list update: HashTrieSet[1, 2, 3]
+s and list s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'list'
+s and list o | s: TypeError: unsupported operand type(s) for |: 'list' and 'rpds.HashTrieSet'
+s and list s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'list'
+s and list o & s: TypeError: unsupported operand type(s) for &: 'list' and 'rpds.HashTrieSet'
+s and list s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'list'
+s and list o - s: TypeError: unsupported operand type(s) for -: 'list' and 'rpds.HashTrieSet'
+s and list s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'list'
+s and list o ^ s: TypeError: unsupported operand type(s) for ^: 'list' and 'rpds.HashTrieSet'
+s and list s == o: False
+s and list o == s: False
+s and list s != o: True
+s and list o != s: True
+s and list s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o < s: TypeError: '<' not supported between instances of 'list' and 'rpds.HashTrieSet'
+s and list s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o <= s: TypeError: '<=' not supported between instances of 'list' and 'rpds.HashTrieSet'
+s and list s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o > s: TypeError: '>' not supported between instances of 'list' and 'rpds.HashTrieSet'
+s and list s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o >= s: TypeError: '>=' not supported between instances of 'list' and 'rpds.HashTrieSet'
+s and tuple union: TypeError: 'tuple' object is not an instance of 'HashTrieSet'
+s and tuple intersection: TypeError: 'tuple' object is not an instance of 'HashTrieSet'
+s and tuple difference: TypeError: 'tuple' object is not an instance of 'HashTrieSet'
+s and tuple symmetric_difference: TypeError: 'tuple' object is not an instance of 'HashTrieSet'
+s and tuple update: HashTrieSet[1, 2, 3, 9]
+s and tuple s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'tuple'
+s and tuple o | s: TypeError: unsupported operand type(s) for |: 'tuple' and 'rpds.HashTrieSet'
+s and tuple s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'tuple'
+s and tuple o & s: TypeError: unsupported operand type(s) for &: 'tuple' and 'rpds.HashTrieSet'
+s and tuple s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'tuple'
+s and tuple o - s: TypeError: unsupported operand type(s) for -: 'tuple' and 'rpds.HashTrieSet'
+s and tuple s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'tuple'
+s and tuple o ^ s: TypeError: unsupported operand type(s) for ^: 'tuple' and 'rpds.HashTrieSet'
+s and tuple s == o: False
+s and tuple o == s: False
+s and tuple s != o: True
+s and tuple o != s: True
+s and tuple s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'tuple'
+s and tuple o < s: TypeError: '<' not supported between instances of 'tuple' and 'rpds.HashTrieSet'
+s and tuple s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'tuple'
+s and tuple o <= s: TypeError: '<=' not supported between instances of 'tuple' and 'rpds.HashTrieSet'
+s and tuple s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'tuple'
+s and tuple o > s: TypeError: '>' not supported between instances of 'tuple' and 'rpds.HashTrieSet'
+s and tuple s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'tuple'
+s and tuple o >= s: TypeError: '>=' not supported between instances of 'tuple' and 'rpds.HashTrieSet'
+s and str union: TypeError: 'str' object is not an instance of 'HashTrieSet'
+s and str intersection: TypeError: 'str' object is not an instance of 'HashTrieSet'
+s and str difference: TypeError: 'str' object is not an instance of 'HashTrieSet'
+s and str symmetric_difference: TypeError: 'str' object is not an instance of 'HashTrieSet'
+s and str update: HashTrieSet['a', 'b', 1, 2, 3]
+s and str s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'str'
+s and str o | s: TypeError: unsupported operand type(s) for |: 'str' and 'rpds.HashTrieSet'
+s and str s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'str'
+s and str o & s: TypeError: unsupported operand type(s) for &: 'str' and 'rpds.HashTrieSet'
+s and str s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'str'
+s and str o - s: TypeError: unsupported operand type(s) for -: 'str' and 'rpds.HashTrieSet'
+s and str s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'str'
+s and str o ^ s: TypeError: unsupported operand type(s) for ^: 'str' and 'rpds.HashTrieSet'
+s and str s == o: False
+s and str o == s: False
+s and str s != o: True
+s and str o != s: True
+s and str s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'str'
+s and str o < s: TypeError: '<' not supported between instances of 'str' and 'rpds.HashTrieSet'
+s and str s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'str'
+s and str o <= s: TypeError: '<=' not supported between instances of 'str' and 'rpds.HashTrieSet'
+s and str s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'str'
+s and str o > s: TypeError: '>' not supported between instances of 'str' and 'rpds.HashTrieSet'
+s and str s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'str'
+s and str o >= s: TypeError: '>=' not supported between instances of 'str' and 'rpds.HashTrieSet'
+s and dict union: TypeError: 'dict' object is not an instance of 'HashTrieSet'
+s and dict intersection: TypeError: 'dict' object is not an instance of 'HashTrieSet'
+s and dict difference: TypeError: 'dict' object is not an instance of 'HashTrieSet'
+s and dict symmetric_difference: TypeError: 'dict' object is not an instance of 'HashTrieSet'
+s and dict update: HashTrieSet[1, 2, 3]
+s and dict s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'dict'
+s and dict o | s: TypeError: unsupported operand type(s) for |: 'dict' and 'rpds.HashTrieSet'
+s and dict s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'dict'
+s and dict o & s: TypeError: unsupported operand type(s) for &: 'dict' and 'rpds.HashTrieSet'
+s and dict s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'dict'
+s and dict o - s: TypeError: unsupported operand type(s) for -: 'dict' and 'rpds.HashTrieSet'
+s and dict s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'dict'
+s and dict o ^ s: TypeError: unsupported operand type(s) for ^: 'dict' and 'rpds.HashTrieSet'
+s and dict s == o: False
+s and dict o == s: False
+s and dict s != o: True
+s and dict o != s: True
+s and dict s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'dict'
+s and dict o < s: TypeError: '<' not supported between instances of 'dict' and 'rpds.HashTrieSet'
+s and dict s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'dict'
+s and dict o <= s: TypeError: '<=' not supported between instances of 'dict' and 'rpds.HashTrieSet'
+s and dict s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'dict'
+s and dict o > s: TypeError: '>' not supported between instances of 'dict' and 'rpds.HashTrieSet'
+s and dict s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'dict'
+s and dict o >= s: TypeError: '>=' not supported between instances of 'dict' and 'rpds.HashTrieSet'
+s and dict_keys union: TypeError: 'dict_keys' object is not an instance of 'HashTrieSet'
+s and dict_keys intersection: TypeError: 'dict_keys' object is not an instance of 'HashTrieSet'
+s and dict_keys difference: TypeError: 'dict_keys' object is not an instance of 'HashTrieSet'
+s and dict_keys symmetric_difference: TypeError: 'dict_keys' object is not an instance of 'HashTrieSet'
+s and dict_keys update: HashTrieSet[1, 2, 3]
+s and dict_keys s | o: set[1, 2, 3]
+s and dict_keys o | s: set[1, 2, 3]
+s and dict_keys s & o: set[2]
+s and dict_keys o & s: set[2]
+s and dict_keys s - o: set[1, 3]
+s and dict_keys o - s: set[]
+s and dict_keys s ^ o: set[1, 3]
+s and dict_keys o ^ s: set[1, 3]
+s and dict_keys s == o: False
+s and dict_keys o == s: False
+s and dict_keys s != o: True
+s and dict_keys o != s: True
+s and dict_keys s < o: False
+s and dict_keys o < s: True
+s and dict_keys s <= o: False
+s and dict_keys o <= s: True
+s and dict_keys s > o: True
+s and dict_keys o > s: False
+s and dict_keys s >= o: True
+s and dict_keys o >= s: False
+s and HashTrieMap union: TypeError: 'HashTrieMap' object is not an instance of 'HashTrieSet'
+s and HashTrieMap intersection: TypeError: 'HashTrieMap' object is not an instance of 'HashTrieSet'
+s and HashTrieMap difference: TypeError: 'HashTrieMap' object is not an instance of 'HashTrieSet'
+s and HashTrieMap symmetric_difference: TypeError: 'HashTrieMap' object is not an instance of 'HashTrieSet'
+s and HashTrieMap update: HashTrieSet[1, 2, 3]
+s and HashTrieMap s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o | s: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and HashTrieMap s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o & s: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and HashTrieMap s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o - s: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and HashTrieMap s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o ^ s: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and HashTrieMap s == o: False
+s and HashTrieMap o == s: False
+s and HashTrieMap s != o: True
+s and HashTrieMap o != s: True
+s and HashTrieMap s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o < s: TypeError: '<' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and HashTrieMap s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o <= s: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and HashTrieMap s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o > s: TypeError: '>' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and HashTrieMap s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'rpds.HashTrieMap'
+s and HashTrieMap o >= s: TypeError: '>=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.HashTrieSet'
+s and KeysView union: TypeError: 'KeysView' object is not an instance of 'HashTrieSet'
+s and KeysView intersection: TypeError: 'KeysView' object is not an instance of 'HashTrieSet'
+s and KeysView difference: TypeError: 'KeysView' object is not an instance of 'HashTrieSet'
+s and KeysView symmetric_difference: TypeError: 'KeysView' object is not an instance of 'HashTrieSet'
+s and KeysView update: HashTrieSet[1, 2, 3]
+s and KeysView s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'rpds.KeysView'
+s and KeysView o | s: KeysView[1, 2, 3]
+s and KeysView s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'rpds.KeysView'
+s and KeysView o & s: HashTrieSet[1]
+s and KeysView s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'rpds.KeysView'
+s and KeysView o - s: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'rpds.HashTrieSet'
+s and KeysView s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'rpds.KeysView'
+s and KeysView o ^ s: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'rpds.HashTrieSet'
+s and KeysView s == o: False
+s and KeysView o == s: False
+s and KeysView s != o: True
+s and KeysView o != s: True
+s and KeysView s < o: False
+s and KeysView o < s: True
+s and KeysView s <= o: False
+s and KeysView o <= s: True
+s and KeysView s > o: True
+s and KeysView o > s: False
+s and KeysView s >= o: True
+s and KeysView o >= s: False
+s and int union: TypeError: 'int' object is not an instance of 'HashTrieSet'
+s and int intersection: TypeError: 'int' object is not an instance of 'HashTrieSet'
+s and int difference: TypeError: 'int' object is not an instance of 'HashTrieSet'
+s and int symmetric_difference: TypeError: 'int' object is not an instance of 'HashTrieSet'
+s and int update: TypeError: 'int' object is not iterable
+s and int s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'int'
+s and int o | s: TypeError: unsupported operand type(s) for |: 'int' and 'rpds.HashTrieSet'
+s and int s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'int'
+s and int o & s: TypeError: unsupported operand type(s) for &: 'int' and 'rpds.HashTrieSet'
+s and int s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'int'
+s and int o - s: TypeError: unsupported operand type(s) for -: 'int' and 'rpds.HashTrieSet'
+s and int s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'int'
+s and int o ^ s: TypeError: unsupported operand type(s) for ^: 'int' and 'rpds.HashTrieSet'
+s and int s == o: False
+s and int o == s: False
+s and int s != o: True
+s and int o != s: True
+s and int s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'int'
+s and int o < s: TypeError: '<' not supported between instances of 'int' and 'rpds.HashTrieSet'
+s and int s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'int'
+s and int o <= s: TypeError: '<=' not supported between instances of 'int' and 'rpds.HashTrieSet'
+s and int s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'int'
+s and int o > s: TypeError: '>' not supported between instances of 'int' and 'rpds.HashTrieSet'
+s and int s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'int'
+s and int o >= s: TypeError: '>=' not supported between instances of 'int' and 'rpds.HashTrieSet'
+s and NoneType union: TypeError: 'None' is not an instance of 'HashTrieSet'
+s and NoneType intersection: TypeError: 'None' is not an instance of 'HashTrieSet'
+s and NoneType difference: TypeError: 'None' is not an instance of 'HashTrieSet'
+s and NoneType symmetric_difference: TypeError: 'None' is not an instance of 'HashTrieSet'
+s and NoneType update: TypeError: 'NoneType' object is not iterable
+s and NoneType s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o | s: TypeError: unsupported operand type(s) for |: 'NoneType' and 'rpds.HashTrieSet'
+s and NoneType s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o & s: TypeError: unsupported operand type(s) for &: 'NoneType' and 'rpds.HashTrieSet'
+s and NoneType s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o - s: TypeError: unsupported operand type(s) for -: 'NoneType' and 'rpds.HashTrieSet'
+s and NoneType s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o ^ s: TypeError: unsupported operand type(s) for ^: 'NoneType' and 'rpds.HashTrieSet'
+s and NoneType s == o: False
+s and NoneType o == s: False
+s and NoneType s != o: True
+s and NoneType o != s: True
+s and NoneType s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o < s: TypeError: '<' not supported between instances of 'NoneType' and 'rpds.HashTrieSet'
+s and NoneType s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o <= s: TypeError: '<=' not supported between instances of 'NoneType' and 'rpds.HashTrieSet'
+s and NoneType s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o > s: TypeError: '>' not supported between instances of 'NoneType' and 'rpds.HashTrieSet'
+s and NoneType s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'NoneType'
+s and NoneType o >= s: TypeError: '>=' not supported between instances of 'NoneType' and 'rpds.HashTrieSet'
+s and list union: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list intersection: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list difference: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list symmetric_difference: TypeError: 'list' object is not an instance of 'HashTrieSet'
+s and list update: TypeError: unhashable type: 'list'
+s and list s | o: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'list'
+s and list o | s: TypeError: unsupported operand type(s) for |: 'list' and 'rpds.HashTrieSet'
+s and list s & o: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'list'
+s and list o & s: TypeError: unsupported operand type(s) for &: 'list' and 'rpds.HashTrieSet'
+s and list s - o: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'list'
+s and list o - s: TypeError: unsupported operand type(s) for -: 'list' and 'rpds.HashTrieSet'
+s and list s ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'list'
+s and list o ^ s: TypeError: unsupported operand type(s) for ^: 'list' and 'rpds.HashTrieSet'
+s and list s == o: False
+s and list o == s: False
+s and list s != o: True
+s and list o != s: True
+s and list s < o: TypeError: '<' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o < s: TypeError: '<' not supported between instances of 'list' and 'rpds.HashTrieSet'
+s and list s <= o: TypeError: '<=' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o <= s: TypeError: '<=' not supported between instances of 'list' and 'rpds.HashTrieSet'
+s and list s > o: TypeError: '>' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o > s: TypeError: '>' not supported between instances of 'list' and 'rpds.HashTrieSet'
+s and list s >= o: TypeError: '>=' not supported between instances of 'rpds.HashTrieSet' and 'list'
+s and list o >= s: TypeError: '>=' not supported between instances of 'list' and 'rpds.HashTrieSet'
+elements: (HashTrieSet[1], HashTrieSet[1], HashTrieSet[], HashTrieSet[], HashTrieSet[1, 2], HashTrieSet[1], HashTrieSet[], HashTrieSet[2], HashTrieSet[1.0, 2], HashTrieSet[1.0], HashTrieSet[2], HashTrieSet[2], HashTrieSet[1, 2, 3], HashTrieSet[1], HashTrieSet[2], HashTrieSet[2, 3])
+new: TypeError: HashTrieSet.__new__() takes from 0 to 1 positional arguments but 2 were given
+new: (HashTrieSet[1], HashTrieSet[1, 2, 3], HashTrieSet[1.0], True)
+remove: (HashTrieSet[2, 3], HashTrieSet[2, 3], HashTrieSet[1, 2, 3], False, HashTrieSet[1, 2, 3, 4], False)
+remove: KeyError: 9
+update: (HashTrieSet[1, 2, 3, 7, 8, 9], HashTrieSet[1, 2, 3], HashTrieSet[1, 2, 3])
+hash: (True, False, HashTrieSet[HashTrieSet({1})])
+--- views
+in: (False, False)
+in: (False, False)
+in: (True, False)
+in: (False, False)
+in: (False, False)
+in: (False, False)
+in: (False, False)
+in: (False, False)
+in: TypeError: unhashable type: 'list'
+keys and set k | o: KeysView['a', 'b']
+keys and set o | k: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.KeysView'
+keys and set k & o: HashTrieSet['a']
+keys and set o & k: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.KeysView'
+keys and set k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'set'
+keys and set o - k: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.KeysView'
+keys and set k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'set'
+keys and set o ^ k: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.KeysView'
+keys and set k == o: False
+keys and set o == k: False
+keys and set k != o: True
+keys and set o != k: True
+keys and set k < o: False
+keys and set o < k: True
+keys and set k <= o: False
+keys and set o <= k: True
+keys and set k > o: True
+keys and set o > k: False
+keys and set k >= o: True
+keys and set o >= k: False
+keys and set k | o: KeysView['a', 'b']
+keys and set o | k: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.KeysView'
+keys and set k & o: HashTrieSet['a', 'b']
+keys and set o & k: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.KeysView'
+keys and set k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'set'
+keys and set o - k: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.KeysView'
+keys and set k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'set'
+keys and set o ^ k: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.KeysView'
+keys and set k == o: True
+keys and set o == k: True
+keys and set k != o: False
+keys and set o != k: False
+keys and set k < o: False
+keys and set o < k: False
+keys and set k <= o: True
+keys and set o <= k: True
+keys and set k > o: False
+keys and set o > k: False
+keys and set k >= o: True
+keys and set o >= k: True
+keys and set k | o: KeysView['a', 'b', 'c']
+keys and set o | k: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.KeysView'
+keys and set k & o: HashTrieSet['a', 'b']
+keys and set o & k: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.KeysView'
+keys and set k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'set'
+keys and set o - k: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.KeysView'
+keys and set k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'set'
+keys and set o ^ k: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.KeysView'
+keys and set k == o: False
+keys and set o == k: False
+keys and set k != o: True
+keys and set o != k: True
+keys and set k < o: True
+keys and set o < k: False
+keys and set k <= o: True
+keys and set o <= k: False
+keys and set k > o: False
+keys and set o > k: True
+keys and set k >= o: False
+keys and set o >= k: True
+keys and list k | o: KeysView['a', 'b']
+keys and list o | k: TypeError: unsupported operand type(s) for |: 'list' and 'rpds.KeysView'
+keys and list k & o: HashTrieSet['a']
+keys and list o & k: TypeError: unsupported operand type(s) for &: 'list' and 'rpds.KeysView'
+keys and list k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'list'
+keys and list o - k: TypeError: unsupported operand type(s) for -: 'list' and 'rpds.KeysView'
+keys and list k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'list'
+keys and list o ^ k: TypeError: unsupported operand type(s) for ^: 'list' and 'rpds.KeysView'
+keys and list k == o: False
+keys and list o == k: False
+keys and list k != o: True
+keys and list o != k: True
+keys and list k < o: TypeError: '<' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o < k: TypeError: '<' not supported between instances of 'list' and 'rpds.KeysView'
+keys and list k <= o: TypeError: '<=' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o <= k: TypeError: '<=' not supported between instances of 'list' and 'rpds.KeysView'
+keys and list k > o: TypeError: '>' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o > k: TypeError: '>' not supported between instances of 'list' and 'rpds.KeysView'
+keys and list k >= o: TypeError: '>=' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o >= k: TypeError: '>=' not supported between instances of 'list' and 'rpds.KeysView'
+keys and dict_keys k | o: KeysView['a', 'b']
+keys and dict_keys o | k: set['a', 'b']
+keys and dict_keys k & o: HashTrieSet['a']
+keys and dict_keys o & k: set['a']
+keys and dict_keys k - o: set['b']
+keys and dict_keys o - k: set[]
+keys and dict_keys k ^ o: set['b']
+keys and dict_keys o ^ k: set['b']
+keys and dict_keys k == o: False
+keys and dict_keys o == k: False
+keys and dict_keys k != o: True
+keys and dict_keys o != k: True
+keys and dict_keys k < o: False
+keys and dict_keys o < k: True
+keys and dict_keys k <= o: False
+keys and dict_keys o <= k: True
+keys and dict_keys k > o: True
+keys and dict_keys o > k: False
+keys and dict_keys k >= o: True
+keys and dict_keys o >= k: False
+keys and KeysView k | o: KeysView['a', 'b']
+keys and KeysView o | k: KeysView['a', 'b']
+keys and KeysView k & o: HashTrieSet['a']
+keys and KeysView o & k: HashTrieSet['a']
+keys and KeysView k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'rpds.KeysView'
+keys and KeysView o - k: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'rpds.KeysView'
+keys and KeysView k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'rpds.KeysView'
+keys and KeysView o ^ k: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'rpds.KeysView'
+keys and KeysView k == o: False
+keys and KeysView o == k: False
+keys and KeysView k != o: True
+keys and KeysView o != k: True
+keys and KeysView k < o: False
+keys and KeysView o < k: True
+keys and KeysView k <= o: False
+keys and KeysView o <= k: True
+keys and KeysView k > o: True
+keys and KeysView o > k: False
+keys and KeysView k >= o: True
+keys and KeysView o >= k: False
+keys and HashTrieMap k | o: KeysView['a', 'b']
+keys and HashTrieMap o | k: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieMap k & o: HashTrieSet['a']
+keys and HashTrieMap o & k: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieMap k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'rpds.HashTrieMap'
+keys and HashTrieMap o - k: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieMap k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'rpds.HashTrieMap'
+keys and HashTrieMap o ^ k: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieMap k == o: False
+keys and HashTrieMap o == k: False
+keys and HashTrieMap k != o: True
+keys and HashTrieMap o != k: True
+keys and HashTrieMap k < o: TypeError: '<' not supported between instances of 'rpds.KeysView' and 'rpds.HashTrieMap'
+keys and HashTrieMap o < k: TypeError: '<' not supported between instances of 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieMap k <= o: TypeError: '<=' not supported between instances of 'rpds.KeysView' and 'rpds.HashTrieMap'
+keys and HashTrieMap o <= k: TypeError: '<=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieMap k > o: TypeError: '>' not supported between instances of 'rpds.KeysView' and 'rpds.HashTrieMap'
+keys and HashTrieMap o > k: TypeError: '>' not supported between instances of 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieMap k >= o: TypeError: '>=' not supported between instances of 'rpds.KeysView' and 'rpds.HashTrieMap'
+keys and HashTrieMap o >= k: TypeError: '>=' not supported between instances of 'rpds.HashTrieMap' and 'rpds.KeysView'
+keys and HashTrieSet k | o: KeysView['a', 'b']
+keys and HashTrieSet o | k: TypeError: unsupported operand type(s) for |: 'rpds.HashTrieSet' and 'rpds.KeysView'
+keys and HashTrieSet k & o: HashTrieSet['a', 'b']
+keys and HashTrieSet o & k: TypeError: unsupported operand type(s) for &: 'rpds.HashTrieSet' and 'rpds.KeysView'
+keys and HashTrieSet k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'rpds.HashTrieSet'
+keys and HashTrieSet o - k: TypeError: unsupported operand type(s) for -: 'rpds.HashTrieSet' and 'rpds.KeysView'
+keys and HashTrieSet k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'rpds.HashTrieSet'
+keys and HashTrieSet o ^ k: TypeError: unsupported operand type(s) for ^: 'rpds.HashTrieSet' and 'rpds.KeysView'
+keys and HashTrieSet k == o: True
+keys and HashTrieSet o == k: True
+keys and HashTrieSet k != o: False
+keys and HashTrieSet o != k: False
+keys and HashTrieSet k < o: False
+keys and HashTrieSet o < k: False
+keys and HashTrieSet k <= o: True
+keys and HashTrieSet o <= k: True
+keys and HashTrieSet k > o: False
+keys and HashTrieSet o > k: False
+keys and HashTrieSet k >= o: True
+keys and HashTrieSet o >= k: True
+keys and frozenset k | o: KeysView['a', 'b', 'c']
+keys and frozenset o | k: TypeError: unsupported operand type(s) for |: 'frozenset' and 'rpds.KeysView'
+keys and frozenset k & o: HashTrieSet['a', 'b']
+keys and frozenset o & k: TypeError: unsupported operand type(s) for &: 'frozenset' and 'rpds.KeysView'
+keys and frozenset k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'frozenset'
+keys and frozenset o - k: TypeError: unsupported operand type(s) for -: 'frozenset' and 'rpds.KeysView'
+keys and frozenset k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'frozenset'
+keys and frozenset o ^ k: TypeError: unsupported operand type(s) for ^: 'frozenset' and 'rpds.KeysView'
+keys and frozenset k == o: False
+keys and frozenset o == k: False
+keys and frozenset k != o: True
+keys and frozenset o != k: True
+keys and frozenset k < o: True
+keys and frozenset o < k: False
+keys and frozenset k <= o: True
+keys and frozenset o <= k: False
+keys and frozenset k > o: False
+keys and frozenset o > k: True
+keys and frozenset k >= o: False
+keys and frozenset o >= k: True
+keys and str k | o: KeysView['a', 'b']
+keys and str o | k: TypeError: unsupported operand type(s) for |: 'str' and 'rpds.KeysView'
+keys and str k & o: HashTrieSet['a', 'b']
+keys and str o & k: TypeError: unsupported operand type(s) for &: 'str' and 'rpds.KeysView'
+keys and str k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'str'
+keys and str o - k: TypeError: unsupported operand type(s) for -: 'str' and 'rpds.KeysView'
+keys and str k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'str'
+keys and str o ^ k: TypeError: unsupported operand type(s) for ^: 'str' and 'rpds.KeysView'
+keys and str k == o: False
+keys and str o == k: False
+keys and str k != o: True
+keys and str o != k: True
+keys and str k < o: TypeError: '<' not supported between instances of 'rpds.KeysView' and 'str'
+keys and str o < k: TypeError: '<' not supported between instances of 'str' and 'rpds.KeysView'
+keys and str k <= o: TypeError: '<=' not supported between instances of 'rpds.KeysView' and 'str'
+keys and str o <= k: TypeError: '<=' not supported between instances of 'str' and 'rpds.KeysView'
+keys and str k > o: TypeError: '>' not supported between instances of 'rpds.KeysView' and 'str'
+keys and str o > k: TypeError: '>' not supported between instances of 'str' and 'rpds.KeysView'
+keys and str k >= o: TypeError: '>=' not supported between instances of 'rpds.KeysView' and 'str'
+keys and str o >= k: TypeError: '>=' not supported between instances of 'str' and 'rpds.KeysView'
+keys and int k | o: TypeError: 'int' object is not iterable
+keys and int o | k: TypeError: unsupported operand type(s) for |: 'int' and 'rpds.KeysView'
+keys and int k & o: TypeError: 'int' object is not iterable
+keys and int o & k: TypeError: unsupported operand type(s) for &: 'int' and 'rpds.KeysView'
+keys and int k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'int'
+keys and int o - k: TypeError: unsupported operand type(s) for -: 'int' and 'rpds.KeysView'
+keys and int k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'int'
+keys and int o ^ k: TypeError: unsupported operand type(s) for ^: 'int' and 'rpds.KeysView'
+keys and int k == o: False
+keys and int o == k: False
+keys and int k != o: True
+keys and int o != k: True
+keys and int k < o: TypeError: '<' not supported between instances of 'rpds.KeysView' and 'int'
+keys and int o < k: TypeError: '<' not supported between instances of 'int' and 'rpds.KeysView'
+keys and int k <= o: TypeError: '<=' not supported between instances of 'rpds.KeysView' and 'int'
+keys and int o <= k: TypeError: '<=' not supported between instances of 'int' and 'rpds.KeysView'
+keys and int k > o: TypeError: '>' not supported between instances of 'rpds.KeysView' and 'int'
+keys and int o > k: TypeError: '>' not supported between instances of 'int' and 'rpds.KeysView'
+keys and int k >= o: TypeError: '>=' not supported between instances of 'rpds.KeysView' and 'int'
+keys and int o >= k: TypeError: '>=' not supported between instances of 'int' and 'rpds.KeysView'
+keys and list k | o: TypeError: unhashable type: 'list'
+keys and list o | k: TypeError: unsupported operand type(s) for |: 'list' and 'rpds.KeysView'
+keys and list k & o: TypeError: unhashable type: 'list'
+keys and list o & k: TypeError: unsupported operand type(s) for &: 'list' and 'rpds.KeysView'
+keys and list k - o: TypeError: unsupported operand type(s) for -: 'rpds.KeysView' and 'list'
+keys and list o - k: TypeError: unsupported operand type(s) for -: 'list' and 'rpds.KeysView'
+keys and list k ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.KeysView' and 'list'
+keys and list o ^ k: TypeError: unsupported operand type(s) for ^: 'list' and 'rpds.KeysView'
+keys and list k == o: False
+keys and list o == k: False
+keys and list k != o: True
+keys and list o != k: True
+keys and list k < o: TypeError: '<' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o < k: TypeError: '<' not supported between instances of 'list' and 'rpds.KeysView'
+keys and list k <= o: TypeError: '<=' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o <= k: TypeError: '<=' not supported between instances of 'list' and 'rpds.KeysView'
+keys and list k > o: TypeError: '>' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o > k: TypeError: '>' not supported between instances of 'list' and 'rpds.KeysView'
+keys and list k >= o: TypeError: '>=' not supported between instances of 'rpds.KeysView' and 'list'
+keys and list o >= k: TypeError: '>=' not supported between instances of 'list' and 'rpds.KeysView'
+items and set i | o: HashTrieSet[('a', 1)]
+items and set o | i: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.ItemsView'
+items and set i & o: HashTrieSet[('a', 1)]
+items and set o & i: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.ItemsView'
+items and set i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'set'
+items and set o - i: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.ItemsView'
+items and set i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'set'
+items and set o ^ i: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.ItemsView'
+items and set i == o: True
+items and set o == i: True
+items and set i != o: False
+items and set o != i: False
+items and set i < o: False
+items and set o < i: False
+items and set i <= o: True
+items and set o <= i: True
+items and set i > o: False
+items and set o > i: False
+items and set i >= o: True
+items and set o >= i: True
+items and set i | o: HashTrieSet[('a', 1), ('c', 3)]
+items and set o | i: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.ItemsView'
+items and set i & o: HashTrieSet[('a', 1)]
+items and set o & i: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.ItemsView'
+items and set i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'set'
+items and set o - i: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.ItemsView'
+items and set i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'set'
+items and set o ^ i: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.ItemsView'
+items and set i == o: False
+items and set o == i: False
+items and set i != o: True
+items and set o != i: True
+items and set i < o: True
+items and set o < i: False
+items and set i <= o: True
+items and set o <= i: False
+items and set i > o: False
+items and set o > i: True
+items and set i >= o: False
+items and set o >= i: True
+items and list i | o: HashTrieSet[('a', 1)]
+items and list o | i: TypeError: unsupported operand type(s) for |: 'list' and 'rpds.ItemsView'
+items and list i & o: HashTrieSet[('a', 1)]
+items and list o & i: TypeError: unsupported operand type(s) for &: 'list' and 'rpds.ItemsView'
+items and list i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'list'
+items and list o - i: TypeError: unsupported operand type(s) for -: 'list' and 'rpds.ItemsView'
+items and list i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'list'
+items and list o ^ i: TypeError: unsupported operand type(s) for ^: 'list' and 'rpds.ItemsView'
+items and list i == o: False
+items and list o == i: False
+items and list i != o: True
+items and list o != i: True
+items and list i < o: TypeError: '<' not supported between instances of 'rpds.ItemsView' and 'list'
+items and list o < i: TypeError: '<' not supported between instances of 'list' and 'rpds.ItemsView'
+items and list i <= o: TypeError: '<=' not supported between instances of 'rpds.ItemsView' and 'list'
+items and list o <= i: TypeError: '<=' not supported between instances of 'list' and 'rpds.ItemsView'
+items and list i > o: TypeError: '>' not supported between instances of 'rpds.ItemsView' and 'list'
+items and list o > i: TypeError: '>' not supported between instances of 'list' and 'rpds.ItemsView'
+items and list i >= o: TypeError: '>=' not supported between instances of 'rpds.ItemsView' and 'list'
+items and list o >= i: TypeError: '>=' not supported between instances of 'list' and 'rpds.ItemsView'
+items and dict_items i | o: HashTrieSet[('a', 1)]
+items and dict_items o | i: set[('a', 1)]
+items and dict_items i & o: HashTrieSet[('a', 1)]
+items and dict_items o & i: set[('a', 1)]
+items and dict_items i - o: set[]
+items and dict_items o - i: set[]
+items and dict_items i ^ o: set[]
+items and dict_items o ^ i: set[]
+items and dict_items i == o: True
+items and dict_items o == i: True
+items and dict_items i != o: False
+items and dict_items o != i: False
+items and dict_items i < o: False
+items and dict_items o < i: False
+items and dict_items i <= o: True
+items and dict_items o <= i: True
+items and dict_items i > o: False
+items and dict_items o > i: False
+items and dict_items i >= o: True
+items and dict_items o >= i: True
+items and ItemsView i | o: HashTrieSet[('a', 1)]
+items and ItemsView o | i: HashTrieSet[('a', 1)]
+items and ItemsView i & o: HashTrieSet[('a', 1)]
+items and ItemsView o & i: HashTrieSet[('a', 1)]
+items and ItemsView i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'rpds.ItemsView'
+items and ItemsView o - i: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'rpds.ItemsView'
+items and ItemsView i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'rpds.ItemsView'
+items and ItemsView o ^ i: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'rpds.ItemsView'
+items and ItemsView i == o: True
+items and ItemsView o == i: True
+items and ItemsView i != o: False
+items and ItemsView o != i: False
+items and ItemsView i < o: False
+items and ItemsView o < i: False
+items and ItemsView i <= o: True
+items and ItemsView o <= i: True
+items and ItemsView i > o: False
+items and ItemsView o > i: False
+items and ItemsView i >= o: True
+items and ItemsView o >= i: True
+items and set i | o: HashTrieSet[('a', 1)]
+items and set o | i: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.ItemsView'
+items and set i & o: HashTrieSet[]
+items and set o & i: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.ItemsView'
+items and set i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'set'
+items and set o - i: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.ItemsView'
+items and set i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'set'
+items and set o ^ i: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.ItemsView'
+items and set i == o: False
+items and set o == i: False
+items and set i != o: True
+items and set o != i: True
+items and set i < o: False
+items and set o < i: True
+items and set i <= o: False
+items and set o <= i: True
+items and set i > o: True
+items and set o > i: False
+items and set i >= o: True
+items and set o >= i: False
+items and set i | o: HashTrieSet[('a', 1.0)]
+items and set o | i: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.ItemsView'
+items and set i & o: HashTrieSet[('a', 1.0)]
+items and set o & i: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.ItemsView'
+items and set i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'set'
+items and set o - i: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.ItemsView'
+items and set i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'set'
+items and set o ^ i: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.ItemsView'
+items and set i == o: True
+items and set o == i: True
+items and set i != o: False
+items and set o != i: False
+items and set i < o: False
+items and set o < i: False
+items and set i <= o: True
+items and set o <= i: True
+items and set i > o: False
+items and set o > i: False
+items and set i >= o: True
+items and set o >= i: True
+items and set i | o: HashTrieSet[('a', 1), ('a', 2)]
+items and set o | i: TypeError: unsupported operand type(s) for |: 'set' and 'rpds.ItemsView'
+items and set i & o: HashTrieSet[]
+items and set o & i: TypeError: unsupported operand type(s) for &: 'set' and 'rpds.ItemsView'
+items and set i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'set'
+items and set o - i: TypeError: unsupported operand type(s) for -: 'set' and 'rpds.ItemsView'
+items and set i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'set'
+items and set o ^ i: TypeError: unsupported operand type(s) for ^: 'set' and 'rpds.ItemsView'
+items and set i == o: False
+items and set o == i: False
+items and set i != o: True
+items and set o != i: True
+items and set i < o: False
+items and set o < i: False
+items and set i <= o: False
+items and set o <= i: False
+items and set i > o: False
+items and set o > i: False
+items and set i >= o: False
+items and set o >= i: False
+items and int i | o: TypeError: 'int' object is not iterable
+items and int o | i: TypeError: unsupported operand type(s) for |: 'int' and 'rpds.ItemsView'
+items and int i & o: TypeError: 'int' object is not iterable
+items and int o & i: TypeError: unsupported operand type(s) for &: 'int' and 'rpds.ItemsView'
+items and int i - o: TypeError: unsupported operand type(s) for -: 'rpds.ItemsView' and 'int'
+items and int o - i: TypeError: unsupported operand type(s) for -: 'int' and 'rpds.ItemsView'
+items and int i ^ o: TypeError: unsupported operand type(s) for ^: 'rpds.ItemsView' and 'int'
+items and int o ^ i: TypeError: unsupported operand type(s) for ^: 'int' and 'rpds.ItemsView'
+items and int i == o: False
+items and int o == i: False
+items and int i != o: True
+items and int o != i: True
+items and int i < o: TypeError: '<' not supported between instances of 'rpds.ItemsView' and 'int'
+items and int o < i: TypeError: '<' not supported between instances of 'int' and 'rpds.ItemsView'
+items and int i <= o: TypeError: '<=' not supported between instances of 'rpds.ItemsView' and 'int'
+items and int o <= i: TypeError: '<=' not supported between instances of 'int' and 'rpds.ItemsView'
+items and int i > o: TypeError: '>' not supported between instances of 'rpds.ItemsView' and 'int'
+items and int o > i: TypeError: '>' not supported between instances of 'int' and 'rpds.ItemsView'
+items and int i >= o: TypeError: '>=' not supported between instances of 'rpds.ItemsView' and 'int'
+items and int o >= i: TypeError: '>=' not supported between instances of 'int' and 'rpds.ItemsView'
+methods: (KeysView['a', 'b', 'c'], HashTrieSet['a'], KeysView['a', 'b'], HashTrieSet[('a', 1)], HashTrieSet[('a', 1)])
+values: (False, True, True)
+values: TypeError: cannot use 'tuple' as a set element (unhashable type: 'list')
+values: (True, False)
+--- lists, queues and stacks
+List of 0 : (List([]), [], 0)
+List of 1 int: TypeError: 'int' object is not reversible
+List of 1 list: (List([1, 2]), [1, 2], 2)
+List of 2 int: (List([1, 2]), [1, 2], 2)
+List of 2 list: (List([[1], [2]]), [[1], [2]], 2)
+List of 1 str: (List(['a', 'b']), ['a', 'b'], 2)
+List of 1 NoneType: TypeError: 'NoneType' object is not reversible
+List of 1 List: (List([1, 2, 3]), [1, 2, 3], 3)
+List of 2 List: (List([List([1, 2, 3]), 3]), [List([1, 2, 3]), 3], 2)
+List of 1 tuple: (List([1, 2]), [1, 2], 2)
+List of 1 dict: (List([1]), [1], 1)
+List of 1 set: TypeError: 'set' object is not reversible
+List of 1 range: (List([0, 1, 2]), [0, 1, 2], 3)
+List of 1 list_iterator: TypeError: 'list_iterator' object is not reversible
+List of 1 Broken: TypeError: 'Broken' object is not reversible
+names: TypeError: List.__new__() got an unexpected keyword argument 'a'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.List'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.List'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.List'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.List'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.List'
+equal: False
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'list'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.List'
+equal: (False, True, True)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.Queue'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.List' and 'rpds.Stack'
+in: (True, False)
+eq: (False, True)
+hash: TypeError: Unhashable type at 1 element in List: []
+Queue of 0 : (Queue([]), [], 0)
+Queue of 1 int: TypeError: 'int' object is not iterable
+Queue of 1 list: (Queue([1, 2]), [1, 2], 2)
+Queue of 2 int: (Queue([1, 2]), [1, 2], 2)
+Queue of 2 list: (Queue([[1], [2]]), [[1], [2]], 2)
+Queue of 1 str: (Queue(['a', 'b']), ['a', 'b'], 2)
+Queue of 1 NoneType: TypeError: 'NoneType' object is not iterable
+Queue of 1 List: (Queue([1, 2, 3]), [1, 2, 3], 3)
+Queue of 2 List: (Queue([List([1, 2, 3]), 3]), [List([1, 2, 3]), 3], 2)
+Queue of 1 tuple: (Queue([1, 2]), [1, 2], 2)
+Queue of 1 dict: (Queue([1]), [1], 1)
+Queue of 1 set: (Queue([1]), [1], 1)
+Queue of 1 range: (Queue([0, 1, 2]), [0, 1, 2], 3)
+Queue of 1 list_iterator: (Queue([1, 2]), [1, 2], 2)
+Queue of 1 Broken: ZeroDivisionError: iter
+names: TypeError: Queue.__new__() got an unexpected keyword argument 'a'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Queue'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Queue'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Queue'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Queue'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Queue'
+equal: False
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'list'
+equal: (False, True, True)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.List'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Queue'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Queue' and 'rpds.Stack'
+in: (True, False)
+eq: (False, True)
+hash: TypeError: Unhashable type at 1 element in Queue: []
+Stack of 0 : (Stack([]), [], 0)
+Stack of 1 int: TypeError: 'int' object is not iterable
+Stack of 1 list: (Stack([1, 2]), [2, 1], 2)
+Stack of 2 int: (Stack([1, 2]), [2, 1], 2)
+Stack of 2 list: (Stack([[1], [2]]), [[2], [1]], 2)
+Stack of 1 str: (Stack(['a', 'b']), ['b', 'a'], 2)
+Stack of 1 NoneType: TypeError: 'NoneType' object is not iterable
+Stack of 1 List: (Stack([1, 2, 3]), [3, 2, 1], 3)
+Stack of 2 List: (Stack([List([1, 2, 3]), 3]), [3, List([1, 2, 3])], 2)
+Stack of 1 tuple: (Stack([1, 2]), [2, 1], 2)
+Stack of 1 dict: (Stack([1]), [1], 1)
+Stack of 1 set: (Stack([1]), [1], 1)
+Stack of 1 range: (Stack([0, 1, 2]), [2, 1, 0], 3)
+Stack of 1 list_iterator: (Stack([1, 2]), [2, 1], 2)
+Stack of 1 Broken: ZeroDivisionError: iter
+names: TypeError: Stack.__new__() got an unexpected keyword argument 'a'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Stack'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Stack'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Stack'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Stack'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Stack'
+equal: False
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'list'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.List'
+equal: (False, True, False)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Queue'
+equal: (True, False, True)
+less: TypeError: '<' not supported between instances of 'rpds.Stack' and 'rpds.Stack'
+in: (True, False)
+eq: (False, True)
+hash: TypeError: Unhashable type at 0 element in Stack: []
+first: (1, List([2, 3]), List([]), List([2, 3]), List([0, 1, 2, 3]), List([0, 1, 2, 3]), List([3, 2, 1]), List([1, 2, 3]))
+first: IndexError: empty list has no first element
+drop_first: IndexError: empty list has no first element
+set: AttributeError: attribute 'first' of 'rpds.List' objects is not writable
+queue: (1, False, True, Queue([2, 3]), Queue([1, 2, 3, 4]), Queue([1, 2, 3, 4]), [2, 3, 9], True, True, Queue([1, 2, 3]))
+peek: IndexError: peeked an empty queue
+dequeue: IndexError: dequeued an empty queue
+stack: (3, Stack([1, 2]), Stack([1, 2, 3, 4]), [3, 2, 1], True, Stack([1, 2, 3]))
+peek: IndexError: peeked an empty stack
+pop: IndexError: popped an empty stack
+--- arguments
+HashTrieMap.insert: TypeError: HashTrieMap.insert() takes 2 positional arguments but 5 were given
+HashTrieMap.insert: TypeError: HashTrieMap.insert() got an unexpected keyword argument 'bogus'
+HashTrieMap.insert: TypeError: HashTrieMap.insert() missing 2 required positional arguments: 'key' and 'value'
+HashTrieMap.remove: TypeError: HashTrieMap.remove() takes 1 positional arguments but 5 were given
+HashTrieMap.remove: TypeError: HashTrieMap.remove() got an unexpected keyword argument 'bogus'
+HashTrieMap.remove: TypeError: HashTrieMap.remove() missing 1 required positional argument: 'key'
+HashTrieMap.discard: TypeError: HashTrieMap.discard() takes 1 positional arguments but 5 were given
+HashTrieMap.discard: TypeError: HashTrieMap.discard() got an unexpected keyword argument 'bogus'
+HashTrieMap.discard: TypeError: HashTrieMap.discard() missing 1 required positional argument: 'key'
+HashTrieMap.get: TypeError: HashTrieMap.get() takes from 1 to 2 positional arguments but 5 were given
+HashTrieMap.get: TypeError: HashTrieMap.get() got an unexpected keyword argument 'bogus'
+HashTrieMap.get: TypeError: HashTrieMap.get() missing 1 required positional argument: 'key'
+HashTrieMap.keys: TypeError: HashTrieMap.keys() takes no arguments (5 given)
+HashTrieMap.keys: TypeError: HashTrieMap.keys() takes no keyword arguments
+HashTrieSet.insert: TypeError: HashTrieSet.insert() takes 1 positional arguments but 5 were given
+HashTrieSet.insert: TypeError: HashTrieSet.insert() got an unexpected keyword argument 'bogus'
+HashTrieSet.insert: TypeError: HashTrieSet.insert() missing 1 required positional argument: 'value'
+HashTrieSet.union: TypeError: HashTrieSet.union() takes 1 positional arguments but 5 were given
+HashTrieSet.union: TypeError: HashTrieSet.union() got an unexpected keyword argument 'bogus'
+HashTrieSet.union: TypeError: HashTrieSet.union() missing 1 required positional argument: 'other'
+HashTrieSet.remove: TypeError: HashTrieSet.remove() takes 1 positional arguments but 5 were given
+HashTrieSet.remove: TypeError: HashTrieSet.remove() got an unexpected keyword argument 'bogus'
+HashTrieSet.remove: TypeError: HashTrieSet.remove() missing 1 required positional argument: 'value'
+List.push_front: TypeError: List.push_front() takes 1 positional arguments but 5 were given
+List.push_front: TypeError: List.push_front() got an unexpected keyword argument 'bogus'
+List.push_front: TypeError: List.push_front() missing 1 required positional argument: 'other'
+List.drop_first: TypeError: List.drop_first() takes no arguments (5 given)
+List.drop_first: TypeError: List.drop_first() takes no keyword arguments
+Queue.enqueue: TypeError: Queue.enqueue() takes 1 positional arguments but 5 were given
+Queue.enqueue: TypeError: Queue.enqueue() got an unexpected keyword argument 'bogus'
+Queue.enqueue: TypeError: Queue.enqueue() missing 1 required positional argument: 'value'
+Queue.dequeue: TypeError: Queue.dequeue() takes no arguments (5 given)
+Queue.dequeue: TypeError: Queue.dequeue() takes no keyword arguments
+Stack.push: TypeError: Stack.push() takes 1 positional arguments but 5 were given
+Stack.push: TypeError: Stack.push() got an unexpected keyword argument 'bogus'
+Stack.push: TypeError: Stack.push() missing 1 required positional argument: 'other'
+Stack.pop: TypeError: Stack.pop() takes no arguments (5 given)
+Stack.pop: TypeError: Stack.pop() takes no keyword arguments
+HashTrieMap.convert: TypeError: HashTrieMap.convert() takes 1 positional arguments but 5 were given
+HashTrieMap.convert: TypeError: HashTrieMap.convert() got an unexpected keyword argument 'bogus'
+HashTrieMap.convert: TypeError: HashTrieMap.convert() missing 1 required positional argument: 'value'
+HashTrieMap.fromkeys: TypeError: HashTrieMap.fromkeys() takes from 1 to 2 positional arguments but 5 were given
+HashTrieMap.fromkeys: TypeError: HashTrieMap.fromkeys() got an unexpected keyword argument 'bogus'
+HashTrieMap.fromkeys: TypeError: HashTrieMap.fromkeys() missing 1 required positional argument: 'keys'
+KeysView.union: TypeError: KeysView.union() takes 1 positional arguments but 5 were given
+KeysView.union: TypeError: KeysView.union() got an unexpected keyword argument 'bogus'
+KeysView.union: TypeError: KeysView.union() missing 1 required positional argument: 'other'
+ItemsView.intersection: TypeError: ItemsView.intersection() takes 1 positional arguments but 5 were given
+ItemsView.intersection: TypeError: ItemsView.intersection() got an unexpected keyword argument 'bogus'
+ItemsView.intersection: TypeError: ItemsView.intersection() missing 1 required positional argument: 'other'
+keyword: TypeError: HashTrieSet.update() got an unexpected keyword argument 'x'

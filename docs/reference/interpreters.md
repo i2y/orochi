@@ -34,7 +34,7 @@ are those of that day.
 | | Standard library | C extension modules | Threads |
 |---|---|---|---|
 | CPython | all of it | yes | yes; a free-threaded build, without the GIL, is optional |
-| **orochi** | CPython's, with its C modules translated to Go; no `ctypes`, `readline`, `curses` or `tkinter` | no; the compiled parts of [some packages](../guide/packages.md#compiled-packages-that-work) are built in, translated to Go: pydantic-core, asyncpg, greenlet and a part of cryptography | yes, with a GIL for each interpreter |
+| **orochi** | CPython's, with its C modules translated to Go; no `ctypes`, `readline`, `curses` or `tkinter` | no; the compiled parts of [some packages](../guide/packages.md#compiled-packages-that-work) are built in, translated to Go: pydantic-core, asyncpg, greenlet, rpds-py and a part of cryptography | yes, with a GIL for each interpreter |
 | go-python | CPython's, built for WASI, without `ssl`, `sqlite3`, `zlib`, `gzip`, `bz2`, `lzma`, `ctypes` or `zoneinfo`[^probe] | no: its C modules are built in | no: a thread cannot start[^probe] |
 | gpython | `builtins`, `marshal`, `math`, `time` and `sys`; no f-strings and no `str.format`[^probe] | no | no `threading` module[^probe] |
 | RustPython | most of CPython's, with Rust versions of its C modules[^probe] | a minimal layer of CPython's C API, in development | yes[^probe] |

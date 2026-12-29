@@ -1722,6 +1722,8 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
 - **cryptography.** Importing `github.com/i2y/orochi/cryptography` for its effect adds the hashes,
   HMAC, HKDF, AES-GCM and RSA of cryptography 46.0.3, over Go's crypto packages (tag
   `orochi_nocryptography`).
+- **rpds.** Importing `github.com/i2y/orochi/rpds` for its effect adds rpds-py 2026.12.2, the
+  persistent collections of jsonschema and referencing, written in Go (tag `orochi_norpds`).
 
 ### Standard library and start-up
 

@@ -33,29 +33,34 @@ print(greenlet.__version__ == d.version, greenlet.greenlet(lambda x: x + 1).swit
 // another one. (TestInstallBuiltInPackage has pydantic-core, whose version has to
 // be the right one.)
 func TestInstallAnyGreenlet(t *testing.T) {
+	testInstallAny(t, "greenlet", "greenlet", "3.5.6", "3.2.4", "4.0")
+}
+
+// testInstallAny checks lock files with a distribution that is a part of the
+// executable, whose module and version are given, in that version and others.
+func testInstallAny(t *testing.T, name, module, version string, others ...string) {
 	e := newInstallEnv(t)
 	target := filepath.Join(e.dir, "target")
 	pure := e.wheelPackage("pure", "1.0", "", testWheel{name: "pure", version: "1.0", tag: "py3-none-any", files: []wheelFile{{name: "pure.py", data: "\n"}}})
 	lock := func(version string) string {
-		name := "greenlet-" + version + "-cp314-cp314-win_amd64.whl"
+		file := strings.ReplaceAll(name, "-", "_") + "-" + version + "-cp314-cp314-win_amd64.whl"
 		return e.lock("pylock.v"+strings.ReplaceAll(version, ".", "")+".toml", "",
-			fmt.Sprintf("name = \"greenlet\"\nversion = %q\nwheels = [%s]\n", version, e.add(name, []byte(name))), pure)
+			fmt.Sprintf("name = %q\nversion = %q\nwheels = [%s]\n", name, version, e.add(file, []byte(file))), pure)
 	}
-	const note = "the lock file has greenlet %s; greenlet 3.5.6, which is a part of orochi, takes its place\n"
-	for _, version := range []string{"3.2.4", "3.5.6", "4.0"} {
-		says := fmt.Sprintf(note, version)
+	for _, v := range append(others, version) {
+		says := fmt.Sprintf("the lock file has %s %s; %s %s, which is a part of orochi, takes its place\n", name, v, name, version)
 		for _, args := range [][]string{{"--dry-run"}, {"--dry-run", "-q"}, {}} {
-			out, ok := e.run(append(append([]string{"--target", target}, args...), lock(version))...)
-			want := version != "3.5.6" && len(args) < 2
-			if !ok || strings.Contains(out, "greenlet "+version+";") != want || want && strings.Count(out, says) != 1 {
-				t.Errorf("%s %q: ok=%v, output %q", version, args, ok, out)
+			out, ok := e.run(append(append([]string{"--target", target}, args...), lock(v))...)
+			want := v != version && len(args) < 2
+			if !ok || strings.Contains(out, name+" "+v+";") != want || want && strings.Count(out, says) != 1 {
+				t.Errorf("%s %q: ok=%v, output %q", v, args, ok, out)
 			}
-			if len(args) == 1 && !strings.Contains(out, "= greenlet 3.5.6 (already installed)") {
-				t.Errorf("%s: the plan %q", version, out)
+			if len(args) == 1 && !strings.Contains(out, "= "+name+" "+version+" (already installed)") {
+				t.Errorf("%s: the plan %q", v, out)
 			}
 		}
 	}
-	if !exists(filepath.Join(target, "pure.py")) || exists(filepath.Join(target, "greenlet")) {
+	if !exists(filepath.Join(target, "pure.py")) || exists(filepath.Join(target, module)) {
 		t.Errorf("files %v", listTree(t, target))
 	}
 }

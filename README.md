@@ -34,7 +34,7 @@ bytecode of its own and no JIT. The Go API is unstable. See [Status](#status).
 
 Web applications with FastAPI or Django run on it, and SQLAlchemy and SQLObject
 with PostgreSQL, MySQL and SQLite: the compiled parts of Pydantic, asyncpg,
-greenlet and, as far as they need it, cryptography are built in, and
+greenlet, rpds-py and, as far as they need it, cryptography are built in, and
 pure-Python packages install with pip.
 
 The documentation is at https://i2y.github.io/orochi/: how to install, embed
@@ -290,8 +290,8 @@ about 2 MB is the web server `orochi.serve`, about 1 MB is the PostgreSQL
 driver asyncpg, and about 4 MB is TLS, which
 `_ssl` and the web server use. `-ldflags='-s -w'` leaves out the symbol table
 (about 59 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
-`orochi_nopydantic`, `orochi_noserve`, `orochi_noasyncpg`, `orochi_nogreenlet`
-and `orochi_nocryptography` leave the parts out.
+`orochi_nopydantic`, `orochi_noserve`, `orochi_noasyncpg`, `orochi_nogreenlet`,
+`orochi_nocryptography` and `orochi_norpds` leave the parts out.
 
 The command takes the options of CPython's `python3` command, and
 `orochi --help` prints them:
@@ -789,7 +789,7 @@ available.
 - **No C extensions.** Modules with a C API (`.so` files, NumPy and the like)
   cannot be loaded. The C modules of the standard library are Go translations
   built into the binary, and so are `pydantic_core`, which Pydantic and FastAPI
-  need, those of the PostgreSQL driver asyncpg, greenlet, and a part of
+  need, those of the PostgreSQL driver asyncpg, greenlet, rpds-py, and a part of
   cryptography. NumPy's are being translated (see the
   [roadmap](https://i2y.github.io/orochi/project/roadmap/)). Packages whose C extensions are optional install and
   run their Python code, such as markupsafe (which jinja2 needs) and PyYAML.

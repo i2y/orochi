@@ -10,7 +10,7 @@ Traceback (most recent call last):
 ModuleNotFoundError: No module named 'pandas'
 ```
 
-A few compiled packages work all the same, because orochi [has them built in](#compiled-packages-that-work): Pydantic's core, asyncpg, greenlet and a part of cryptography. You can also [write extension modules in Go](extensions.md).
+A few compiled packages work all the same, because orochi [has them built in](#compiled-packages-that-work): Pydantic's core, asyncpg, greenlet, rpds-py and a part of cryptography. You can also [write extension modules in Go](extensions.md).
 
 ## A virtual environment with pip
 
@@ -60,12 +60,15 @@ These packages have compiled parts that orochi cannot load. It has the parts bui
 | `asyncpg` | 0.32.0 | [PostgreSQL](databases.md#postgresql) with asyncio | `github.com/i2y/orochi/asyncpg` |
 | `greenlet` | 3.5.6 | [SQLAlchemy](databases.md#sqlalchemy) with asyncio | `github.com/i2y/orochi/greenlet` |
 | `cryptography` | 46.0.3, in part | Logins of the [MySQL](databases.md#mysql) drivers, RSA signatures of PyJWT, AES-GCM | `github.com/i2y/orochi/cryptography` |
+| `rpds-py` | 2026.12.2 | jsonschema and referencing | `github.com/i2y/orochi/rpds` |
 
 - The `orochi` command has all of them. A Go program that embeds orochi has those that it imports, as `_ "github.com/i2y/orochi/asyncpg"`.
 - [orochi-compile](compile.md) puts one into a binary when a file of the program imports it, or when a folder of `-path` has it. A program that names a driver only in the URL of a database (`postgresql+asyncpg://`) and has no such folder needs an `import asyncpg`.
 - **cryptography** has the hashes, HMAC, HKDF, AES-GCM (the class `AESGCM`) and RSA (keys, signatures, encryption). Everything else raises `UnsupportedAlgorithm`, and `cryptography.x509` cannot be imported. RSA keys of fewer than 1024 bits do not work, and loading a private key does not check that its two factors are primes: load keys only from where you trust them.
 - **asyncpg** works in full, but for Kerberos (`gsslib`), which needs the package `gssapi`.
 - **greenlet** works in full. gevent does not run, because it is a C extension itself.
+- **rpds-py**, whose module is `rpds`, works in full. The entries of its maps and sets come in another order than elsewhere, which rpds-py does not define.
+- **MCP SDK.** Servers and clients that are written with the official Python SDK of the Model Context Protocol run: `pip install mcp` (tested with 2.4.1) needs nothing that orochi lacks, as `cryptography`, `rpds-py` and `pydantic-core` are there. orochi's own server for MCP clients is [another thing](mcp.md).
 
 ## Projects with uv: `orochi.sync`
 
@@ -112,6 +115,8 @@ uv locks best with a CPython, which `orochi.sync` finds on the computer. It down
     [tool.uv]
     constraint-dependencies = ["pydantic-core==2.50.5"]
     ```
+
+    greenlet and rpds-py need no such line: orochi's takes the place of any version.
 
 - **cffi** cannot run on orochi. `orochi.sync` leaves it out when only cryptography needs it, because orochi's cryptography does not. When another package of the project needs cffi too, the command stops.
 - **An editable project** is built again when its `pyproject.toml`, `setup.py` or `setup.cfg` changes. pip downloads what the build needs, from PyPI or the index that pip is configured for, not from those under `[tool.uv]`.

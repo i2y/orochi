@@ -1,4 +1,4 @@
-//go:build (darwin || linux) && !orochi_nopydantic && !orochi_noasyncpg && !orochi_nogreenlet && !orochi_nocryptography
+//go:build (darwin || linux) && !orochi_nopydantic && !orochi_noasyncpg && !orochi_nogreenlet && !orochi_nocryptography && !orochi_norpds
 
 package main
 
@@ -39,7 +39,7 @@ from pydantic_core import PydanticUndefined, TzInfo, Url
 assert pickle.loads(pickle.dumps(Url)) is Url and pickle.loads(pickle.dumps(PydanticUndefined)) is PydanticUndefined
 assert pickle.loads(pickle.dumps(TzInfo(60))) == TzInfo(60)
 for name in ('pydantic_core._pydantic_core', 'asyncpg.pgproto.pgproto', 'asyncpg.protocol.record',
-             'asyncpg.protocol._protocol', 'greenlet._greenlet', 'cryptography.hazmat.bindings._rust'):
+             'asyncpg.protocol._protocol', 'greenlet._greenlet', 'cryptography.hazmat.bindings._rust', 'rpds.rpds'):
     spec = importlib.util.find_spec(name)
     module = importlib.import_module(name)
     loader = spec.loader
@@ -69,18 +69,18 @@ for spec in 1, importlib.util.spec_from_loader('none.such', loader):
         loader.create_module(spec)
     except (AttributeError, ImportError) as e:
         print(type(e).__name__, e)
-import asyncpg, greenlet
+import asyncpg, greenlet, rpds
 from cryptography.hazmat.primitives import hashes
-print(greenlet.greenlet(lambda x: x + 1).switch(1), hashes.Hash(hashes.SHA256()).finalize().hex()[:8], asyncpg.Range(1, 2))
-print([sys.modules[n].__file__.startswith(sys.path[0]) for n in ('pydantic_core', 'asyncpg', 'greenlet', 'cryptography')])
+print(greenlet.greenlet(lambda x: x + 1).switch(1), hashes.Hash(hashes.SHA256()).finalize().hex()[:8], asyncpg.Range(1, 2), rpds.List([1]))
+print([sys.modules[n].__file__.startswith(sys.path[0]) for n in ('pydantic_core', 'asyncpg', 'greenlet', 'cryptography', 'rpds')])
 `
 
-const extensionOutput = `['BuiltinImporter', 'FrozenImporter', 'ExtensionImporter', 'PathFinder', 'PackageFinder', 'PackageFinder', 'PackageFinder', 'PackageFinder']
+const extensionOutput = `['BuiltinImporter', 'FrozenImporter', 'ExtensionImporter', 'PathFinder', 'PackageFinder', 'PackageFinder', 'PackageFinder', 'PackageFinder', 'PackageFinder']
 find_spec() missing required argument 'fullname' (pos 1)
 find_spec() argument 1 must be str, not int
 AttributeError 'int' object has no attribute 'name'
 ModuleNotFoundError none.such module not found
-2 e3b0c442 <Range [1, 2)>
+2 e3b0c442 <Range [1, 2)> List([1])
 `
 
 // TestEmbeddedExtensions runs extensionProgram with the packages of the
@@ -101,10 +101,10 @@ func TestEmbeddedExtensions(t *testing.T) {
 			t.Errorf("%s: ok=%v, got\n%swant\n%s", name, ok, out, want)
 		}
 	}
-	run("executable", program(typing), "[False, False, False, False]\n")
+	run("executable", program(typing), "[False, False, False, False, False]\n")
 
 	site := t.TempDir()
-	for _, name := range []string{"pydantic", "asyncpg", "greenlet", "cryptography"} {
+	for _, name := range []string{"pydantic", "asyncpg", "greenlet", "cryptography", "rpds"} {
 		if err := os.CopyFS(site, os.DirFS(filepath.Join(internal, name, "python"))); err != nil {
 			t.Fatal(err)
 		}
@@ -112,7 +112,7 @@ func TestEmbeddedExtensions(t *testing.T) {
 	for _, name := range []string{
 		"pydantic_core/_pydantic_core.cpython-315-darwin.so", "asyncpg/pgproto/pgproto.cpython-315-darwin.so",
 		"asyncpg/protocol/record.cpython-315-darwin.so", "asyncpg/protocol/record/recordobj.h",
-		"greenlet/_greenlet.cpython-315-darwin.so", "cryptography/hazmat/bindings/_rust.abi3.so",
+		"greenlet/_greenlet.cpython-315-darwin.so", "cryptography/hazmat/bindings/_rust.abi3.so", "rpds/rpds.cpython-315-darwin.so",
 	} {
 		file := filepath.Join(site, filepath.FromSlash(name))
 		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
@@ -122,7 +122,7 @@ func TestEmbeddedExtensions(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run("site", program(site, typing), "[True, True, True, True]\n")
+	run("site", program(site, typing), "[True, True, True, True, True]\n")
 }
 
 // TestVerboseExtension checks the line of python -v for an extension module.

@@ -184,8 +184,8 @@ def _built_in():
 
 
 # The packages of _built_in() that take the place of any version of a lock file:
-# what needs greenlet asks for no exact version. Pydantic does, and checks it.
-_ANY_VERSION = frozenset(["greenlet"])
+# what needs them asks for no exact version. Pydantic does, and checks it.
+_ANY_VERSION = frozenset(["greenlet", "rpds-py"])
 
 
 def _with_built_in(lock, built_in):

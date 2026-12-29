@@ -549,7 +549,7 @@ func init() {
 	private := func(name string, f func(ts *TS, args []Value) Value) {
 		s := sig(name, "(data, password, backend=None, *, unsafe_skip_rsa_key_validation=False)", 2,
 			"data", "password", "backend", "unsafe_skip_rsa_key_validation")
-		s.keywordOnly = 3
+		s.KeywordOnly = 3
 		addFunction("openssl.keys", s, f)
 	}
 	private("load_der_private_key", loadDERPrivate)

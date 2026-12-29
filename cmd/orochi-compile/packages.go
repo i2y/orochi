@@ -32,7 +32,8 @@ const packagesDir = ".site-packages"
 // module cannot be loaded: the binary takes its Python files from orochi too,
 // in place of those of a -path.
 type goPackage struct {
-	name       string // the module, also the name of the distribution
+	name       string // the module, also the name of the distribution unless dist is set
+	dist       string // the name of the distribution
 	version    string // of the distribution, or ""
 	importPath string // what the binary imports for it
 	anyVersion bool   // it takes the place of every version: no package needs an exact one
@@ -43,7 +44,15 @@ var goPackages = []goPackage{
 	{name: "cryptography", version: "46.0.3", importPath: orochiModule + "/cryptography"},
 	{name: "asyncpg", version: "0.32.0", importPath: orochiModule + "/asyncpg"},
 	{name: "greenlet", version: "3.5.6", importPath: orochiModule + "/greenlet", anyVersion: true},
+	{name: "rpds", dist: "rpds-py", version: "2026.12.2", importPath: orochiModule + "/rpds", anyVersion: true},
 	{name: "orochi.serve", importPath: orochiModule + "/serve"},
+}
+
+func (p *goPackage) distribution() string {
+	if p.dist != "" {
+		return p.dist
+	}
+	return p.name
 }
 
 // goPackageOf returns the package of goPackages that has the entry name of a
@@ -55,8 +64,13 @@ func goPackageOf(name string) (p *goPackage, version string) {
 		stem, version, _ = strings.Cut(stem, "-")
 	}
 	for i := range goPackages {
-		if goPackages[i].version != "" && goPackages[i].name == stem {
-			return &goPackages[i], version
+		p := &goPackages[i]
+		name := p.name
+		if isInfo {
+			name = strings.ReplaceAll(p.distribution(), "-", "_")
+		}
+		if p.version != "" && name == stem {
+			return p, version
 		}
 	}
 	return nil, ""
@@ -131,9 +145,9 @@ func (f *packageFolder) read() error {
 		if p, version := goPackageOf(name); p != nil {
 			if version != "" && version != p.version {
 				if !p.anyVersion {
-					return fmt.Errorf("%s has %s %s, and orochi has %s: install the version that goes with it", f.source, p.name, version, p.version)
+					return fmt.Errorf("%s has %s %s, and orochi has %s: install the version that goes with it", f.source, p.distribution(), version, p.version)
 				}
-				f.replaced = append(f.replaced, fmt.Sprintf("%s %s: %s %s is a part of orochi and takes its place", p.name, version, p.name, p.version))
+				f.replaced = append(f.replaced, fmt.Sprintf("%s %s: %s %s is a part of orochi and takes its place", p.distribution(), version, p.distribution(), p.version))
 			}
 			if !slices.Contains(f.goPackages, p) {
 				f.goPackages = append(f.goPackages, p)

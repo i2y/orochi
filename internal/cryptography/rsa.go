@@ -920,7 +920,7 @@ func init() {
 			})
 			key := sig("RSAPrivateNumbers.private_key", "($self, backend=None, *, unsafe_skip_rsa_key_validation=False)", 2,
 				"backend", "unsafe_skip_rsa_key_validation")
-			key.keywordOnly = 1
+			key.KeywordOnly = 1
 			t.TpMethods = []vm.PyMethodDef{*method(key, privateNumbersKey)}
 			t.TpMembers = []vm.PyMemberDef{member("public_numbers", func(o *privateNumbersObject) Value { return o.public })}
 			for i, name := range names {

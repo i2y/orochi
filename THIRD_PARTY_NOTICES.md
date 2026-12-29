@@ -21,7 +21,7 @@ Which parts apply to which distribution:
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
 3. Other libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd,
-   pydantic-core with the Rust crates that it uses, greenlet, asyncpg
+   pydantic-core with the Rust crates that it uses, greenlet, asyncpg, rpds-py
 4. Notices that the embedded standard library carries, packaging and pip
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
@@ -1882,6 +1882,36 @@ Copyright (C) 2016-present the asyncpg authors and contributors.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+```
+
+### 3.14 rpds-py 2026.12.2 (internal/rpds)
+
+The Python file of rpds-py, its type stubs and its metadata (internal/rpds/python) are embedded as they are in the
+release. Its extension module is written anew in Go, from the type stubs and from what the original answers: orochi
+contains and translates nothing of its Rust sources or of the crates that they use. The build tag `orochi_norpds`
+leaves rpds-py out of the command. Source: LICENSE of the wheel, also in
+internal/rpds/python/rpds_py-2026.12.2.dist-info/licenses.
+
+```text
+Copyright (c) 2023 Julian Berman
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ---
