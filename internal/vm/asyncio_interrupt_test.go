@@ -1,11 +1,8 @@
 package vm
 
 import (
-	"math"
-	"runtime"
 	"runtime/debug"
 	"testing"
-	"time"
 )
 
 // TestMemoryErrorInAsyncio checks where the MemoryError of the memory limit waits, and for
@@ -15,35 +12,12 @@ func TestMemoryErrorInAsyncio(t *testing.T) {
 	g := newGILTest(t)
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
 	goLimit := debug.SetMemoryLimit(-1)
-	// limit sets the memory limit to a byte. For such a limit Go may begin a collection at
-	// once: one that sets no bits comes after it, so that only those of the program count.
-	limit := func() int64 {
-		prev := PyMem_SetMemoryLimit(1)
-		debug.SetMemoryLimit(math.MaxInt64)
-		mem_collect()
-		_Py_unset_eval_breaker_bit(g.ts, _PY_MEMORY_BIT)
-		return prev
-	}
-	prev := limit()
+	prev := memoryOver(g)
 	defer func() {
 		PyMem_SetMemoryLimit(prev)
 		debug.SetMemoryLimit(goLimit)
 	}()
-	collect := PyCFunction_NewEx(&PyMethodDef{MlName: "collect", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, _ Value) Value {
-		before, end := memOverCycle.Load(), time.Now().Add(time.Minute)
-		runtime.GC()
-		for memOverCycle.Load() == before || !_Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT) {
-			if time.Now().After(end) {
-				PyErr_SetString(ts, PyExc_RuntimeError, "the collection was not noticed")
-				return NULL
-			}
-			time.Sleep(time.Millisecond)
-		}
-		return Py_None
-	})}, NULL, NULL)
-	if PyDict_SetItemString(g.ts, g.globals, "collect", collect) < 0 {
-		t.Fatal(formatExceptionForPanic(g.ts))
-	}
+	giveCollect(g)
 	if e := g.run(g.ts, `
 source = '''
 def run(f=None):
@@ -116,7 +90,7 @@ gc.collect()
 	if e := g.run(g.ts, "for i in range(10): module('program')"); e != "" {
 		t.Fatal(e)
 	}
-	limit()
+	memoryOver(g)
 	if e := g.run(g.ts, "try: asyncio.run(main())\nexcept MemoryError: seen.append('MemoryError')\ngot = repr(seen)"); e != "" {
 		t.Fatal(e)
 	}

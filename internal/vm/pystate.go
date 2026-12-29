@@ -561,6 +561,12 @@ type ThreadState struct {
 	// _PY_MEMORY_BIT (cancel_visits). Only the thread uses it.
 	memoryVisits int
 
+	// memoryRest is how many checks with _PY_MEMORY_BIT still raise nothing after
+	// a MemoryError, and memoryRested the shortage (memShortages) that had its rest
+	// (mem_raised). Only the thread uses them.
+	memoryRest   int
+	memoryRested uint64
+
 	// recursionHeadroom is set while a RecursionError is being raised.
 	recursionHeadroom int
 

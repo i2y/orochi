@@ -33,6 +33,10 @@
 //     PyMem_SetMemoryLimit sets Go's memory limit too, so that the
 //     collector runs as the memory nears the limit.
 //
+// At the limit collections run all the time, and each asks for a MemoryError. So
+// that the handler of the first one can let memory go, the next memoryRest checks
+// of the thread raise no second one (mem_raised).
+//
 // A collection does not free what a finalizer has to look at first, with all
 // that it refers to: an object with a `__del__`, or a coroutine, task or
 // generator that was dropped unfinished. Finalizers run Python code, which an
@@ -83,6 +87,10 @@ var (
 	memSince atomic.Int64
 	// memOver reports whether memInUse is over memLimit.
 	memOver atomic.Bool
+
+	// memShortages is the number of times that a measurement found the memory over
+	// the limit after one that did not.
+	memShortages atomic.Uint64
 
 	// memMu serializes the measurements.
 	memMu sync.Mutex
@@ -153,7 +161,11 @@ func mem_measure_locked() {
 		memSince.Store(0)
 	}
 	memInUse.Store(inUse)
-	memOver.Store(inUse > memLimit.Load())
+	over := inUse > memLimit.Load()
+	if over && !memOver.Load() {
+		memShortages.Add(1) // first: mem_raised reads both
+	}
+	memOver.Store(over)
 }
 
 // PyMem_GetMemoryInUse returns the memory in use as the memory limit counts
@@ -209,13 +221,45 @@ func mem_cycle(interp *Interpreter) {
 	}
 }
 
+// memoryRest is the number of checks with _PY_MEMORY_BIT that raise nothing after a
+// MemoryError. A program can allocate a block below memLargeAlloc between two of
+// them, so with these it passes the limit by 8 MiB at most.
+const memoryRest = 1 << 8
+
+// mem_raised begins the rest of ts, which raises MemoryError. While the memory stays
+// over the limit there is one rest: a program that causes a MemoryError again and
+// again, and drops it, would go past the limit without end.
+func mem_raised(ts *ThreadState) {
+	if memLimit.Load() == noMemoryLimit {
+		return
+	}
+	if memOver.Load() {
+		shortage := memShortages.Load()
+		if ts.memoryRested == shortage {
+			return
+		}
+		ts.memoryRested = shortage
+	}
+	ts.memoryRest = memoryRest
+}
+
+// mem_rests reports whether a check with _PY_MEMORY_BIT belongs to the rest of ts: it
+// leaves the bit to a later one.
+func mem_rests(ts *ThreadState) bool {
+	if ts.memoryRest == 0 {
+		return false
+	}
+	ts.memoryRest--
+	return true
+}
+
 // _PyMem_HandleBit raises MemoryError for the _PY_MEMORY_BIT of ts, when it
 // is set and the memory is still over the limit, and returns -1; or it
 // returns 0. The eval breaker (_Py_HandlePending), the iterators that can
 // run without end (_PyIter_CheckBounds) and the code that runs long and
 // checks the signals (PyErr_CheckSignals) call it.
 func _PyMem_HandleBit(ts *ThreadState) int {
-	if !_Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT) {
+	if !_Py_eval_breaker_bit_is_set(ts, _PY_MEMORY_BIT) || mem_rests(ts) {
 		return 0
 	}
 	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
@@ -373,10 +417,16 @@ const (
 
 // _PyMem_HandleBitAtSafePoint is _PyMem_HandleBit for the eval breaker, where
 // Python code can run: it runs the finalizers of what the program has dropped,
-// and collects what they let go, before it raises MemoryError.
+// and collects what they let go, before it raises MemoryError. The first check of a
+// rest does so too, without the MemoryError: the memory of a dropped object with a
+// finalizer is there for the handler.
 func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
 	if ts.rawFile > 0 || _PyInterpreterState_GetFinalizing(ts.interp) != nil || _Py_eval_breaker_bit_is_set(ts, _PY_CANCEL_BIT) {
 		return _PyMem_HandleBit(ts)
+	}
+	rests := mem_rests(ts)
+	if rests && ts.memoryRest != memoryRest-1 {
+		return 0
 	}
 	_Py_unset_eval_breaker_bit(ts, _PY_MEMORY_BIT)
 	ts.memoryVisits, ts.memoryWaits = 0, 0
@@ -393,6 +443,11 @@ func _PyMem_HandleBitAtSafePoint(ts *ThreadState) int {
 		// The finalizers can make new objects with finalizers each time: the
 		// end of the Run's context does not wait for the other rounds.
 		if n := runPendingFinalizers(ts); memOver.Load() && (n == 0 || round == memRounds || _Py_eval_breaker_bit_is_set(ts, _PY_CANCEL_BIT)) {
+			if rests {
+				_Py_set_eval_breaker_bit(ts, _PY_MEMORY_BIT)
+				ts.visitsLook.Store(true)
+				return 0
+			}
 			PyErr_NoMemory(ts)
 			return -1
 		}

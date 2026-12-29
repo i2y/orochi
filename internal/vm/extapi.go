@@ -228,7 +228,7 @@ func X_PyErr_Dropped(ts *ThreadState, exc Value) {
 	if exc.IsNULL() || !memOver.Load() || !PyType_IsSubtype(Py_TYPE(exc), PyExc_MemoryError) {
 		return
 	}
-	ts.memoryVisits = memoryVisits
+	ts.memoryVisits, ts.memoryRest = memoryVisits, 0
 	_Py_set_eval_breaker_bit(ts, _PY_MEMORY_BIT)
 	ts.visitsLook.Store(true)
 }

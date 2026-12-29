@@ -914,8 +914,10 @@ value at the start, is no limit, and `SetMemoryLimit(-1)` returns the limit and 
   its own when the live heap has doubled, and Go lets the heap double once more before the next one:
   a process whose host kept 700 MB of its own reached 2.4 to 3.5 GB. A smaller `GOGC` makes Go
   collect earlier, for more CPU time.
-- Python code can catch `MemoryError` and go on; code that holds on to its memory raises it again
-  after each collection. A Run whose `ctx` is done is interrupted as usual.
+- Python code can catch `MemoryError` and go on. The collections raise no second one at the next 256
+  checks of the thread, so that the handler can let memory go. Code that holds on to its memory
+  raises it again after that, and then after each collection. A Run whose `ctx` is done is
+  interrupted as usual.
 - While asyncio does its own work, the `MemoryError` waits as the interrupt of a Run does (see
   [Cancellation and budgets](#cancellation-and-budgets)), but not longer than until the next
   collection that finds the memory over the limit.
