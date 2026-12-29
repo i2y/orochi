@@ -27,6 +27,11 @@
 //   - PyLong_FromVoidPtr(obj), the key of obj in markers, is
 //     builtin_id_of(obj), the id() of obj, which is its address in orochi
 //     as in CPython (see bltinmodule.go).
+//   - The containers that an encoder is writing are in an array (jsonActive)
+//     and come into markers only where something can see that.
+//   - Most numbers and keys are written straight into the writer
+//     (jsonWriteInt, jsonWriteFloat, jsonWritePlainKey), and most numbers read
+//     without a call of float or int (jsonShortInt, jsonShortFloat).
 //   - raise_errmsg calls JSONDecodeError with the three objects that
 //     PyObject_CallFunction's format "zOn" makes (PyObject_CallFunctionObjArgs).
 //     PyErr_SetObject takes the exception as a *TypeObject in orochi, so
@@ -40,10 +45,11 @@
 //     where CPython says "Stack overflow (used N kB) while decoding a JSON
 //     array from a unicode string".
 //   - The code units of a str are read from its Go string (PyUnicode_READ),
-//     and a new str is filled through the slice of its code units. The
-//     macro ENCODE_OUTPUT of escape_unicode, which C expands once per kind
-//     of the output, is a generic function, and the macros S_CHAR and
-//     IS_WHITESPACE are functions. C's output[chars++] = c is a call of a
+//     in the scanner from the slice of them, with one instance of its functions
+//     for each kind of str, and a new str is filled through the slice of its
+//     code units. The macro ENCODE_OUTPUT of escape_unicode, which C expands
+//     once per kind of the output, is a generic function, and the macros S_CHAR
+//     and IS_WHITESPACE are functions. C's output[chars++] = c is a call of a
 //     closure (put) that stores c and increments chars.
 //   - PySequence_Fast_GET_SIZE and PySequence_Fast_GET_ITEM are len() and
 //     an index of PySequence_Fast_ITEMS, which encoder_listencode_list
@@ -65,6 +71,9 @@
 package vm
 
 import (
+	"bytes"
+	"math"
+	"strconv"
 	"sync"
 	"unsafe"
 )
@@ -202,6 +211,47 @@ func jsonPlain(input string) bool {
 	return true
 }
 
+// jsonQuotable reports whether the JSON string of the code units input, of kind kind,
+// has all of them as they are when it may have characters that are not ASCII: none
+// is below ' ', '"' or '\\'. Like jsonPlain it looks at words that may overlap.
+func jsonQuotable(input string, kind int) bool {
+	ones, high := uint64(0x0101010101010101), uint64(0x8080808080808080)
+	switch kind {
+	case PyUnicode_2BYTE_KIND:
+		ones, high = 0x0001000100010001, 0x8000800080008000
+	case PyUnicode_4BYTE_KIND:
+		ones, high = 0x0000000100000001, 0x8000000080000000
+	}
+	word := func(w uint64) bool {
+		quote, backslash := w^'"'*ones, w^'\\'*ones
+		// The top bit of a unit of these is set for a unit that is below the
+		// one subtracted, and in no other case for the lowest of them.
+		return ((w-' '*ones)&^w|(quote-ones)&^quote|(backslash-ones)&^backslash)&high == 0
+	}
+	n := len(input)
+	if n < 8 {
+		var w uint64
+		for i := 0; i < 8; i += kind {
+			from := min(i, n-kind)
+			switch kind {
+			case PyUnicode_1BYTE_KIND:
+				w |= uint64(input[from]) << (8 * i)
+			case PyUnicode_2BYTE_KIND:
+				w |= uint64(*(*uint16)(unsafe.Add(unsafe.Pointer(unsafe.StringData(input)), from))) << (8 * i)
+			default:
+				w |= uint64(*(*uint32)(unsafe.Add(unsafe.Pointer(unsafe.StringData(input)), from))) << (8 * i)
+			}
+		}
+		return word(w)
+	}
+	for i := 0; i < n-8; i += 8 {
+		if !word(jsonWord(input, i)) {
+			return false
+		}
+	}
+	return word(jsonWord(input, n-8))
+}
+
 // ascii_escape_unichar writes the escape of c into output from chars on and
 // returns the index after it.
 func ascii_escape_unichar(c rune, output []byte, chars int) int {
@@ -297,17 +347,20 @@ func ascii_escape_size(ts *ThreadState, input string, kind int, input_chars int)
 // length output_size, of the input_chars code points of input, of kind
 // kind.
 func ascii_escape_unicode_and_size(ts *ThreadState, input string, kind int, input_chars int, output_size int) Value {
-	var i int
-	var chars int
-	var rval *StrObject
-	var output []byte
-
-	rval = PyUnicode_New(ts, output_size, 127)
+	rval := PyUnicode_New(ts, output_size, 127)
 	if rval == nil {
 		return NULL
 	}
-	output = PyUnicode_1BYTE_DATA(rval)
-	chars = 0
+	ascii_escape_into(PyUnicode_1BYTE_DATA(rval), input, kind, input_chars)
+	return rval.value()
+}
+
+// ascii_escape_into writes the string that ascii_escape_unicode_and_size returns
+// into output, which has its length.
+func ascii_escape_into(output []byte, input string, kind int, input_chars int) {
+	var i int
+	var chars int
+
 	output[chars] = '"'
 	chars++
 	for i = 0; i < input_chars; i++ {
@@ -328,8 +381,6 @@ func ascii_escape_unicode_and_size(ts *ThreadState, input string, kind int, inpu
 		}
 	}
 	output[chars] = '"'
-	chars++
-	return rval.value()
 }
 
 // ascii_escape_unicode returns the ASCII-only JSON string of the str
@@ -395,6 +446,14 @@ func write_escaped_ascii(ts *ThreadState, writer *PyUnicodeWriter, pystr Value) 
 		return write_quoted_ascii(ts, writer, input)
 	}
 
+	if _PyUnicodeWriter_Prepare(ts, writer, output_size, 127) < 0 {
+		return -1
+	}
+	if writer.kind == PyUnicode_1BYTE_KIND {
+		ascii_escape_into(writer.data[writer.pos:writer.pos+output_size], input, kind, input_chars)
+		writer.pos += output_size
+		return 0
+	}
 	rval := ascii_escape_unicode_and_size(ts, input, kind, input_chars, output_size)
 	if rval.IsNULL() {
 		return -1
@@ -510,7 +569,10 @@ func write_escaped_unicode(ts *ThreadState, writer *PyUnicodeWriter, pystr Value
 		return write_quoted_ascii(ts, writer, input)
 	}
 
-	output_size := escape_size(ts, input, kind, input_chars)
+	output_size := input_chars + 2
+	if asStr(pystr).ascii || !jsonQuotable(input, kind) { // an ASCII str is not jsonPlain here
+		output_size = escape_size(ts, input, kind, input_chars)
+	}
 	if output_size < 0 {
 		return -1
 	}
@@ -519,6 +581,10 @@ func write_escaped_unicode(ts *ThreadState, writer *PyUnicodeWriter, pystr Value
 		/* No need to escape anything */
 		if PyUnicode_IS_ASCII(asStr(pystr)) {
 			return write_quoted_ascii(ts, writer, input)
+		}
+		// orochi: room for all at once.
+		if _PyUnicodeWriter_Prepare(ts, writer, output_size, maxchar) < 0 {
+			return -1
 		}
 		if PyUnicodeWriter_WriteChar(ts, writer, '"') < 0 {
 			return -1
@@ -1159,7 +1225,7 @@ func jsonStorePairs(ts *ThreadState, memo *jsonKeyMemo, base int, rval Value) in
 
 // _parse_object_unicode returns the JSON object of pystr whose opening
 // brace is at idx-1, through the hooks of s.
-func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, idx int, next_idx_ptr *int) Value {
+func _parse_object_unicode[T ucs](ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, str []T, idx int, next_idx_ptr *int) Value {
 	/* Read a JSON object from PyUnicode pystr.
 	   idx is the index of the first character after the opening curly brace.
 	   *next_idx_ptr is a return-by-reference index to the first character after
@@ -1167,8 +1233,6 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 
 	   Returns a new PyObject (usually a dict, but object_hook can change that)
 	*/
-	var str string
-	var kind int
 	var end_idx int
 	var val Value
 	var rval Value
@@ -1179,9 +1243,7 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 	base := len(memo.pairs)
 	first := 0
 
-	str = asStr(pystr).data // PyUnicode_DATA(pystr)
-	kind = PyUnicode_KIND(asStr(pystr))
-	end_idx = PyUnicode_GET_LENGTH(asStr(pystr)) - 1
+	end_idx = len(str) - 1
 
 	if has_pairs_hook {
 		rval = PyList_New(0).value()
@@ -1193,15 +1255,15 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 	}
 
 	/* skip whitespace after { */
-	for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+	for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 		idx++
 	}
 
 	/* only loop if the object is non-empty */
-	if idx > end_idx || PyUnicode_READ(kind, str, idx) != '}' {
+	if idx > end_idx || str[idx] != '}' {
 		for {
 			/* read key */
-			if idx > end_idx || PyUnicode_READ(kind, str, idx) != '"' {
+			if idx > end_idx || str[idx] != '"' {
 				raise_errmsg(ts, "Expecting property name enclosed in double quotes", pystr, idx)
 				goto bail
 			}
@@ -1215,20 +1277,20 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 			idx = next_idx
 
 			/* skip whitespace between key and : delimiter, read :, skip whitespace */
-			for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+			for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 				idx++
 			}
-			if idx > end_idx || PyUnicode_READ(kind, str, idx) != ':' {
+			if idx > end_idx || str[idx] != ':' {
 				raise_errmsg(ts, "Expecting ':' delimiter", pystr, idx)
 				goto bail
 			}
 			idx++
-			for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+			for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 				idx++
 			}
 
 			/* read any JSON term */
-			val = scan_once_unicode(ts, s, memo, pystr, idx, &next_idx)
+			val = scan_once_unicode(ts, s, memo, pystr, str, idx, &next_idx)
 			if val.IsNULL() {
 				goto bail
 			}
@@ -1254,15 +1316,15 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 			idx = next_idx
 
 			/* skip whitespace before } or , */
-			for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+			for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 				idx++
 			}
 
 			/* bail if the object is closed or we didn't get the , delimiter */
-			if idx <= end_idx && PyUnicode_READ(kind, str, idx) == '}' {
+			if idx <= end_idx && str[idx] == '}' {
 				break
 			}
-			if idx > end_idx || PyUnicode_READ(kind, str, idx) != ',' {
+			if idx > end_idx || str[idx] != ',' {
 				raise_errmsg(ts, "Expecting ',' delimiter", pystr, idx)
 				goto bail
 			}
@@ -1270,11 +1332,11 @@ func _parse_object_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMem
 			idx++
 
 			/* skip whitespace after , delimiter */
-			for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+			for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 				idx++
 			}
 
-			if idx <= end_idx && PyUnicode_READ(kind, str, idx) == '}' {
+			if idx <= end_idx && str[idx] == '}' {
 				raise_errmsg(ts, "Illegal trailing comma before end of object", pystr, comma_idx)
 				goto bail
 			}
@@ -1306,7 +1368,7 @@ bail:
 
 // _parse_array_unicode returns the JSON array of pystr whose opening
 // bracket is at idx-1, as a list.
-func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, idx int, next_idx_ptr *int) Value {
+func _parse_array_unicode[T ucs](ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, str []T, idx int, next_idx_ptr *int) Value {
 	/* Read a JSON array from PyUnicode pystr.
 	   idx is the index of the first character after the opening brace.
 	   *next_idx_ptr is a return-by-reference index to the first character after
@@ -1314,8 +1376,6 @@ func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo
 
 	   Returns a new PyList
 	*/
-	var str string
-	var kind int
 	var end_idx int
 	var val Value
 	var rval Value
@@ -1327,21 +1387,19 @@ func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo
 		return NULL
 	}
 
-	str = asStr(pystr).data // PyUnicode_DATA(pystr)
-	kind = PyUnicode_KIND(asStr(pystr))
-	end_idx = PyUnicode_GET_LENGTH(asStr(pystr)) - 1
+	end_idx = len(str) - 1
 
 	/* skip whitespace after [ */
-	for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+	for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 		idx++
 	}
 
 	/* only loop if the array is non-empty */
-	if idx > end_idx || PyUnicode_READ(kind, str, idx) != ']' {
+	if idx > end_idx || str[idx] != ']' {
 		for {
 
 			/* read any JSON term  */
-			val = scan_once_unicode(ts, s, memo, pystr, idx, &next_idx)
+			val = scan_once_unicode(ts, s, memo, pystr, str, idx, &next_idx)
 			if val.IsNULL() {
 				goto bail
 			}
@@ -1354,15 +1412,15 @@ func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo
 			idx = next_idx
 
 			/* skip whitespace between term and , */
-			for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+			for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 				idx++
 			}
 
 			/* bail if the array is closed or we didn't get the , delimiter */
-			if idx <= end_idx && PyUnicode_READ(kind, str, idx) == ']' {
+			if idx <= end_idx && str[idx] == ']' {
 				break
 			}
-			if idx > end_idx || PyUnicode_READ(kind, str, idx) != ',' {
+			if idx > end_idx || str[idx] != ',' {
 				raise_errmsg(ts, "Expecting ',' delimiter", pystr, idx)
 				goto bail
 			}
@@ -1370,11 +1428,11 @@ func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo
 			idx++
 
 			/* skip whitespace after , */
-			for idx <= end_idx && IS_WHITESPACE(PyUnicode_READ(kind, str, idx)) {
+			for idx <= end_idx && IS_WHITESPACE(rune(str[idx])) {
 				idx++
 			}
 
-			if idx <= end_idx && PyUnicode_READ(kind, str, idx) == ']' {
+			if idx <= end_idx && str[idx] == ']' {
 				raise_errmsg(ts, "Illegal trailing comma before end of array", pystr, comma_idx)
 				goto bail
 			}
@@ -1382,7 +1440,7 @@ func _parse_array_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo
 	}
 
 	/* verify that idx < end_idx, PyUnicode_READ(kind, str, idx) should be ']' */
-	if idx > end_idx || PyUnicode_READ(kind, str, idx) != ']' {
+	if idx > end_idx || str[idx] != ']' {
 		raise_errmsg(ts, "Expecting value", pystr, end_idx)
 		goto bail
 	}
@@ -1451,14 +1509,59 @@ func jsonShortInt(str string, i int) (int64, int) {
 	return n, i
 }
 
+// jsonPowersOf10 are the powers of 10 that a float64 has exactly.
+var jsonPowersOf10 = [...]float64{1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22}
+
+// jsonShortFloat reads the JSON number at str[i:] when it has a fraction, no
+// exponent and digits that make an int of at most 2**53, and returns it with the
+// index behind it. That int and the power of 10 are float64s, so their quotient is
+// the float64 nearest to the number. For anything else, an error too, the index is 0.
+func jsonShortFloat(str string, i int) (float64, int) {
+	negative := i < len(str) && str[i] == '-'
+	if negative {
+		i++
+	}
+	first, dot := i, -1
+	var n uint64
+	for ; i < len(str); i++ {
+		if c := str[i] - '0'; c <= 9 {
+			if i-first > 18 {
+				return 0, 0
+			}
+			n = n*10 + uint64(c)
+		} else if str[i] == '.' && dot < 0 {
+			dot = i
+		} else {
+			break
+		}
+	}
+	if dot <= first || i == dot+1 || str[first] == '0' && dot-first > 1 || n > 1<<53 || i < len(str) && str[i]|0x20 == 'e' {
+		return 0, 0
+	}
+	x := float64(n) / jsonPowersOf10[i-dot-1]
+	if negative {
+		x = -x
+	}
+	return x, i
+}
+
 // _match_number_unicode returns the JSON number of pystr at start, through
 // parse_int or parse_float when they are not int and float, or raises
 // StopIteration(start) when there is none.
-func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, start int, next_idx_ptr *int) Value {
-	if u := asStr(pystr); u.kind == PyUnicode_1BYTE_KIND && Is(s.parse_int, typeValue(&PyLong_Type)) {
-		if n, end := jsonShortInt(u.data, start); end != 0 {
-			*next_idx_ptr = end
-			return MakeInt(n)
+func _match_number_unicode[T ucs](ts *ThreadState, s *PyScannerObject, pystr Value, str []T, start int, next_idx_ptr *int) Value {
+	kind := PyUnicode_KIND(asStr(pystr))
+	if u := asStr(pystr); kind == PyUnicode_1BYTE_KIND {
+		if Is(s.parse_int, typeValue(&PyLong_Type)) {
+			if n, end := jsonShortInt(u.data, start); end != 0 {
+				*next_idx_ptr = end
+				return MakeInt(n)
+			}
+		}
+		if Is(s.parse_float, typeValue(&PyFloat_Type)) {
+			if x, end := jsonShortFloat(u.data, start); end != 0 {
+				*next_idx_ptr = end
+				return MakeFloat(x)
+			}
 		}
 	}
 	/* Read a JSON number from PyUnicode pystr.
@@ -1470,8 +1573,6 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 	       PyLong, or PyFloat.
 	       May return other types if parse_int or parse_float are set
 	*/
-	var str string
-	var kind int
 	var end_idx int
 	idx := start
 	is_float := 0
@@ -1479,12 +1580,10 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 	var numstr Value
 	var custom_func Value
 
-	str = asStr(pystr).data // PyUnicode_DATA(pystr)
-	kind = PyUnicode_KIND(asStr(pystr))
-	end_idx = PyUnicode_GET_LENGTH(asStr(pystr)) - 1
+	end_idx = len(str) - 1
 
 	/* read a sign if it's there, make sure it's not the end of the string */
-	if PyUnicode_READ(kind, str, idx) == '-' {
+	if str[idx] == '-' {
 		idx++
 		if idx > end_idx {
 			raise_stop_iteration(ts, start)
@@ -1492,13 +1591,13 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 		}
 	}
 
-	if PyUnicode_READ(kind, str, idx) >= '1' && PyUnicode_READ(kind, str, idx) <= '9' {
+	if str[idx] >= '1' && str[idx] <= '9' {
 		/* read as many integer digits as we find as long as it doesn't start with 0 */
 		idx++
-		for idx <= end_idx && PyUnicode_READ(kind, str, idx) >= '0' && PyUnicode_READ(kind, str, idx) <= '9' {
+		for idx <= end_idx && str[idx] >= '0' && str[idx] <= '9' {
 			idx++
 		}
-	} else if PyUnicode_READ(kind, str, idx) == '0' {
+	} else if str[idx] == '0' {
 		/* if it starts with 0 we only expect one integer digit */
 		idx++
 	} else {
@@ -1508,31 +1607,31 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 	}
 
 	/* if the next char is '.' followed by a digit then read all float digits */
-	if idx < end_idx && PyUnicode_READ(kind, str, idx) == '.' && PyUnicode_READ(kind, str, idx+1) >= '0' && PyUnicode_READ(kind, str, idx+1) <= '9' {
+	if idx < end_idx && str[idx] == '.' && str[idx+1] >= '0' && str[idx+1] <= '9' {
 		is_float = 1
 		idx += 2
-		for idx <= end_idx && PyUnicode_READ(kind, str, idx) >= '0' && PyUnicode_READ(kind, str, idx) <= '9' {
+		for idx <= end_idx && str[idx] >= '0' && str[idx] <= '9' {
 			idx++
 		}
 	}
 
 	/* if the next char is 'e' or 'E' then maybe read the exponent (or backtrack) */
-	if idx < end_idx && (PyUnicode_READ(kind, str, idx) == 'e' || PyUnicode_READ(kind, str, idx) == 'E') {
+	if idx < end_idx && (str[idx] == 'e' || str[idx] == 'E') {
 		e_start := idx
 		idx++
 
 		/* read an exponent sign if present */
-		if idx < end_idx && (PyUnicode_READ(kind, str, idx) == '-' || PyUnicode_READ(kind, str, idx) == '+') {
+		if idx < end_idx && (str[idx] == '-' || str[idx] == '+') {
 			idx++
 		}
 
 		/* read all digits */
-		for idx <= end_idx && PyUnicode_READ(kind, str, idx) >= '0' && PyUnicode_READ(kind, str, idx) <= '9' {
+		for idx <= end_idx && str[idx] >= '0' && str[idx] <= '9' {
 			idx++
 		}
 
 		/* if we got a digit, then parse as float. if not, backtrack */
-		if PyUnicode_READ(kind, str, idx-1) >= '0' && PyUnicode_READ(kind, str, idx-1) <= '9' {
+		if str[idx-1] >= '0' && str[idx-1] <= '9' {
 			is_float = 1
 		} else {
 			idx = e_start
@@ -1572,14 +1671,14 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 		// one-byte characters are taken as they are.
 		var num string
 		if kind == PyUnicode_1BYTE_KIND {
-			num = str[start:idx]
+			num = asStr(pystr).data[start:idx]
 		} else {
 			if largeRefused(ts, idx-start) {
 				return NULL
 			}
 			buf := make([]byte, idx-start)
 			for i := range buf {
-				buf[i] = byte(PyUnicode_READ(kind, str, i+start))
+				buf[i] = byte(str[i+start])
 			}
 			num = ucsString(buf)
 		}
@@ -1600,7 +1699,7 @@ func _match_number_unicode(ts *ThreadState, s *PyScannerObject, pystr Value, sta
 
 // scan_once_unicode returns the JSON term of pystr at idx, or raises
 // StopIteration(idx) when there is none.
-func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, idx int, next_idx_ptr *int) Value {
+func scan_once_unicode[T ucs](ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, pystr Value, str []T, idx int, next_idx_ptr *int) Value {
 	/* Read one JSON term (of any kind) from PyUnicode pystr.
 	   idx is the index of the first character of the term
 	   *next_idx_ptr is a return-by-reference index to the first character after
@@ -1609,13 +1708,9 @@ func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, p
 	   Returns a new PyObject representation of the term.
 	*/
 	var res Value
-	var str string
-	var kind int
 	var length int
 
-	str = asStr(pystr).data // PyUnicode_DATA(pystr)
-	kind = PyUnicode_KIND(asStr(pystr))
-	length = PyUnicode_GET_LENGTH(asStr(pystr))
+	length = len(str)
 
 	if idx < 0 {
 		PyErr_SetString(ts, PyExc_ValueError, "idx cannot be negative")
@@ -1626,7 +1721,7 @@ func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, p
 		return NULL
 	}
 
-	switch PyUnicode_READ(kind, str, idx) {
+	switch str[idx] {
 	case '"':
 		/* string */
 		return scanstring_unicode(ts, pystr, idx+1, int(s.strict), next_idx_ptr)
@@ -1636,7 +1731,7 @@ func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, p
 			"from a unicode string") != 0 {
 			return NULL
 		}
-		res = _parse_object_unicode(ts, s, memo, pystr, idx+1, next_idx_ptr)
+		res = _parse_object_unicode(ts, s, memo, pystr, str, idx+1, next_idx_ptr)
 		_Py_LeaveRecursiveCall(ts)
 		return res
 	case '[':
@@ -1645,62 +1740,62 @@ func scan_once_unicode(ts *ThreadState, s *PyScannerObject, memo *jsonKeyMemo, p
 			"from a unicode string") != 0 {
 			return NULL
 		}
-		res = _parse_array_unicode(ts, s, memo, pystr, idx+1, next_idx_ptr)
+		res = _parse_array_unicode(ts, s, memo, pystr, str, idx+1, next_idx_ptr)
 		_Py_LeaveRecursiveCall(ts)
 		return res
 	case 'n':
 		/* null */
-		if (idx+3 < length) && PyUnicode_READ(kind, str, idx+1) == 'u' && PyUnicode_READ(kind, str, idx+2) == 'l' && PyUnicode_READ(kind, str, idx+3) == 'l' {
+		if (idx+3 < length) && str[idx+1] == 'u' && str[idx+2] == 'l' && str[idx+3] == 'l' {
 			*next_idx_ptr = idx + 4
 			return Py_None
 		}
 	case 't':
 		/* true */
-		if (idx+3 < length) && PyUnicode_READ(kind, str, idx+1) == 'r' && PyUnicode_READ(kind, str, idx+2) == 'u' && PyUnicode_READ(kind, str, idx+3) == 'e' {
+		if (idx+3 < length) && str[idx+1] == 'r' && str[idx+2] == 'u' && str[idx+3] == 'e' {
 			*next_idx_ptr = idx + 4
 			return Py_True
 		}
 	case 'f':
 		/* false */
-		if (idx+4 < length) && PyUnicode_READ(kind, str, idx+1) == 'a' &&
-			PyUnicode_READ(kind, str, idx+2) == 'l' &&
-			PyUnicode_READ(kind, str, idx+3) == 's' &&
-			PyUnicode_READ(kind, str, idx+4) == 'e' {
+		if (idx+4 < length) && str[idx+1] == 'a' &&
+			str[idx+2] == 'l' &&
+			str[idx+3] == 's' &&
+			str[idx+4] == 'e' {
 			*next_idx_ptr = idx + 5
 			return Py_False
 		}
 	case 'N':
 		/* NaN */
-		if (idx+2 < length) && PyUnicode_READ(kind, str, idx+1) == 'a' &&
-			PyUnicode_READ(kind, str, idx+2) == 'N' {
+		if (idx+2 < length) && str[idx+1] == 'a' &&
+			str[idx+2] == 'N' {
 			return _parse_constant(ts, s, "NaN", idx, next_idx_ptr)
 		}
 	case 'I':
 		/* Infinity */
-		if (idx+7 < length) && PyUnicode_READ(kind, str, idx+1) == 'n' &&
-			PyUnicode_READ(kind, str, idx+2) == 'f' &&
-			PyUnicode_READ(kind, str, idx+3) == 'i' &&
-			PyUnicode_READ(kind, str, idx+4) == 'n' &&
-			PyUnicode_READ(kind, str, idx+5) == 'i' &&
-			PyUnicode_READ(kind, str, idx+6) == 't' &&
-			PyUnicode_READ(kind, str, idx+7) == 'y' {
+		if (idx+7 < length) && str[idx+1] == 'n' &&
+			str[idx+2] == 'f' &&
+			str[idx+3] == 'i' &&
+			str[idx+4] == 'n' &&
+			str[idx+5] == 'i' &&
+			str[idx+6] == 't' &&
+			str[idx+7] == 'y' {
 			return _parse_constant(ts, s, "Infinity", idx, next_idx_ptr)
 		}
 	case '-':
 		/* -Infinity */
-		if (idx+8 < length) && PyUnicode_READ(kind, str, idx+1) == 'I' &&
-			PyUnicode_READ(kind, str, idx+2) == 'n' &&
-			PyUnicode_READ(kind, str, idx+3) == 'f' &&
-			PyUnicode_READ(kind, str, idx+4) == 'i' &&
-			PyUnicode_READ(kind, str, idx+5) == 'n' &&
-			PyUnicode_READ(kind, str, idx+6) == 'i' &&
-			PyUnicode_READ(kind, str, idx+7) == 't' &&
-			PyUnicode_READ(kind, str, idx+8) == 'y' {
+		if (idx+8 < length) && str[idx+1] == 'I' &&
+			str[idx+2] == 'n' &&
+			str[idx+3] == 'f' &&
+			str[idx+4] == 'i' &&
+			str[idx+5] == 'n' &&
+			str[idx+6] == 'i' &&
+			str[idx+7] == 't' &&
+			str[idx+8] == 'y' {
 			return _parse_constant(ts, s, "-Infinity", idx, next_idx_ptr)
 		}
 	}
 	/* Didn't find a string, object, array, or named constant. Look for a number. */
-	return _match_number_unicode(ts, s, pystr, idx, next_idx_ptr)
+	return _match_number_unicode(ts, s, pystr, str, idx, next_idx_ptr)
 }
 
 // scanner_call is the tp_call of _json.Scanner: scan_once(string, idx)
@@ -1742,7 +1837,15 @@ func scanner_call_impl(ts *ThreadState, self *PyScannerObject, pystr Value, idx 
 		room = &jsonRoom{make([]*StrObject, 0, 32), make([]Value, 0, 128)}
 	}
 	memo := jsonKeyMemo{seen: room.seen, pairs: room.pairs}
-	rval := scan_once_unicode(ts, self, &memo, pystr, idx, &next_idx)
+	var rval Value
+	switch u := asStr(pystr); PyUnicode_KIND(u) {
+	case PyUnicode_1BYTE_KIND:
+		rval = scan_once_unicode(ts, self, &memo, pystr, PyUnicode_1BYTE_DATA(u), idx, &next_idx)
+	case PyUnicode_2BYTE_KIND:
+		rval = scan_once_unicode(ts, self, &memo, pystr, PyUnicode_2BYTE_DATA(u), idx, &next_idx)
+	default:
+		rval = scan_once_unicode(ts, self, &memo, pystr, PyUnicode_4BYTE_DATA(u), idx, &next_idx)
+	}
 	if cap(memo.pairs) <= jsonSeenMost {
 		clear(memo.seen)
 		clear(memo.pairs) // what an error left; jsonStorePairs clears the rest
@@ -2026,7 +2129,9 @@ func encoder_call_impl(ts *ThreadState, self *PyEncoderObject, obj Value, indent
 		}
 	}
 	indent_level = 0
-	if encoder_listencode_obj(ts, self, writer, obj, indent_level, indent_cache) != 0 {
+	st := new(jsonActive)
+	if encoder_listencode_obj(ts, self, writer, st, obj, indent_level, indent_cache) != 0 {
+		st.flushRaised(ts, self)
 		PyUnicodeWriter_Discard(writer)
 		return NULL
 	}
@@ -2076,11 +2181,14 @@ func _encoded_const(ts *ThreadState, obj Value) Value {
 }
 
 // encoder_encode_float returns the JSON text of the float obj.
-func encoder_encode_float(ts *ThreadState, s *PyEncoderObject, obj Value) Value {
+func encoder_encode_float(ts *ThreadState, s *PyEncoderObject, st *jsonActive, obj Value) Value {
 	/* Return the JSON representation of a PyFloat. */
 	i := PyFloat_AS_DOUBLE(obj)
 	if !isfinite(i) {
 		if s.allow_nan == 0 {
+			if st.flush(ts, s) != 0 {
+				return NULL
+			}
 			PyErr_Format(
 				ts, PyExc_ValueError,
 				"Out of range float values are not JSON compliant: %R",
@@ -2102,12 +2210,15 @@ func encoder_encode_float(ts *ThreadState, s *PyEncoderObject, obj Value) Value 
 // encoder_write_string writes the JSON text of the str obj, made by the
 // encoder, to writer: C's encoder_encode_string and _steal_accumulate, as
 // CPython's main branch has them in one function (see the header).
-func encoder_write_string(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, obj Value) int {
+func encoder_write_string(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, st *jsonActive, obj Value) int {
 	/* Return the JSON representation of a string */
 	var encoded Value
 
 	if s.fast_encode != nil {
 		return s.fast_encode(ts, writer, obj)
+	}
+	if st.flush(ts, s) != 0 {
+		return -1
 	}
 	encoded = PyObject_CallOneArg(ts, s.encoder, obj)
 	if encoded.IsNULL() {
@@ -2131,8 +2242,142 @@ func _steal_accumulate(ts *ThreadState, writer *PyUnicodeWriter, stolen Value) i
 	return rval
 }
 
+// jsonActive holds the containers that one call of an encoder is writing, up to a
+// depth of 16. orochi: C has the ids of all of them in the dict markers. Those here
+// come into it only where something can see that: before code of the program runs,
+// before a container below the 16, and when the call fails.
+type jsonActive struct {
+	objs [16]*Object
+	n    int
+	kept int // objs[:kept] are in markers too
+}
+
+// enter notes that the container v is being written, and raises ValueError when it
+// is already. inside says that leave takes the note back; else the caller deletes
+// the key ident of markers.
+func (a *jsonActive) enter(ts *ThreadState, s *PyEncoderObject, v Value) (ident Value, inside, ok bool) {
+	for _, o := range a.objs[a.kept:a.n] {
+		if o == v.O {
+			PyErr_SetString(ts, PyExc_ValueError, "Circular reference detected")
+			return NULL, false, false
+		}
+	}
+	if a.n < len(a.objs) && PyDict_CheckExact(s.markers) && asDict(s.markers).maUsed == 0 {
+		a.objs[a.n] = v.O
+		a.n++
+		return NULL, true, true
+	}
+	if a.flush(ts, s) != 0 {
+		return NULL, false, false
+	}
+	ident = builtin_id_of(v) // PyLong_FromVoidPtr(v)
+	if ident.IsNULL() {
+		return NULL, false, false
+	}
+	if has_key := PyDict_Contains(ts, s.markers, ident); has_key != 0 {
+		if has_key != -1 {
+			PyErr_SetString(ts, PyExc_ValueError, "Circular reference detected")
+		}
+		return NULL, false, false
+	}
+	return ident, false, PyDict_SetItem(ts, s.markers, ident, v) == 0
+}
+
+// leave takes back the note of the last enter that returned inside.
+func (a *jsonActive) leave(ts *ThreadState, s *PyEncoderObject) int {
+	a.n--
+	o := a.objs[a.n]
+	a.objs[a.n] = nil
+	if a.kept > a.n {
+		a.kept = a.n
+		return PyDict_DelItem(ts, s.markers, builtin_id_of(valueOf(o)))
+	}
+	return 0
+}
+
+// flush puts the containers of a into markers, where the code of the program that
+// runs next finds them.
+func (a *jsonActive) flush(ts *ThreadState, s *PyEncoderObject) int {
+	for ; a.kept < a.n; a.kept++ {
+		v := valueOf(a.objs[a.kept])
+		if PyDict_SetItem(ts, s.markers, builtin_id_of(v), v) != 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
+// flushRaised is flush where an exception is set, which stays the one that is set.
+func (a *jsonActive) flushRaised(ts *ThreadState, s *PyEncoderObject) {
+	if a.kept < a.n {
+		exc := PyErr_GetRaisedException(ts)
+		if a.flush(ts, s) != 0 {
+			PyErr_Clear(ts)
+		}
+		PyErr_SetRaisedException(ts, exc)
+	}
+}
+
+// jsonWriteInt writes the decimal digits of n.
+func jsonWriteInt(ts *ThreadState, writer *PyUnicodeWriter, n int64) int {
+	var buf [24]byte
+	return jsonWriteBytes(ts, writer, strconv.AppendInt(buf[:0], n, 10))
+}
+
+// jsonWriteFloat writes the repr of x, whose absolute value is at least 1e-4 and
+// below 1e16: repr has no exponent there.
+func jsonWriteFloat(ts *ThreadState, writer *PyUnicodeWriter, x float64) int {
+	var buf [40]byte
+	b := strconv.AppendFloat(buf[:0], x, 'f', -1, 64)
+	if bytes.IndexByte(b, '.') < 0 {
+		b = append(b, '.', '0')
+	}
+	return jsonWriteBytes(ts, writer, b)
+}
+
+// jsonWriteBytes writes the ASCII characters b.
+func jsonWriteBytes(ts *ThreadState, writer *PyUnicodeWriter, b []byte) int {
+	if _PyUnicodeWriter_Prepare(ts, writer, len(b), 127) < 0 {
+		return -1
+	}
+	if writer.kind == PyUnicode_1BYTE_KIND {
+		copy(writer.data[writer.pos:writer.pos+len(b)], b)
+		writer.pos += len(b)
+		return 0
+	}
+	return _PyUnicodeWriter_WriteASCIIString(ts, writer, string(b))
+}
+
+// jsonWritePlainKey writes the separator sep, unless first is set, the key in
+// quotes and the separator ksep, when they are ASCII, nothing in the key has to be
+// escaped and the buffer has the room. Else it writes nothing and returns false.
+func jsonWritePlainKey(writer *PyUnicodeWriter, key, sep, ksep *StrObject, first bool) bool {
+	k, a, b := key.data, sep.data, ksep.data
+	if first {
+		a = ""
+	}
+	n := len(a) + len(k) + len(b) + 2
+	if writer.kind != PyUnicode_1BYTE_KIND || n > writer.size-writer.pos || !key.ascii || !sep.ascii || !ksep.ascii || len(a) > 2 || len(b) > 2 || !jsonPlain(k) {
+		return false
+	}
+	out := writer.data[writer.pos : writer.pos+n]
+	if len(a) != 0 {
+		out[0], out[len(a)-1] = a[0], a[len(a)-1]
+		out = out[len(a):]
+	}
+	out[0] = '"'
+	copy(out[1:], k)
+	out = out[1+len(k):]
+	out[0] = '"'
+	if len(b) != 0 {
+		out[1], out[len(b)] = b[0], b[len(b)-1]
+	}
+	writer.pos += n
+	return true
+}
+
 // encoder_listencode_obj writes the JSON text of obj.
-func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter,
+func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, st *jsonActive,
 	obj Value,
 	indent_level int, indent_cache Value) int {
 	/* Encode Python object obj to a JSON term */
@@ -2146,7 +2391,9 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 	} else if Is(obj, Py_False) {
 		return PyUnicodeWriter_WriteASCII(ts, writer, "false")
 	} else if PyUnicode_Check(obj) {
-		return encoder_write_string(ts, s, writer, obj)
+		return encoder_write_string(ts, s, writer, st, obj)
+	} else if obj.isSmallInt() {
+		return jsonWriteInt(ts, writer, obj.smallInt())
 	} else if PyLong_Check(obj) {
 		if PyLong_CheckExact(obj) {
 			// Fast-path for exact integers
@@ -2158,7 +2405,10 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 		}
 		return _steal_accumulate(ts, writer, encoded)
 	} else if PyFloat_Check(obj) {
-		encoded := encoder_encode_float(ts, s, obj)
+		if x := math.Abs(PyFloat_AS_DOUBLE(obj)); x >= 1e-4 && x < 1e16 {
+			return jsonWriteFloat(ts, writer, PyFloat_AS_DOUBLE(obj))
+		}
+		encoded := encoder_encode_float(ts, s, st, obj)
 		if encoded.IsNULL() {
 			return -1
 		}
@@ -2167,18 +2417,21 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 		if _Py_CheckVisit(ts) || _Py_EnterRecursiveCallTstate(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
-		rv = encoder_listencode_list(ts, s, writer, obj, indent_level, indent_cache)
+		rv = encoder_listencode_list(ts, s, writer, st, obj, indent_level, indent_cache)
 		_Py_LeaveRecursiveCall(ts)
 		return rv
 	} else if PyAnyDict_Check(obj) {
 		if _Py_CheckVisit(ts) || _Py_EnterRecursiveCallTstate(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
-		rv = encoder_listencode_dict(ts, s, writer, obj, indent_level, indent_cache)
+		rv = encoder_listencode_dict(ts, s, writer, st, obj, indent_level, indent_cache)
 		_Py_LeaveRecursiveCall(ts)
 		return rv
 	} else {
 		var ident Value
+		if st.flush(ts, s) != 0 { // before the marker of obj and the call of default
+			return -1
+		}
 		if !Is(s.markers, Py_None) {
 			var has_key int
 			ident = builtin_id_of(obj) // PyLong_FromVoidPtr(obj)
@@ -2204,7 +2457,7 @@ func encoder_listencode_obj(ts *ThreadState, s *PyEncoderObject, writer *PyUnico
 		if _Py_CheckVisit(ts) || _Py_EnterRecursiveCallTstate(ts, " while encoding a JSON object") != 0 {
 			return -1
 		}
-		rv = encoder_listencode_obj(ts, s, writer, newobj, indent_level, indent_cache)
+		rv = encoder_listencode_obj(ts, s, writer, st, newobj, indent_level, indent_cache)
 		_Py_LeaveRecursiveCall(ts)
 
 		if rv != 0 {
@@ -2237,7 +2490,7 @@ func jsonWriteSeparator(ts *ThreadState, writer *PyUnicodeWriter, sep Value) int
 
 // encoder_encode_key_value writes the item key: value of the dict dct,
 // after the item separator or, for the first item, the indent.
-func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, first *bool,
+func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, st *jsonActive, first *bool,
 	dct Value, key Value, value Value,
 	indent_level int, indent_cache Value,
 	item_separator Value) int {
@@ -2245,9 +2498,13 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 	var rv int
 
 	if PyUnicode_Check(key) {
+		if (!*first || Is(s.indent, Py_None)) && s.fast_encode != nil && jsonWritePlainKey(writer, asStr(key), asStr(item_separator), asStr(s.key_separator), *first) {
+			*first = false
+			goto value
+		}
 		keystr = key
 	} else if PyFloat_Check(key) {
-		keystr = encoder_encode_float(ts, s, key)
+		keystr = encoder_encode_float(ts, s, st, key)
 	} else if Is(key, Py_True) || Is(key, Py_False) || Is(key, Py_None) {
 		/* This must come before the PyLong_Check because
 		   True and False are also 1 and 0.*/
@@ -2280,7 +2537,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 		}
 	}
 
-	rv = encoder_write_string(ts, s, writer, keystr)
+	rv = encoder_write_string(ts, s, writer, st, keystr)
 
 	if rv < 0 {
 		return -1
@@ -2288,7 +2545,9 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 	if jsonWriteSeparator(ts, writer, s.key_separator) < 0 {
 		return -1
 	}
-	if encoder_listencode_obj(ts, s, writer, value, indent_level, indent_cache) < 0 {
+value:
+	if encoder_listencode_obj(ts, s, writer, st, value, indent_level, indent_cache) < 0 {
+		st.flushRaised(ts, s) // the note has the repr of key
 		_PyErr_FormatNote(ts, "when serializing %T item %R", dct, key)
 		return -1
 	}
@@ -2296,7 +2555,7 @@ func encoder_encode_key_value(ts *ThreadState, s *PyEncoderObject, writer *PyUni
 }
 
 // encoder_listencode_dict writes the JSON object of the dict dct.
-func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter,
+func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, st *jsonActive,
 	dct Value,
 	indent_level int, indent_cache Value) int {
 	/* Encode Python dict dct a JSON term */
@@ -2314,20 +2573,10 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		return PyUnicodeWriter_WriteASCII(ts, writer, "{}")
 	}
 
+	inside := false // in st, and not in markers
 	if !Is(s.markers, Py_None) {
-		var has_key int
-		ident = builtin_id_of(dct) // PyLong_FromVoidPtr(dct)
-		if ident.IsNULL() {
-			goto bail
-		}
-		has_key = PyDict_Contains(ts, s.markers, ident)
-		if has_key != 0 {
-			if has_key != -1 {
-				PyErr_SetString(ts, PyExc_ValueError, "Circular reference detected")
-			}
-			goto bail
-		}
-		if PyDict_SetItem(ts, s.markers, ident, dct) != 0 {
+		var ok bool
+		if ident, inside, ok = st.enter(ts, s, dct); !ok {
 			goto bail
 		}
 	}
@@ -2346,6 +2595,9 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 	}
 
 	if s.sort_keys != 0 || !PyAnyDict_CheckExact(dct) {
+		if st.flush(ts, s) != 0 {
+			goto bail
+		}
 		items = PyMapping_Items(ts, dct)
 		if items.IsNULL() || (s.sort_keys != 0 && PyList_Sort(ts, items) < 0) {
 			goto bail
@@ -2363,7 +2615,7 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 
 			key = PyTuple_GET_ITEM(asTuple(item), 0)
 			value = PyTuple_GET_ITEM(asTuple(item), 1)
-			if encoder_encode_key_value(ts, s, writer, &first, dct, key, value,
+			if encoder_encode_key_value(ts, s, writer, st, &first, dct, key, value,
 				indent_level, indent_cache,
 				separator) < 0 {
 				goto bail
@@ -2375,7 +2627,7 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		for key, value, pos := dictNextItem(asDict(dct), 0); pos >= 0; key, value, pos = dictNextItem(asDict(dct), pos) {
 			// gh-142831: encoder_encode_key_value() can invoke user code
 			// that mutates the dict, invalidating these borrowed refs.
-			if encoder_encode_key_value(ts, s, writer, &first, dct, key, value,
+			if encoder_encode_key_value(ts, s, writer, st, &first, dct, key, value,
 				indent_level, indent_cache,
 				separator) < 0 {
 				goto bail
@@ -2383,7 +2635,11 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		}
 	}
 
-	if !ident.IsNULL() {
+	if inside {
+		if st.leave(ts, s) != 0 {
+			goto bail
+		}
+	} else if !ident.IsNULL() {
 		if PyDict_DelItem(ts, s.markers, ident) != 0 {
 			goto bail
 		}
@@ -2406,7 +2662,7 @@ bail:
 }
 
 // encoder_listencode_list writes the JSON array of the list or tuple seq.
-func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter,
+func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, st *jsonActive,
 	seq Value,
 	indent_level int, indent_cache Value) int {
 	var ident Value
@@ -2415,6 +2671,9 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 	var separator Value
 
 	ident = NULL
+	if !PyList_CheckExact(seq) && !PyTuple_CheckExact(seq) && st.flush(ts, s) != 0 { // before its __iter__
+		return -1
+	}
 	s_fast = PySequence_Fast(ts, seq, "encoder_listencode_list needs a sequence")
 	if s_fast.IsNULL() {
 		return -1
@@ -2423,20 +2682,10 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		return PyUnicodeWriter_WriteASCII(ts, writer, "[]")
 	}
 
+	inside := false // in st, and not in markers
 	if !Is(s.markers, Py_None) {
-		var has_key int
-		ident = builtin_id_of(seq) // PyLong_FromVoidPtr(seq)
-		if ident.IsNULL() {
-			goto bail
-		}
-		has_key = PyDict_Contains(ts, s.markers, ident)
-		if has_key != 0 {
-			if has_key != -1 {
-				PyErr_SetString(ts, PyExc_ValueError, "Circular reference detected")
-			}
-			goto bail
-		}
-		if PyDict_SetItem(ts, s.markers, ident, seq) != 0 {
+		var ok bool
+		if ident, inside, ok = st.enter(ts, s, seq); !ok {
 			goto bail
 		}
 	}
@@ -2465,12 +2714,16 @@ func encoder_listencode_list(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 				goto bail
 			}
 		}
-		if encoder_listencode_obj(ts, s, writer, obj, indent_level, indent_cache) != 0 {
+		if encoder_listencode_obj(ts, s, writer, st, obj, indent_level, indent_cache) != 0 {
 			_PyErr_FormatNote(ts, "when serializing %T item %zd", seq, i)
 			goto bail
 		}
 	}
-	if !ident.IsNULL() {
+	if inside {
+		if st.leave(ts, s) != 0 {
+			goto bail
+		}
+	} else if !ident.IsNULL() {
 		if PyDict_DelItem(ts, s.markers, ident) != 0 {
 			goto bail
 		}

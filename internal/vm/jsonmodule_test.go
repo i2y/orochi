@@ -15,6 +15,9 @@
 package vm
 
 import (
+	"fmt"
+	"math"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -1637,3 +1640,204 @@ print(sys.modules.get('json.decoder') is not None)
 `)
 	}
 }
+
+// TestJsonEncodeMarkersSeen checks what the code of a program finds in the markers
+// where the encoder calls it: the containers being encoded, in their order, also
+// those deeper than jsonActive has room for, and after an error.
+func TestJsonEncodeMarkersSeen(t *testing.T) {
+	checkJsonProgram(t, `markers = {}
+seen = []
+def census():
+    assert all(k == id(v) for k, v in markers.items())
+    return [type(v).__name__ for v in markers.values()]
+def go(o, default=None, seps=(':', ','), sort=False, nan=True, encoder=_json.encode_basestring_ascii):
+    global markers
+    markers = {}
+    seen.clear()
+    enc = _json.make_encoder(markers, default, encoder, None, *seps, sort, False, nan)
+    try:
+        r = enc(o, 0)
+    except Exception as e:
+        r = type(e).__name__, None if isinstance(e, KeyError) else str(e), getattr(e, '__notes__', None)
+    print(r, seen, census())
+def note(name):
+    seen.append((name, census()))
+
+class List(list):
+    def __iter__(self): note('iter'); return iter([1, []])
+class Float(float):
+    def __repr__(self): note('repr'); return 'F'
+class Key(str):
+    def __repr__(self): note('key'); return 'K'
+    def __lt__(self, other): note('lt'); return str.__lt__(self, other)
+class Sep(str):
+    def __str__(self): note('sep'); return '<%s>' % str.__str__(self)
+class Dict(dict):
+    def items(self): note('items'); return [('q', [1])]
+go([{'a': (List([9]),)}, [2]])
+go([{'a': Float('nan')}], nan=False)
+go([[Float('inf')]], nan=False)
+go({'a': {Float('nan'): 1}}, nan=False)
+go([{Key('a'): object()}], lambda o: 1 / 0)
+go([{Key('a'): {1}}])
+ring = {}
+ring[Key('a')] = ring
+go([ring])
+go([[Key('b'), {Key('b'): 1, Key('a'): [2]}]], sort=True)
+go([Dict(a=1), Dict(b=2)])
+go([{'a': [1, 2], 'b': 3}], seps=(Sep(':'), Sep(',')))
+go([{'k%d' % i: i for i in range(30)}], seps=(Sep(':'), Sep(',')))
+go([{'a': ['b']}, 'c'], encoder=lambda s: note('encoder') or repr(s))
+
+# Deeper than 16 containers.
+for depth in (15, 16, 17, 18, 40):
+    o = object()
+    for i in range(depth):
+        o = [o] if i % 2 else {'k': o}
+    go(o, lambda o: note('default') or 1)
+    go([o, o], lambda o: note('default') or [[]])
+    ring = inner = []
+    for i in range(depth):
+        inner = [inner] if i % 2 else (inner, 1)
+    ring.append(inner)
+    go(ring)
+    go(inner)
+    same = [1]
+    for i in range(depth):
+        same = [same, same] if i < 5 else [same]
+    go(same)
+
+# default clears the markers, and returns a container that is being encoded.
+n = 0
+def clearing(o):
+    global n
+    n += 1
+    markers.clear()
+    return c if n < 3 else 0
+c = [object()]
+go([c], clearing)
+print(n)
+def adding(o):
+    markers.update({id(x): x for x in (extra, c)})
+    return 1
+extra = [3]
+go([object(), extra], adding)
+def removing(o):
+    del markers[id(c)]
+    return [c] if len(seen) < 3 and not note('removing') else 1
+go(c, removing)
+
+# default calls the encoder that runs.
+def nested(o):
+    note('nested')
+    return enc([[1], {'a': 2.5}], 0)[0] if o is not c[0] else enc(c, 0)
+enc = _json.make_encoder({}, nested, _json.encode_basestring_ascii, None, ':', ',', False, False, True)
+markers = enc.markers
+seen.clear()
+show(enc, [[object()], {'b': object()}], 0)
+show(enc, [c], 0)
+print(seen, census())
+`)
+}
+
+// TestJsonEncodeNotASCII checks strs with the characters that a JSON string has to
+// escape at each place, in strs of every width and of lengths around eight bytes.
+func TestJsonEncodeNotASCII(t *testing.T) {
+	checkJsonProgram(t, `import hashlib
+h = hashlib.sha256()
+marks = ['', '"', '\\', '\x1f', '\x00', '\n', '\x7f', '\x80', ' ', '!', '#', '[', ']', '\u0122', '\u225c', '\u2200', '\u1f00', '\U00012222', '\U0010005c', '\ud800']
+for fill in 'a', '\xe9', '\u65e5', '\u4e2d', '\U0001f600':
+    for n in range(0, 20):
+        for mark in marks:
+            for i in range(n + 1):
+                s = fill * i + mark + fill * (n - i)
+                for x in s, [s, 'z'], {s: s}, {'a' * 30: 1, s: 2}, ['\u65e5', s], ['\xe9', {s: 1.5}]:
+                    for ascii_only in True, False:
+                        r = dumps(x, ensure_ascii=ascii_only)
+                        h.update(r.encode('utf-8', 'surrogatepass'))
+                        assert len(s) < 3 or loads(r) == x
+    print(ascii(fill), h.hexdigest())
+print(ascii(dumps(marks)), ascii(dumps(marks, ensure_ascii=False)))
+# Characters of two bytes that are ASCII, also in the separators.
+for sep in ',', '\u4e2d', '\xe9', '', 'abc', '\U0001f600':
+    for ksep in ':', '\u4e2d', '\xe9', '', 'abc', '\U0001f600':
+        print(ascii(dumps([{'a' * 30: 1, 'b': [2, 3], '\u4e2d': 4, 'c': {}}] * 2, separators=(sep, ksep))))
+`)
+}
+
+// TestJsonNumbers checks numbers on both sides of the bounds of the fast paths of
+// the encoder and the scanner.
+func TestJsonNumbers(t *testing.T) {
+	checkJsonProgram(t, `import math
+for x in (0.0, -0.0, 1.0, -1.5, 0.1, 1e-4, 1e16, 1e15, 9007199254740992.0, 9007199254740993.0, 123456789012345.67,
+          5e-324, 1.7976931348623157e308, 1e22, 1e23, 0.30000000000000004, 2.5e-05):
+    print(dumps([x, -x, math.nextafter(x, math.inf), math.nextafter(x, -math.inf)]))
+print(dumps([0, -1, 2**62, -2**62, 2**63 - 1, -2**63, 2**63, 2**64, 10**30, True, False]))
+print(dumps(['\u65e5', 1.5, 12, -0.25], ensure_ascii=False).encode('utf-8'))
+texts = '''0 -0 0.0 -0.0 0.5 -0.5 00 01 01.5 -01.5 . .5 1. -1. - -. 1.5.5 1.e5 1.5e 1.5e+ 1.5e3 1.5E-3 1.5x 1..5 0.1e1
+9007199254740992.0 9007199254740993.0 900719925474099.2 900719925474099.3 9.007199254740992 9.007199254740993
+0.000000000000000001 0.0000000000000000001 0.00000000000000000000000000001 123456789.123456789 1234567890.123456789
+0.9007199254740991 0.12345678901234567 0.123456789012345678 1.0000000000000000000000001 100000000000000000.5
+1844674407370955161.7 184467440737095516.17 99999999999999999.9 999999999999999999.9 18446744073709551615.5 18446744073709551616.5 1.5\uff11 1\u0665'''.split()
+for s in texts:
+    for u in s, '[%s]' % s, '[%s,1]' % s, '{"a":%s}' % s, '["\u65e5",%s]' % s, '["\U0001f600",%s ]' % s:
+        show(loads, u)
+    show(loads, '[%s]' % s, parse_float=str)
+    show(loads, '[%s]' % s, parse_int=str)
+    show(Decoder().raw_decode, 'x%s' % s, 1)
+`)
+}
+
+// TestJsonShortFloats compares the direct ways of a float to and from its text with
+// repr and float(), at the powers of 2 and 10 and their neighbours and at random.
+func TestJsonShortFloats(t *testing.T) {
+	ts := newTestThreadState(t)
+	var writer *PyUnicodeWriter
+	check := func(x float64) {
+		if a := math.Abs(x); !(a >= 1e-4 && a < 1e16) {
+			return
+		}
+		want := asStr(float_repr(ts, MakeFloat(x))).data
+		writer = PyUnicodeWriter_Create(ts, 0)
+		if jsonWriteFloat(ts, writer, x) != 0 {
+			t.Fatal(formatExceptionForPanic(ts))
+		}
+		if got := asStr(PyUnicodeWriter_Finish(ts, writer)).data; got != want {
+			t.Errorf("jsonWriteFloat of %x: %s, want %s", x, got, want)
+		}
+		if got, end := jsonShortFloat(want, 0); end != 0 && (end != len(want) || got != x) {
+			t.Errorf("jsonShortFloat(%q) = %x, %d, want %x", want, got, end, x)
+		}
+	}
+	around := func(x float64) {
+		up, down := x, x
+		for range 50 {
+			check(up)
+			check(-down)
+			up, down = math.Nextafter(up, math.Inf(1)), math.Nextafter(down, 0)
+		}
+	}
+	for e := -14; e <= 54; e++ {
+		around(math.Ldexp(1, e))
+	}
+	for e := -4; e <= 16; e++ {
+		around(math.Pow10(e))
+	}
+	random := rand.New(rand.NewPCG(1, 2))
+	for range jsonShortFloatRuns {
+		check(math.Ldexp(1+random.Float64(), random.IntN(68)-14))
+		// A text with at most 18 digits.
+		digits, fraction := 2+random.IntN(17), 0
+		n := random.Int64N(int64(math.Pow10(digits)))
+		fraction = 1 + random.IntN(digits-1)
+		p := int64(math.Pow10(fraction))
+		s := fmt.Sprintf("%d.%0*d", n/p, fraction, n%p)
+		want := PyOS_string_to_double(ts, s, nil, nil)
+		if got, end := jsonShortFloat(s+",", 0); end == 0 && n <= 1<<53 || end != 0 && (end != len(s) || got != want) {
+			t.Errorf("jsonShortFloat(%q) = %x, %d, want %x", s, got, end, want)
+		}
+	}
+}
+
+// jsonShortFloatRuns is how many random floats TestJsonShortFloats takes.
+var jsonShortFloatRuns = 100000
