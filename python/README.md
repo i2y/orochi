@@ -84,7 +84,7 @@ $ uvx --from orochi-sandbox orochi --mcp         # a Python tool for MCP clients
 ## Know the limits
 
 - **Packages with compiled parts**, such as NumPy and pandas, cannot be imported. `r.hint` tells the model so.
-- **Systems:** macOS 13 or later and Linux, on x86-64 and ARM. There is no package for Windows.
+- **Systems:** macOS 13 or later on Apple silicon, and Linux on x86-64 and ARM. There is no package for Intel Macs or Windows.
 - **Memory:** a session takes about 40 MB. One more is kept ready for five minutes, so that the next `Sandbox` starts at once; `warm=0` turns that off.
 - **For code that may be hostile**, know what the sandbox covers and what it does not: [Running untrusted code](https://i2y.github.io/orochi/guide/safety/).
 - The package is new, and its interface may still change.

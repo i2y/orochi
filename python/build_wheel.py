@@ -21,7 +21,6 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(ROOT)
 TAGS = {
     "darwin/arm64": "macosx_13_0_arm64",
-    "darwin/amd64": "macosx_13_0_x86_64",
     "linux/arm64": "manylinux2014_aarch64.manylinux_2_17_aarch64.musllinux_1_1_aarch64",
     "linux/amd64": "manylinux2014_x86_64.manylinux_2_17_x86_64.musllinux_1_1_x86_64",
 }
