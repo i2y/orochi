@@ -22,6 +22,14 @@ $ orochi -VV
 Python 3.15.3 (orochi v0.23.0) [Go go1.27.5]
 ```
 
+Without Go, `pip` installs the same command, on macOS and Linux:
+
+```console
+$ pip install orochi-sandbox
+```
+
+With uv, `uvx --from orochi-sandbox orochi` runs it without an installation. The package is also [a sandbox for Python programs](../guide/python.md).
+
 !!! tip "One file, no dependencies"
     The binary needs nothing else on the machine it runs on. You can copy it to another computer of the same kind, a Mac to a Mac or a Linux machine to a Linux machine, and run it there.
 
