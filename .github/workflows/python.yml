@@ -41,7 +41,7 @@ jobs:
       - name: go vet
         run: go vet .
         working-directory: python/runtime
-      - run: python3 python/build_wheel.py linux/amd64 linux/arm64 darwin/arm64 darwin/amd64
+      - run: python3 python/build_wheel.py linux/amd64 linux/arm64 darwin/arm64
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels
@@ -57,7 +57,7 @@ jobs:
         os: [ubuntu-24.04, ubuntu-24.04-arm]
         python: ['3.10', '3.15']
         # GitHub often has no macOS machine for hours, so only a run by hand waits for them.
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"os":"macos-26","python":"3.14"},{"os":"macos-15-intel","python":"3.14"}]' || '[]') }}
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '[{"os":"macos-26","python":"3.14"}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
