@@ -1,6 +1,7 @@
 name: CI
 
-# No test reads the documentation, its site or the other workflows.
+# No test reads the documentation, its site or the other workflows. The Python
+# package has a workflow of its own.
 on:
   push:
     branches: [main]
@@ -9,6 +10,8 @@ on:
       - overrides/**
       - zensical.toml
       - '*.md'
+      - python/**
+      - .github/workflows/python.yml
       - .github/workflows/docs.yml
       - .github/workflows/release.yml
   pull_request:
@@ -17,6 +20,8 @@ on:
       - overrides/**
       - zensical.toml
       - '*.md'
+      - python/**
+      - .github/workflows/python.yml
       - .github/workflows/docs.yml
       - .github/workflows/release.yml
   # The tests on macOS. GitHub often has no such machine for hours, so a push does
