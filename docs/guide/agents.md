@@ -172,8 +172,6 @@ A run that raised an exception has an `exception` object, with its `type`, `mess
 
 A `Tool` can also set `MaxConcurrent` (the calls of that tool at once), and declare what its calls touch: `Mutating` and `Keys` keep a call that changes some state (a write) apart from the calls that touch the same keys, while calls that only read run together. The calls wait in the order that the code made them, so that a write is not starved by a stream of reads. A call that waits when the run ends is not made: the code is interrupted there.
 
-A program in Python has the same sandbox in the package [`orochi-sandbox`](python.md).
-
 ## Packages that are not there
 
 Models often reach for NumPy or pandas. orochi runs pure Python only, so `import pandas` fails with `ModuleNotFoundError`, as it would in a CPython without pandas. The `Result` then also carries a hint for the model:

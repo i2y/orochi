@@ -49,7 +49,7 @@ applications and databases, and the reference of the Go API. For AI agents,
 Eino, ADK Go, Genkit Go and four more: the model writes one Python program that
 calls the tools of the agent, and orochi runs it in the sandbox.
 
-    go install github.com/i2y/orochi/cmd/orochi@latest    # or: pip install orochi-sandbox
+    go install github.com/i2y/orochi/cmd/orochi@latest
     orochi app.py                   # run a program
     orochi --sandbox app.py         # with no file, host or secret but its own
 
@@ -59,15 +59,6 @@ calls the tools of the agent, and orochi runs it in the sandbox.
 
     go install github.com/i2y/orochi/cmd/orochi-build@latest
     orochi-build -with ./fastgeo -o orochi-geo    # orochi with an extension module in Go
-
-From Python, the package `orochi-sandbox` ([python/](python/README.md)) runs code
-that you do not trust, such as that of an AI agent, in the sandbox:
-
-```python
-import orochi_sandbox
-
-orochi_sandbox.run("sum(range(10))").value    # 45
-```
 
 From Go, this program defines a module of Go functions, runs Python that calls
 it, and reads a result back:
