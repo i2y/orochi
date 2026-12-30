@@ -131,6 +131,6 @@ The last line is the server for [MCP clients](mcp.md).
 
 ## Systems
 
-- **macOS** 13 or later and **Linux**, on x86-64 and ARM. There is no package for Windows.
+- **macOS** 13 or later on Apple silicon, and **Linux** on x86-64 and ARM. There is no package for Intel Macs or Windows.
 - The operating system confines the process of the code as well: with Landlock and seccomp on Linux, and with Seatbelt on macOS. On a system that cannot do it, such as a Linux kernel without Landlock, `OrochiError` says so. `confine=False` runs the code there with the checks of orochi alone.
 - Packages with compiled parts, such as NumPy and pandas, [cannot be imported](packages.md).
