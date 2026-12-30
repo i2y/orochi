@@ -1,0 +1,31 @@
+[build-system]
+requires = []
+build-backend = "build_wheel"
+backend-path = ["."]
+
+[project]
+name = "orochi-sandbox"
+version = "0.23.0"
+description = "Run Python code that you do not trust, such as the code of an AI agent, in a sandbox without containers"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+keywords = ["sandbox", "ai", "agents", "code-interpreter", "code-mode"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Topic :: Security",
+  "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://github.com/i2y/orochi"
+Documentation = "https://i2y.github.io/orochi/guide/python/"
+Issues = "https://github.com/i2y/orochi/issues"
+
+[project.scripts]
+orochi = "orochi_sandbox.__main__:orochi"
+orochi-sandbox = "orochi_sandbox.__main__:sandbox"

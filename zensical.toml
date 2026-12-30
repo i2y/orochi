@@ -30,6 +30,7 @@ nav = [
     { "Running untrusted code" = "guide/safety.md" },
     { "A malicious package" = "guide/malicious-package.md" },
     { "Running code from AI agents" = "guide/agents.md" },
+    { "Use from Python" = "guide/python.md" },
     { "Agent frameworks" = "guide/frameworks.md" },
     { "Code mode for agents: orochi-codemode" = "https://i2y.github.io/orochi-codemode/" },
     { "Use from MCP clients" = "guide/mcp.md" },

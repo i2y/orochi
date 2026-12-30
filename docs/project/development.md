@@ -90,6 +90,18 @@ Both build the CPython 3.15.3 that the tests compare with (`tools/build-cpython.
 
 It also checks formatting and runs `go vet` for Linux, macOS and Windows, and vets and loads the C API test modules. It also builds the command for linux/arm64, darwin/amd64 and windows/amd64.
 
+## The Python package
+
+`python/` has the package [`orochi-sandbox`](../guide/python.md): the client in Python, and `python/runtime`, a Go module of its own that is built from a released version of orochi.
+
+```console
+$ python3 python/build_wheel.py                  # the wheel for this system, in python/dist
+$ python3 -m venv .cache/venv && .cache/venv/bin/pip install python/dist/*.whl
+$ .cache/venv/bin/python -m unittest discover -s python/tests
+```
+
+After a release of orochi, raise the version in `python/runtime/go.mod` (`go get github.com/i2y/orochi@vX.Y.Z` there) and in `python/pyproject.toml`; a repair of the package alone is `X.Y.Z.post1`. Then `gh workflow run python.yml -f publish=true` builds the wheels, tests them on Linux and macOS, and publishes them on PyPI.
+
 ## Measuring performance
 
 ```console
