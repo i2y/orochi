@@ -14,6 +14,7 @@ import (
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyimports"
 )
 
 // The flags of a code object (CPython's CO_*), and of its localsplus.
@@ -37,7 +38,7 @@ const (
 // judges every def of it. The error is the SyntaxError (or other
 // exception) of the parser or the compiler.
 func Pick(filename string, src []byte) (*Report, error) {
-	m, code, err := compileModuleSource(filename, src, nil)
+	m, code, err := pyimports.Compile(filename, src, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +49,7 @@ func Pick(filename string, src []byte) (*Report, error) {
 // where the interpreter's own code does so much of it that the interpreter is
 // faster. For tests.
 func PickEvery(filename string, src []byte) (*Report, error) {
-	m, code, err := compileModuleSource(filename, src, nil)
+	m, code, err := pyimports.Compile(filename, src, nil)
 	if err != nil {
 		return nil, err
 	}

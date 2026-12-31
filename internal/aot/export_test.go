@@ -6,6 +6,7 @@ import (
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyimports"
 )
 
 // BoundArgs returns a function that says where bindArgs gets the values of
@@ -13,7 +14,7 @@ import (
 // the keywords kwnames, as bindingProgram prints what a call gives them, or
 // "error".
 func BoundArgs(src string) (func(npos int, kwnames []string) (string, error), error) {
-	m, code, err := compileModuleSource("sig.py", []byte(src), nil)
+	m, code, err := pyimports.Compile("sig.py", []byte(src), nil)
 	if err != nil {
 		return nil, err
 	}

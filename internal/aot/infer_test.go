@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyimports"
 )
 
 // analyzed returns the unit of the module src after the fixed point.
 func analyzed(t *testing.T, filename string, src []byte) *pickUnit {
 	t.Helper()
-	m, code, err := compileModuleSource(filename, src, nil)
+	m, code, err := pyimports.Compile(filename, src, nil)
 	if err != nil {
 		t.Fatalf("%s: %v", filename, err)
 	}

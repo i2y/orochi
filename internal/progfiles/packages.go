@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/i2y/orochi/internal/aot"
+	"github.com/i2y/orochi/internal/pyimports"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/version"
 )
@@ -300,7 +300,7 @@ func importedGoPackages(files []stdlibzip.File) []*GoPackage {
 					return false
 				}
 			}
-			return strings.HasSuffix(f.Name, ".py") && aot.ImportsModule(f.Name, f.Data, p.Name)
+			return strings.HasSuffix(f.Name, ".py") && pyimports.Imports(f.Name, f.Data, p.Name)
 		}) {
 			found = append(found, p)
 		}

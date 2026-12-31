@@ -6,6 +6,7 @@ import (
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyimports"
 )
 
 // TestDefs checks which defs the picker takes, wherever they stand and
@@ -95,7 +96,7 @@ func TestCallsOfDefs(t *testing.T) {
 
 // TestDefaults checks the constants of defaults.
 func TestDefaults(t *testing.T) {
-	m, _, err := compileModuleSource("t.py", []byte("def f(p=1, /, a=-2, b=-0.0, *, c, d=None, e=True, g='x', h=b'y', i=2**70, j=-9223372036854775808, k=9223372036854775808, l=(), m=x, n=~1, **kw): pass\n"), nil)
+	m, _, err := pyimports.Compile("t.py", []byte("def f(p=1, /, a=-2, b=-0.0, *, c, d=None, e=True, g='x', h=b'y', i=2**70, j=-9223372036854775808, k=9223372036854775808, l=(), m=x, n=~1, **kw): pass\n"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

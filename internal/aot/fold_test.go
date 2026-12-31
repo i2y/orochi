@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyimports"
 )
 
 // pickedUnit picks the module src and returns what the picker knows of it.
 func pickedUnit(t *testing.T, src string) *pickUnit {
 	t.Helper()
-	m, code, err := compileModuleSource("t.py", []byte(src), nil)
+	m, code, err := pyimports.Compile("t.py", []byte(src), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

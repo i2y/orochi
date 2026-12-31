@@ -1,128 +1,17 @@
 package aot
 
-// Import discovery and binding helpers. Nothing in this file runs the
-// program: it reads the compiler's import operands and the import statements
-// of the module-level abstract syntax tree.
+// Import binding helpers. Nothing in this file runs the program: it reads the
+// compiler's import operands (package pyimports) and the import statements of
+// the module-level abstract syntax tree.
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyimports"
 )
-
-// importUse is one ImportName instruction whose operands are known. Name is
-// the dotted name in the code object, before relative-import resolution;
-// Level is the number of leading dots; Fromlist is nil for a plain import.
-type importUse struct {
-	Name     string
-	Level    int
-	Fromlist []string
-	Line     int
-	Constant bool
-}
-
-// ImportsModule reports whether the source of the file filename has an import
-// statement of the module name (a.b) or of a module in it, in any of its
-// forms: import a.b, from a.b import c, from a import b. It says yes for a
-// source that it cannot compile, such as one in an encoding that needs a
-// codec.
-func ImportsModule(filename string, src []byte, name string) bool {
-	_, code, err := compileModuleSource(filename, src, nil)
-	if err != nil {
-		return true
-	}
-	parent, last := "", name
-	if i := strings.LastIndexByte(name, '.'); i >= 0 {
-		parent, last = name[:i], name[i+1:]
-	}
-	for _, u := range scanImportUses(code, true) {
-		if u.Level != 0 {
-			continue
-		}
-		if u.Name == name || strings.HasPrefix(u.Name, name+".") || parent != "" && u.Name == parent && slices.Contains(u.Fromlist, last) {
-			return true
-		}
-	}
-	return false
-}
-
-func scanImportUses(code *bytecode.Code, nested bool) []importUse {
-	var out []importUse
-	var scan func(*bytecode.Code)
-	scan = func(co *bytecode.Code) {
-		for pc, ins := range co.Instrs {
-			if ins.Op != bytecode.OpImportName {
-				continue
-			}
-			u := importUse{Line: int(co.Positions[pc].Line), Constant: true}
-			u.Name, u.Level, u.Fromlist, u.Constant = importOperands(co, pc)
-			out = append(out, u)
-		}
-		if nested {
-			for _, c := range co.Consts {
-				if c.Kind == bytecode.ConstCode {
-					scan(c.Code)
-				}
-			}
-		}
-	}
-	scan(code)
-	return out
-}
-
-// importOperands decodes an ImportName. The compiler places the level in
-// register C and the fromlist in register C+1, immediately before the
-// instruction (internal/compiler/imports_annotations.go).
-func importOperands(co *bytecode.Code, pc int) (name string, level int, fromlist []string, constant bool) {
-	ins := co.Instrs[pc]
-	if int(ins.B) >= len(co.Names) {
-		return "", 0, nil, false
-	}
-	name = co.Names[ins.B]
-	if pc < 2 {
-		return name, 0, nil, false
-	}
-	levelIns, listIns := co.Instrs[pc-2], co.Instrs[pc-1]
-	if levelIns.A != ins.C || listIns.A != ins.C+1 {
-		return name, 0, nil, false
-	}
-	switch levelIns.Op {
-	case bytecode.OpLoadInt:
-		level = int(levelIns.B)
-	case bytecode.OpLoadConst:
-		c := co.Consts[levelIns.B]
-		if c.Kind != bytecode.ConstInt || c.Big != nil {
-			return name, 0, nil, false
-		}
-		level = int(c.Int)
-	default:
-		return name, 0, nil, false
-	}
-	if listIns.Op == bytecode.OpLoadNone {
-		return name, level, nil, true
-	}
-	if listIns.Op != bytecode.OpLoadConst {
-		return name, level, nil, false
-	}
-	c := co.Consts[listIns.B]
-	if c.Kind == bytecode.ConstNone {
-		return name, level, nil, true
-	}
-	if c.Kind != bytecode.ConstTuple {
-		return name, level, nil, false
-	}
-	fromlist = make([]string, len(c.Items))
-	for i, item := range c.Items {
-		if item.Kind != bytecode.ConstStr {
-			return name, level, nil, false
-		}
-		fromlist[i] = item.Str
-	}
-	return name, level, fromlist, true
-}
 
 // resolveAbsoluteName applies importlib._bootstrap._resolve_name: bits =
 // package.rsplit('.', level - 1), base = '.'.join(bits[:len(bits)-level+1]).
@@ -185,7 +74,7 @@ type importBinding struct {
 // not bind module globals.
 func scanImportBindings(m *ast.Module, code *bytecode.Code, packageName string) map[string][]*importBinding {
 	uses := make(map[string]bool)
-	for _, u := range scanImportUses(code, false) {
+	for _, u := range pyimports.Uses(code, false) {
 		if u.Constant {
 			uses[importUseKey(u.Line, u.Name, u.Level, u.Fromlist)] = true
 		}

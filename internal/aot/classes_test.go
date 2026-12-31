@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/ast"
+	"github.com/i2y/orochi/internal/pyimports"
 )
 
 // testScopes returns the scopes of the modules of a program made of the
@@ -154,7 +155,7 @@ func TestAnnotationsOfOneModule(t *testing.T) {
 class Node: pass
 def f(n: Node, p: Point, l: "list[Node]"): pass
 `
-	m, code, err := compileModuleSource("m.py", []byte(src), nil)
+	m, code, err := pyimports.Compile("m.py", []byte(src), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

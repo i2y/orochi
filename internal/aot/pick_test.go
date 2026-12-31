@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/i2y/orochi/internal/bytecode"
+	"github.com/i2y/orochi/internal/pyimports"
 )
 
 // mustPick picks src and checks the invariants of every accepted
@@ -26,7 +27,7 @@ func mustPick(t *testing.T, src string) *Report {
 // compile every instruction, to say what they do not.
 func mustPickTyped(t *testing.T, src string) *Report {
 	t.Helper()
-	m, code, err := compileModuleSource("t.py", []byte(src), nil)
+	m, code, err := pyimports.Compile("t.py", []byte(src), nil)
 	if err != nil {
 		t.Fatalf("Pick: %v", err)
 	}

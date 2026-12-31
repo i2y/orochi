@@ -5,7 +5,6 @@ package aot
 // FrozenImporter and PathFinder), without executing any of the program.
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -16,9 +15,7 @@ import (
 	"github.com/i2y/orochi/internal/aotprofile"
 	"github.com/i2y/orochi/internal/ast"
 	"github.com/i2y/orochi/internal/bytecode"
-	"github.com/i2y/orochi/internal/compiler"
-	"github.com/i2y/orochi/internal/parser"
-	"github.com/i2y/orochi/internal/pyerr"
+	"github.com/i2y/orochi/internal/pyimports"
 	"github.com/i2y/orochi/internal/tokenizer"
 )
 
@@ -163,7 +160,7 @@ type programFile struct {
 	src        []byte
 	ast        *ast.Module
 	code       *bytecode.Code
-	imports    []importUse
+	imports    []pyimports.Use
 	unit       *pickUnit
 	scope      *classScope // made by programPick.scopeOf
 	processed  map[string]bool
@@ -291,7 +288,7 @@ func (d *programDiscovery) discover() error {
 	return nil
 }
 
-func (d *programDiscovery) follow(f *programFile, packageName string, u importUse) error {
+func (d *programDiscovery) follow(f *programFile, packageName string, u pyimports.Use) error {
 	display := f.displayName()
 	if !u.Constant {
 		d.recordUnfollowed(f, display, u, u.Name, ImportNonConstant)
@@ -334,7 +331,7 @@ func (d *programDiscovery) follow(f *programFile, packageName string, u importUs
 	return nil
 }
 
-func (d *programDiscovery) recordUnfollowed(f *programFile, display string, u importUse, name string, reason ImportReason) {
+func (d *programDiscovery) recordUnfollowed(f *programFile, display string, u pyimports.Use, name string, reason ImportReason) {
 	key := f.path + "\x00" + fmt.Sprint(u.Line) + "\x00" + name + "\x00" + string(reason)
 	if d.seenBad[key] {
 		return
@@ -512,7 +509,7 @@ func (d *programDiscovery) addFile(path, moduleName string) (*programFile, error
 		return nil, fmt.Errorf("aot: %s: %w", abs, err)
 	}
 	rel = filepath.ToSlash(rel)
-	mod, code, err := compileModuleSource(rel, src, d.opts.Codecs)
+	mod, code, err := pyimports.Compile(rel, src, d.opts.Codecs)
 	if err != nil {
 		broken := &BrokenModule{Path: rel, Err: err}
 		d.broken[key] = broken
@@ -529,7 +526,7 @@ func (d *programDiscovery) addFile(path, moduleName string) (*programFile, error
 		code:       code,
 		processed:  map[string]bool{},
 	}
-	f.imports = scanImportUses(code, true)
+	f.imports = pyimports.Uses(code, true)
 	d.byPath[key] = f
 	if d.byName[moduleName] == nil {
 		d.byName[moduleName] = f
@@ -537,31 +534,6 @@ func (d *programDiscovery) addFile(path, moduleName string) (*programFile, error
 	d.order = append(d.order, f)
 	d.queue = append(d.queue, f)
 	return f, nil
-}
-
-// compileModuleSource parses and compiles source exactly as Pick does.
-func compileModuleSource(filename string, src []byte, codecs tokenizer.Codecs) (*ast.Module, *bytecode.Code, error) {
-	if bytes.IndexByte(src, 0) >= 0 {
-		// compile() and importlib refuse such a source; the parser reads up
-		// to the first null byte.
-		return nil, nil, pyerr.New("SyntaxError", "source code string cannot contain null bytes")
-	}
-	flags := parser.PyCF_SOURCE_IS_UTF8
-	mod, exc := parser.ParseString(src, filename, parser.Py_file_input,
-		&parser.PyCompilerFlags{CfFlags: flags, CfFeatureVersion: parser.PY_MINOR_VERSION},
-		&parser.ParserOptions{Codecs: codecs})
-	if exc != nil {
-		return nil, nil, exc
-	}
-	code, exc := compiler.Compile(mod, filename, "exec", &flags, 0, nil, nil)
-	if exc != nil {
-		return nil, nil, exc
-	}
-	m, ok := mod.(*ast.Module)
-	if !ok {
-		return nil, nil, fmt.Errorf("aot: %s: the parser returned %T, not a module", filename, mod)
-	}
-	return m, code, nil
 }
 
 func (d *programDiscovery) pick() (*Program, error) {
