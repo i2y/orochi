@@ -21,7 +21,7 @@ Which parts apply to which distribution:
 1. CPython (PSF License Version 2), and the summary of changes
 2. Code of CPython's source files under other licenses, translated by orochi
 3. Other libraries translated to Go: zlib, bzip2, liblzma, expat, libmpdec, HACL*, CORE-MATH, NumPy, OpenSSL, zstd,
-   pydantic-core with the Rust crates that it uses, greenlet, asyncpg, rpds-py
+   pydantic-core with the Rust crates that it uses, greenlet, asyncpg, rpds-py, truststore, AnyIO
 4. Notices that the embedded standard library carries, packaging and pip
 5. C library code translated from Apple's Libc (FreeBSD, tzcode), and glibc in earlier revisions
 6. Unicode data
@@ -1912,6 +1912,67 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+```
+
+### 3.15 truststore 0.10.5 (internal/frozen/orochi/_truststore.py and internal/vm/truststore_darwin.go)
+
+truststore asks macOS about the certificates of a server, through `ctypes`. On macOS orochi puts a module of its own in
+the place of truststore's `_macos.py`: these two files make the calls of that file, in its order and with its results,
+in Python and Go. The package itself is not a part of orochi. The build tag `orochi_nossl` leaves the Go file out.
+Source: LICENSE of the wheel (https://github.com/sethmlarson/truststore).
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2022 Seth Michael Larson
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### 3.16 AnyIO 4.16.0 and 4.17.0 (internal/frozen/orochi/_anyio.py)
+
+This module takes the place of one function of AnyIO's backend for asyncio, `run_sync_in_worker_thread`, in the event
+loop of `orochi.serve` and package asgi. It is written anew, and follows the order of the steps of AnyIO's function and
+of its worker threads, with their names. The package itself is not a part of orochi. Source: LICENSE of the wheel
+(https://github.com/agronholm/anyio).
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2018 Alex Grönholm
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ---
@@ -3833,7 +3894,9 @@ Every orochi executable contains the Go runtime and standard library (BSD-3-Clau
 1.27.0 distribution used for the build (GOROOT/LICENSE; go.mod requires go 1.27). stdlib/zipfs.go follows parts
 of the standard library's archive/zip (its checksum reader, its pool of flate readers and its time-zone
 estimate) under the same license, and internal/pydantic/ser_numbers.go follows shortFloat of its internal/strconv
-(uscale.go).
+(uscale.go). So do internal/embedprog/macho.go, which writes the ad-hoc signature of cmd/internal/codesign,
+internal/bundler/buildinfo.go, which reads what debug/buildinfo reads, and internal/vm/truststore_darwin*.s with
+truststore_darwin.go, which call the frameworks of macOS as crypto/x509/internal/macos does.
 
 ```text
 Copyright 2009 The Go Authors.
