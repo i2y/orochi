@@ -5,7 +5,7 @@ backend-path = ["."]
 
 [project]
 name = "orochi-sandbox"
-version = "0.23.0"
+version = "0.24.0"
 description = "Run Python code that you do not trust, such as the code of an AI agent, in a sandbox without containers"
 readme = "README.md"
 requires-python = ">=3.10"

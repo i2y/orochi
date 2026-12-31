@@ -2,7 +2,7 @@ module github.com/i2y/orochi/python/runtime
 
 go 1.27.0
 
-require github.com/i2y/orochi v0.23.0
+require github.com/i2y/orochi v0.24.0
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
