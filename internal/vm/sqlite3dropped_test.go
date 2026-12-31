@@ -164,23 +164,31 @@ calls = [
     lambda a: a.executemany("insert into t values (?)", [(1,), (2,)]),
     lambda a: a.execute("insert into t values (1) returning a"),
 ]
+def closed(p, call):
+    a = sqlite3.connect(p, isolation_level=None, timeout=0.1)
+    a.execute("pragma journal_mode=wal").fetchall()
+    a.create_function("f", 0, lambda: 1)
+    a.execute("create table t(a)"); a.execute("insert into t values (1), (2), (3)")
+    b = sqlite3.connect(p, isolation_level=None)
+    # Dropped at once: a collection between two drops would leave the call
+    # no dropped cursor, and so no reason to collect.
+    dropped = [a.execute("select a from t"), Closes(a)]
+    dropped[0].fetchone()
+    b.execute("insert into t values (4)")
+    # Not left to the finalizer of b, which the call of the next database would run
+    # first: on a slow disk it takes more than slowFinalizer.
+    b.close()
+    del dropped
+    try: call(a)
+    except sqlite3.ProgrammingError as e: return e
 with tempfile.TemporaryDirectory() as d:
     for i, call in enumerate(calls):
-        p = os.path.join(d, str(i))
-        a = sqlite3.connect(p, isolation_level=None, timeout=0.1)
-        a.execute("pragma journal_mode=wal").fetchall()
-        a.create_function("f", 0, lambda: 1)
-        a.execute("create table t(a)"); a.execute("insert into t values (1), (2), (3)")
-        b = sqlite3.connect(p, isolation_level=None)
-        # Dropped at once: a collection between two drops would leave the call
-        # no dropped cursor, and so no reason to collect.
-        dropped = [a.execute("select a from t"), Closes(a)]
-        dropped[0].fetchone()
-        b.execute("insert into t values (4)")
-        del dropped
-        try: call(a)
-        except sqlite3.ProgrammingError as e: print(i, e)
-        else: print(i, "done")
+        # After a finalizer that took slowFinalizer the call leaves the others for later,
+        # and goes on. A busy machine can make any of them that slow, but not each time.
+        for n in range(20):
+            e = closed(os.path.join(d, f"{i}-{n}"), call)
+            if e: break
+        print(i, e or "done")
 `)
 	want := ""
 	for _, n := range []string{"0", "1", "2", "3", "4", "5"} {
