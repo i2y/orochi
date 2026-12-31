@@ -7,9 +7,10 @@
 // module _macos finds in the place of its file (truststoreFrozen).
 //
 // orochi: none of this is CPython's. The calls are those of truststore's
-// _macos.py, in its order. As in scproxy_darwin.go, they go through
-// trampolines (truststore_darwin.s), as crypto/x509/internal/macos of the Go
-// standard library makes them, and a reference is a uintptr, never an
+// _macos.py, in its order. They go through trampolines (truststore_darwin.s),
+// as crypto/x509/internal/macos of the Go standard library makes them, which is
+// also what names both frameworks to the linker of a program that uses cgo
+// (scproxy_darwin.go); and as there, a reference is a uintptr, never an
 // unsafe.Pointer. Go's crypto/x509 itself does not do: it takes no further
 // anchors and no policy for revoked certificates, and keeps the message of the
 // system to itself.
@@ -40,6 +41,22 @@ const (
 )
 
 // The functions called through trampolines (truststore_darwin.s).
+
+var truststore_CFRelease_trampoline_addr uintptr
+
+//go:cgo_import_dynamic truststore_cf_CFRelease CFRelease "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+
+var truststore_CFStringGetCStringPtr_trampoline_addr uintptr
+
+//go:cgo_import_dynamic truststore_cf_CFStringGetCStringPtr CFStringGetCStringPtr "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+
+var truststore_CFStringGetLength_trampoline_addr uintptr
+
+//go:cgo_import_dynamic truststore_cf_CFStringGetLength CFStringGetLength "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
+
+var truststore_CFStringGetCString_trampoline_addr uintptr
+
+//go:cgo_import_dynamic truststore_cf_CFStringGetCString CFStringGetCString "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
 
 var truststore_CFStringCreateWithCString_trampoline_addr uintptr
 
@@ -107,6 +124,27 @@ var truststore_SecTrustEvaluateWithError_trampoline_addr uintptr
 //
 //go:cgo_import_dynamic truststore_cf_kCFTypeArrayCallBacks kCFTypeArrayCallBacks "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation"
 func truststore_kCFTypeArrayCallBacks() uintptr
+
+func cfRelease(cf uintptr) {
+	if cf != 0 {
+		posix_syscall(truststore_CFRelease_trampoline_addr, cf, 0, 0)
+	}
+}
+
+func cfStringGetCStringPtr(ref uintptr, encoding uint32) uintptr {
+	r1, _, _ := posix_syscallPtr(truststore_CFStringGetCStringPtr_trampoline_addr, ref, uintptr(encoding), 0)
+	return r1
+}
+
+func cfStringGetLength(ref uintptr) int {
+	r1, _, _ := posix_syscall(truststore_CFStringGetLength_trampoline_addr, ref, 0, 0)
+	return int(r1)
+}
+
+func cfStringGetCString(ref uintptr, buffer unsafe.Pointer, bufferSize int, encoding uint32) bool {
+	r1, _, _ := posix_syscall6(truststore_CFStringGetCString_trampoline_addr, ref, uintptr(buffer), uintptr(bufferSize), uintptr(encoding), 0, 0)
+	return r1 != 0
+}
 
 // cfRefs are references that their holder releases when it is done.
 type cfRefs []uintptr

@@ -5,6 +5,26 @@
 
 #include "textflag.h"
 
+TEXT truststore_CFRelease_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	truststore_cf_CFRelease(SB)
+GLOBL	·truststore_CFRelease_trampoline_addr(SB), RODATA, $8
+DATA	·truststore_CFRelease_trampoline_addr(SB)/8, $truststore_CFRelease_trampoline<>(SB)
+
+TEXT truststore_CFStringGetCStringPtr_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	truststore_cf_CFStringGetCStringPtr(SB)
+GLOBL	·truststore_CFStringGetCStringPtr_trampoline_addr(SB), RODATA, $8
+DATA	·truststore_CFStringGetCStringPtr_trampoline_addr(SB)/8, $truststore_CFStringGetCStringPtr_trampoline<>(SB)
+
+TEXT truststore_CFStringGetLength_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	truststore_cf_CFStringGetLength(SB)
+GLOBL	·truststore_CFStringGetLength_trampoline_addr(SB), RODATA, $8
+DATA	·truststore_CFStringGetLength_trampoline_addr(SB)/8, $truststore_CFStringGetLength_trampoline<>(SB)
+
+TEXT truststore_CFStringGetCString_trampoline<>(SB),NOSPLIT,$0-0
+	JMP	truststore_cf_CFStringGetCString(SB)
+GLOBL	·truststore_CFStringGetCString_trampoline_addr(SB), RODATA, $8
+DATA	·truststore_CFStringGetCString_trampoline_addr(SB)/8, $truststore_CFStringGetCString_trampoline<>(SB)
+
 TEXT truststore_CFStringCreateWithCString_trampoline<>(SB),NOSPLIT,$0-0
 	JMP	truststore_cf_CFStringCreateWithCString(SB)
 GLOBL	·truststore_CFStringCreateWithCString_trampoline_addr(SB), RODATA, $8

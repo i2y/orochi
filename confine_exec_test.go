@@ -123,6 +123,7 @@ def write_null():
     lambda: socket.getservbyname('http', 'tcp'), lambda: socket.getprotobyname('tcp'),
     lambda: os.cpu_count(), lambda: len(os.getloadavg()), lambda: len(os.urandom(8)),
     write_null, os.getcwd, lambda: os.path.abspath('x'),
+    lambda: __import__('_scproxy')._get_proxy_settings(), lambda: __import__('_scproxy')._get_proxies(),
     lambda: socket.gethostname() != '', lambda: len(os.uname()))]`
 	for _, sandbox := range []*Sandbox{{}, {Net: []string{"127.0.0.1"}, Exec: true}} {
 		want := execute(t, newTestExecutor(t, ExecOptions{Sandbox: sandbox}), code)
