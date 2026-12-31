@@ -215,6 +215,10 @@ func regcheckEffectsOf(code *PyCodeObject, instrs []bytecode.Instr, pc int) *reg
 			}
 		case bytecode.OpCheckFast, bytecode.OpForIter, bytecode.OpGetIter:
 			more = max(more, 1)
+		case bytecode.OpIntrinsic1:
+			if in.C == INTRINSIC_ASYNC_GEN_WRAP {
+				more = max(more, 1) // with its YIELD_VALUE
+			}
 		}
 		if in.Flags&(bytecode.InstrFlagFusedNext|bytecode.InstrFlagFusedBranch|bytecode.InstrFlagFusedCall) != 0 {
 			continue

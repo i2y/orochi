@@ -106,6 +106,7 @@ func TestSweepOutputs(t *testing.T) {
 	})
 	g.must(`
 def ident(*args): return args[-1]
+def first(*args): return args[0]
 def f(x=0, *, y=0):
     sweep()
     return 'f', x, y
@@ -132,6 +133,8 @@ ok = all(x == got[0] for x in got) and got[0] == [
 values = got[0]
 `)
 	g.checkTrue("")
+	// Most calls put the result where the callable was. That of first(), whose first
+	// argument is the result, puts it in another register.
 	for _, name := range []string{"answer", "cycle"} {
 		before := planted
 		answers = 0
@@ -144,9 +147,9 @@ got = []
 for i in range(4):
     got += [` + name + `()[0], ident(1, ` + name + `()[0]), ident(1, 2, ` + name + `(*())[0]), ident(1, *` + name + `()),
             ident(1, list(map(lambda x: ` + name + `()[0], [1]))[0]), ident(1, inner()), ident(1, inner(2)),
-            ident(1, inner(x=3)), ident(1, 2, inner(*(4,)))]
+            ident(1, inner(x=3)), ident(1, 2, inner(*(4,))), first(` + name + `(), ident(1, 2, 3))[0]]
 values = got
-ok = got == ['answer %d' % (i + 1) for i in range(36)]
+ok = got == ['answer %d' % (i + 1) for i in range(40)]
 `)
 		g.checkTrue("")
 		if planted == before {

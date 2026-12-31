@@ -120,7 +120,8 @@ def f(d):
 }
 
 // unpackPlacements has a loop whose unpacking writes over the register of the
-// item, and one whose dict display makes the compiler place the item beside
+// item, and one behind a call with **, whose registers the compiler releases
+// early (joinRuns of internal/bytecode), so that it places the item beside
 // those that the unpacking writes. loop_sites.py compares both with CPython.
 const unpackPlacements = `
 def over(it):
@@ -130,7 +131,7 @@ def over(it):
     return seen
 
 def beside(it):
-    d = {0: None, 1: None, 2: None}
+    dict(**dict(a=None, b=None))
     seen = 0
     for a, b in it:
         seen = 1

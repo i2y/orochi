@@ -475,7 +475,7 @@ for f, lines in (j1, 10), (j2, 11):
 // and __del__ that show it, in for and async for loops and comprehensions,
 // nested and with with statements around and in them.
 func TestForLoopIteratorEndSameAsCPython(t *testing.T) {
-	checkSameAsCPython(t, `import gc, weakref, sys, tempfile, os, warnings
+	checkFreeingRegisters(t, `import gc, weakref, sys, tempfile, os, warnings
 warnings.simplefilter('ignore')
 log = []
 def note(x): gc.collect(); gc.collect(); log.append(x)

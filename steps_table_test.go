@@ -65,7 +65,10 @@ func stepsRun(t *testing.T, it *testInterpreter, src string, warm, n int, budget
 // those of v0.13.0 (table.txt there), so that no quick way to run an instruction
 // loses or adds one: of 3 turns and 3000 turns of new code, of 3000 turns of code
 // that ran without a budget before, and the places where budgets of less than
-// that stop the program.
+// that stop the program. The places of match are those since the registers of a
+// match statement are packed: the same lines and variables, but co_code has no
+// POP_TOP and LOAD_FAST after the STORE_FAST_LOAD_FAST of a captured name any more,
+// as in CPython, so the jump at the end of the case is at 140, not at 144.
 func TestMaxStepsTable(t *testing.T) {
 	read := func(name string) string {
 		b, err := os.ReadFile(filepath.Join("testdata", "steps", name))

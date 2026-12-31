@@ -85,6 +85,41 @@ func TestCompactSharesInProtectedRange(t *testing.T) {
 	}
 }
 
+// TestCompactOverlappingRuns checks that operand runs that overlap keep the
+// places of their registers and that the other temporaries of the code still
+// share theirs. Before, the code was left as it was.
+func TestCompactOverlappingRuns(t *testing.T) {
+	// 0-3: r10 = [r10 = None, r11 = None, r12 = None], r12 lives on as the first
+	// operand of [r12, r13]; around them r0 to r9 are bools of the one before.
+	co := &Code{NRegs: 14, Instrs: []Instr{{Op: OpLoadNone, A: 0}}}
+	for r := int32(1); r < 10; r++ {
+		co.Instrs = append(co.Instrs, Instr{Op: OpToBool, A: r, B: r - 1})
+	}
+	co.Instrs = append(co.Instrs,
+		Instr{Op: OpLoadNone, A: 10}, Instr{Op: OpLoadNone, A: 11}, Instr{Op: OpLoadNone, A: 12},
+		Instr{Op: OpBuildList, A: 10, B: 10, C: 3},
+		Instr{Op: OpLoadNone, A: 13},
+		Instr{Op: OpBuildList, A: 10, B: 12, C: 2},
+		Instr{Op: OpReturn, A: 10})
+	co.Positions = make([]Position, len(co.Instrs))
+	CompactRegisters(co)
+	if err := Validate(co); err != nil {
+		t.Fatal(err)
+	}
+	if co.NRegs != 4 {
+		t.Errorf("NRegs = %d after compaction, want 4", co.NRegs)
+	}
+	first, second := co.Instrs[13], co.Instrs[15]
+	if second.B != first.B+2 {
+		t.Errorf("the runs begin at r%d and r%d, want the second 2 above the first", first.B, second.B)
+	}
+	for i := range int32(3) {
+		if r := co.Instrs[10+i].A; r != first.B+i {
+			t.Errorf("operand %d of the first run is in r%d, the run begins at r%d", i, r, first.B)
+		}
+	}
+}
+
 // TestCompactHandlerEntryRegister checks that the register the edge into a
 // handler writes the exception to is not shared with a temporary that is
 // live at the handler's target, also when the handler never reads the

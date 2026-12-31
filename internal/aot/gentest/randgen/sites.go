@@ -548,9 +548,9 @@ func (g *sitesGen) block() {
 	}
 	g.line(ind, "log = []")
 	if r.chance(50) {
-		// A dict display moves the registers of the loops: the item of a loop
+		// A call with ** moves the registers of the loops: the item of a loop
 		// that unpacks it is then not in one that the unpacking writes.
-		g.line(ind, "pad = {0: None, 1: None, 2: None}")
+		g.line(ind, "pad = dict(**dict(a=None, b=None))")
 	}
 	g.line(ind, "objs = [@A()%s]", []string{"", "", ", @A(3)", ", @A(3), @B()", ", @C()", ", @D(), @A(2)", ", @B(), @C(), @D()", ", @B(), @C(), @D(), @A(5)"}[r.intn(8)])
 	g.line(ind, "o = x = objs[-1]")

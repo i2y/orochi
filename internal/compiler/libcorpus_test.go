@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,7 +93,17 @@ func TestLibCorpusOracle(t *testing.T) {
 	astscan, waitAST := startBatch(t, cpytest.ASTJSON, files, sources)
 	oraclescan, waitOracle := startBatch(t, "oracle.py", files, sources)
 	var matched, rejected, compileErrors, different, exact int
-	var examples, compileExamples []string
+	var examples, compileExamples, registers, packed []string
+	defer func(pack func(*bytecode.Code)) { packRegisters = pack }(packRegisters)
+	file := ""
+	packRegisters = func(co *bytecode.Code) {
+		before := *co
+		before.Instrs, before.Handlers = slices.Clone(co.Instrs), slices.Clone(co.Handlers)
+		bytecode.CompactRegisters(co)
+		if err := checkPacking(&before, co); err != nil {
+			packed = append(packed, fmt.Sprintf("%s: %s: %v", file, co.QualName, err))
+		}
+	}
 	for i, f := range files {
 		if !astscan.Scan() {
 			t.Fatalf("AST oracle stopped at %s: %v", f, astscan.Err())
@@ -120,6 +131,7 @@ func TestLibCorpusOracle(t *testing.T) {
 			}
 			continue
 		}
+		file = f
 		co, ex, panicv := compileSafely(n.(ast.ModTy), f, sources[i])
 		if panicv != nil {
 			compileErrors++
@@ -142,7 +154,9 @@ func TestLibCorpusOracle(t *testing.T) {
 			}
 			continue
 		}
-		diffs := diffOracle("<module>", or.Codes[0], orochiOracleCode(co))
+		got := orochiOracleCode(co)
+		registers = append(registers, manyRegisters(f+": <module>", or.Codes[0], got)...)
+		diffs := diffOracle("<module>", or.Codes[0], got)
 		if len(diffs) == 0 {
 			exact++
 			matched++
@@ -156,6 +170,15 @@ func TestLibCorpusOracle(t *testing.T) {
 	waitAST()
 	waitOracle()
 	t.Logf("Lib corpus: %d files; %d exact, %d different, %d compile errors, %d rejected by CPython", len(files), exact, different, compileErrors, rejected)
+	if len(registers) != 0 {
+		t.Errorf("%d code objects need too many registers", len(registers))
+	}
+	for _, x := range registers[:min(len(registers), 20)] {
+		t.Error(x)
+	}
+	for _, x := range packed[:min(len(packed), 20)] {
+		t.Error(x)
+	}
 	for _, x := range compileExamples {
 		t.Error(x)
 	}

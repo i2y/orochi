@@ -1,5 +1,6 @@
 # The table of TestMaxStepsTable: name: the steps of 3 turns, of 3000 turns, of 3000 more, a digest of
-# the places where 60 budgets stop the program, and the place of half of the steps. From v0.13.0.
+# the places where 60 budgets stop the program, and the place of half of the steps. From v0.13.0,
+# but for the places of match (see the test).
 loop: 6 3003 3003 ed8c16d8e543 1 frames, run 4 54 i=1498 n=3000 x=1122751
 while: 6 3003 3003 f269d29c680b 1 frames, run 3 38 n=1501
 call0: 9 6003 6003 011f1a162e3c 2 frames, run 4 44 i=1499 n=3000 > f 1 0
@@ -65,6 +66,6 @@ calls to Python from a call: 15 9183 9183 a55c90a66446 3 frames, run 5 148 i=149
 exec: 12 2712 2712 31049961fd92 3 frames, run 4 80 i=150 n=3000 ns:dict x=1 > <module> 3 40 __builtins__:dict f:function i=1 > f 1 0 a=1
 frames: 12 9003 9003 2f18f8d5f011 2 frames, run 8 66 i=1499 n=3000 x=1506 > g 3 0 a=1499
 generator kept by a frame: 21 18003 18003 161c000ed794 2 frames, run 8 56 i=1499 n=3000 x=2 > g 5 62 f:frame
-match: 9 6003 6003 262ec4d9c819 2 frames, run 6 46 a=1498 i=1499 n=3000 x=1498 > __init__ 3 0 a=1499 self:P
+match: 9 6003 6003 33ff8bee90b8 2 frames, run 6 46 a=1498 i=1499 n=3000 x=1498 > __init__ 3 0 a=1499 self:P
 subinterpreter: 42 24018 24018
 weak references and finalizers: 6 3003 3003

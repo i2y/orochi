@@ -788,7 +788,7 @@ func (c *compiler) codegenMatchInner(s *ast.Match, pc *patternContext) *pyerr.Ex
 		// cleanup to be associated with the failed pattern, not the last line
 		// of the body
 		c.emitAndResetFailPop(LOC(m.Pattern), pc)
-		c.u.regs.release(mark)
+		c.u.regs.releaseOverflow(mark)
 	}
 	if hasDefault != 0 {
 		// A trailing "case _" is common, and lets us save a bit of redundant

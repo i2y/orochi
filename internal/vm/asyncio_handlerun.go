@@ -25,7 +25,7 @@ import (
 
 // handleRunHash is the hash of the code of Handle._run, which a test compares
 // with the standard library.
-const handleRunHash = "faff5208df10fa2b470c0a07d2e57a57c660ae38e3c548bd64ed038e95fa6b3c"
+const handleRunHash = "35398ae6d06cdeec8a4dfb4b7a3b43d62208930bfe42bbe76c224e98fca4d86e"
 
 // handleRunCache is what callHandle knows about Handle._run and the classes of
 // the handles, which are Handle and TimerHandle.

@@ -3220,13 +3220,17 @@ resume:
 				if ts.heldFrame != nil {
 					settleHeldTraceback(ts)
 				}
+				// Read before the write: A is the register of B when nothing
+				// needs the exception there any more (a finally clause that
+				// ends in raise, return or break).
+				exc := regs[in.B].O
 				excInfo := ts.excInfo
 				if excInfo.excValue != nil {
 					regs[in.A] = objectValue(excInfo.excValue)
 				} else {
 					regs[in.A] = Py_None
 				}
-				excInfo.excValue = regs[in.B].O
+				excInfo.excValue = exc
 
 			case bytecode.OpPopExcept: // POP_EXCEPT
 				if ts.heldFrame == frame {

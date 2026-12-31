@@ -247,22 +247,52 @@ func (r *regAlloc) allocRun(n int) int32 {
 }
 
 func (r *regAlloc) mark() int { return r.next }
+
+// release frees the registers allocated since mark. The runs of the code that
+// takes them again overlap with those of the code before, and CompactRegisters
+// keeps overlapping runs together. So this is for a few operands; what can hold
+// calls or displays one after the other (the items of a display, the cases of a
+// match) uses releaseOverflow.
 func (r *regAlloc) release(mark int) {
 	if mark < r.next {
 		r.next = mark
 	}
 }
 
+// ReleaseRegistersFrom is the number of registers from which on a function frees
+// those of a finished statement or item for the next (regAlloc.releaseOverflow).
+// Such a function is not packed: with one register for many values, packing puts
+// more results where an ended value still is, not where an operand was. While the
+// instruction runs, that value is alive: an __exit__ would run before the iterator
+// of the loop that the exception left is gone. Few functions need so many
+// registers. It is a variable for the tests, where a small number makes nearly
+// every function free them. No compilation may run while it changes.
+var ReleaseRegistersFrom = bytecode.MaxCompactRegisters
+
+// packRegisters packs the registers of finished code. A variable for the tests.
+var packRegisters = bytecode.CompactRegisters
+
 // releaseOverflow frees the registers allocated since mark when more than
-// bytecode.MaxCompactRegisters are allocated. Registers are numbered without
-// reuse so that CompactRegisters can pack them by liveness, as C's stack
-// does, and it can do so for that many. A function that needs more, a module
-// of tens of thousands of statements or a chain of as many comparisons, would
+// ReleaseRegistersFrom are allocated. Registers are numbered without reuse so
+// that CompactRegisters can pack them by liveness, as C's stack does. A module of
+// tens of thousands of statements, or a chain of as many comparisons, would
 // take as many registers as it has temporaries, and the passes over its code
 // memory by their number times its blocks. Where C pops its stack, the code
 // that has finished with its temporaries calls this.
 func (r *regAlloc) releaseOverflow(mark int) {
-	if r.next > bytecode.MaxCompactRegisters {
+	if r.next > ReleaseRegistersFrom {
 		r.release(mark)
+	}
+}
+
+// releaseItem frees the registers of an item of a display of n items. Those of a
+// long display are free for the next item at once, as it could take all that a
+// function may have. A short one keeps them for CompactRegisters: the displays of
+// a function would else take the same registers from different ones on (release).
+func (r *regAlloc) releaseItem(mark, n int) {
+	if n > 256 {
+		r.release(mark)
+	} else {
+		r.releaseOverflow(mark)
 	}
 }

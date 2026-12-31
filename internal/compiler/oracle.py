@@ -330,6 +330,7 @@ def code_info(co):
         "posonlyargcount": co.co_posonlyargcount,
         "kwonlyargcount": co.co_kwonlyargcount,
         "flags": co.co_flags,
+        "stacksize": co.co_stacksize,
         "varnames": list(co.co_varnames),
         "cellvars": list(co.co_cellvars),
         "freevars": list(co.co_freevars),

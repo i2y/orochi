@@ -1,6 +1,7 @@
 package bytecode
 
 import (
+	"cmp"
 	"slices"
 	"sort"
 )
@@ -208,29 +209,31 @@ func bitsets(n, regs int) [][]uint64 {
 func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	n := len(co.Instrs)
 	total := locals + co.NRegs
-	uses := bitsets(n, total-first)
-	defs := bitsets(n, total-first)
 	in = bitsets(n, total-first)
 	out = bitsets(n, total-first)
 	keepTemp := func(r int32) bool { return int(r) >= locals && int(r) < total }
 	set := func(bs []uint64, r int32) { setBit(bs, r-int32(first)) }
 	cells := HasCellVars(co.LocalsPlusKinds)
+	// The registers that each instruction reads and writes: lists, as they are
+	// few (bit sets of them took as much memory as in and out).
+	uses := make([][]int32, n)
+	defs := make([][]int32, n)
+	temps := func(regs []int32) []int32 {
+		kept := regs[:0]
+		for _, r := range regs {
+			if keepTemp(r) {
+				kept = append(kept, r-int32(first))
+			}
+		}
+		return kept
+	}
 	for pc, ins := range co.Instrs {
 		ef := regEffectsOf(co, ins)
-		for _, r := range ef.read {
-			if keepTemp(r) {
-				set(uses[pc], r)
-			}
-		}
-		for _, r := range ef.write {
-			if keepTemp(r) {
-				set(defs[pc], r)
-			}
-		}
+		uses[pc], defs[pc] = temps(ef.read), temps(ef.write)
 		if cells && MovesCells(ins.Op) {
 			CellMoves(co.Instrs, co.LocalsPlusKinds, pc, func(_, from int32) {
 				if keepTemp(from) {
-					set(uses[pc], from)
+					uses[pc] = append(uses[pc], from-int32(first))
 				}
 			})
 		}
@@ -299,7 +302,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 	bodies := loopBodies{co: co, succ: succ, hsucc: hsucc}
 	for pc, ins := range co.Instrs {
 		if (ins.Op.Base() == OpForIter || ins.Op == OpGetANext) && keepTemp(ins.B) {
-			bodies.each(pc, func(q int) { set(uses[q], ins.B) })
+			bodies.each(pc, func(q int) { uses[q] = append(uses[q], ins.B-int32(first)) })
 		}
 	}
 
@@ -309,6 +312,15 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 		}
 	}
 	nextIn := bitset(total - first)
+	// before turns nextIn from what is live after pc into what is live before it.
+	before := func(pc int) {
+		for _, r := range defs[pc] {
+			clearBit(nextIn, r)
+		}
+		for _, r := range uses[pc] {
+			setBit(nextIn, r)
+		}
+	}
 	changed := true
 	for changed {
 		changed = false
@@ -320,9 +332,8 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 			// A write kills its register on the paths that leave the
 			// instruction normally; the live registers of the handlers that
 			// protect it stay live before it.
-			for i, u := range uses[pc] {
-				nextIn[i] = u | (out[pc][i] &^ defs[pc][i])
-			}
+			copy(nextIn, out[pc])
+			before(pc)
 			// An iterator that is exhausted writes no item.
 			if ins := &co.Instrs[pc]; ins.Op.Base() == OpForIter && ins.C >= 0 && int(ins.C) < n {
 				unionInto(nextIn, in[ins.C])
@@ -332,9 +343,7 @@ func liveness(co *Code, locals, first int, observer bool) (in, out [][]uint64) {
 				unionHandler(nextIn, h)
 			}
 			if observer && co.Instrs[pc].Op == OpPushExcInfo {
-				for i, u := range uses[pc] {
-					nextIn[i] = u | nextIn[i]&^defs[pc][i]
-				}
+				before(pc)
 			}
 			if !bitsEqual(nextIn, in[pc]) {
 				copy(in[pc], nextIn)
@@ -502,15 +511,14 @@ type compactBlock struct {
 
 // MaxCompactRegisters is the number of temporaries up to which
 // CompactRegisters renumbers them: its interference graph is the square of
-// the number. The compiler does not leave more registers allocated than that
-// at the end of a statement (see codegenStmt).
-const MaxCompactRegisters = 2048
+// the number. A function that needs more frees registers for others while it is
+// compiled (ReleaseRegistersFrom of internal/compiler) and is not packed.
+const MaxCompactRegisters = 4096
 
 // CompactRegisters renumbers the temporary registers of co so that
 // non-overlapping lifetimes share space, and reduces NRegs accordingly.
 // co must already be valid. If the temporary area is too large for the
-// quadratic interference graph, or an unusual overlapping register run is
-// found, co is left unchanged.
+// quadratic interference graph, co is left unchanged.
 func CompactRegisters(co *Code) {
 	locals := len(co.LocalsPlusNames)
 	nvirt := co.NRegs
@@ -601,26 +609,13 @@ func CompactRegisters(co *Code) {
 	}
 
 	runs, ok := compactRuns(co)
-	if !ok || !nonOverlappingRuns(runs) {
+	if !ok {
 		return
 	}
+	runs = joinRuns(runs)
 
-	// Keep only the longest run at each base after the compatible-prefix
-	// check above.
-	longest := make(map[int32]int32)
-	for _, r := range runs {
-		if longest[r.base] < r.n {
-			longest[r.base] = r.n
-		}
-	}
-	runs = runs[:0]
-	for base, n := range longest {
-		runs = append(runs, compactRun{base, n})
-	}
-	sort.Slice(runs, func(i, j int) bool { return runs[i].base < runs[j].base })
-
-	// Assign every original temporary to a block. A register can be in at
-	// most one run because overlapping runs were rejected above.
+	// Assign every original temporary to a block. A register is in at most
+	// one run, as joinRuns has joined those that overlap.
 	owner := make([]int, nvirt)
 	for i := range owner {
 		owner[i] = -1
@@ -738,20 +733,30 @@ func CompactRegisters(co *Code) {
 	co.NRegs = int(maxEnd)
 }
 
-// nonOverlappingRuns rejects overlapping runs unless one is a prefix or a
-// duplicate of a run at the same base. The latter arise naturally when a
-// method load's output pair is the beginning of the call run that consumes
-// it; the longer run then supplies the contiguity constraint of both.
-func nonOverlappingRuns(runs []compactRun) bool {
-	for i, a := range runs {
-		for j := i + 1; j < len(runs); j++ {
-			b := runs[j]
-			if a.base < b.base+b.n && b.base < a.base+a.n && a.base != b.base {
-				return false
+// joinRuns returns runs in the order of their bases, with one run in place of
+// those that overlap: it goes from the first of their registers to the last, and
+// all of them keep their places relative to each other, so that each instruction
+// finds its own run in it.
+//
+// A method load's output pair is the beginning of the call run that consumes it.
+// Runs overlap at different bases too, where the compiler has released the
+// registers of an expression and the next one takes them again
+// (regAlloc.release). The compactor once left a function with such runs as it
+// was: one with a hundred calls and the display {'a': y, **x, 'b': z} had 1204
+// registers where 5 do, and each call of it cleared them all.
+func joinRuns(runs []compactRun) []compactRun {
+	slices.SortFunc(runs, func(a, b compactRun) int { return cmp.Compare(a.base, b.base) })
+	joined := runs[:0]
+	for _, r := range runs {
+		if n := len(joined); n > 0 {
+			if last := &joined[n-1]; r.base < last.base+last.n {
+				last.n = max(last.n, r.base+r.n-last.base)
+				continue
 			}
 		}
+		joined = append(joined, r)
 	}
-	return true
+	return joined
 }
 
 func popcount64(x uint64) uint64 {

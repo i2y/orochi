@@ -896,7 +896,9 @@ func assembleCodeUnit(c *compiler) (*bytecode.Code, *pyerr.Exception) {
 	if err := bytecode.Validate(co); err != nil {
 		return nil, c.systemError("invalid bytecode in %s: %v", md.qualname, err)
 	}
-	bytecode.CompactRegisters(co)
+	if co.NRegs <= ReleaseRegistersFrom {
+		packRegisters(co)
+	}
 	if err := bytecode.Validate(co); err != nil {
 		return nil, c.systemError("invalid compacted bytecode in %s: %v", md.qualname, err)
 	}

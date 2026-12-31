@@ -913,7 +913,7 @@ func (c *compiler) starunpackHelperImpl(xs []ast.ExprTy, dst int32, op bytecode.
 				return ex
 			}
 			c.u.seq.emit(loc, extend, 0, dst, v, 0)
-			c.u.regs.release(mark)
+			c.u.regs.releaseItem(mark, len(xs))
 		} else if sequenceBuilt {
 			mark := c.u.regs.mark()
 			v := c.u.regs.alloc()
@@ -921,7 +921,7 @@ func (c *compiler) starunpackHelperImpl(xs []ast.ExprTy, dst int32, op bytecode.
 				return ex
 			}
 			c.u.seq.emit(loc, add, 0, dst, v, 0)
-			c.u.regs.release(mark)
+			c.u.regs.releaseItem(mark, len(xs))
 		} else if ex := c.visitExpr(elt, base+int32(len(pushed)+i)); ex != nil {
 			return ex
 		}
@@ -951,9 +951,9 @@ func (c *compiler) buildPushed(loc location, build bytecode.Op, dst int32, pushe
 
 // codegenSubdict is codegen_subdict: the items begin..end-1 of x, which have
 // no **. A run of more than _PY_STACK_USE_GUIDELINE operands is built one
-// item at a time with BUILD_MAP 0 and MAP_ADD, so that the temporaries of
-// one item are free for the next, as C's stack is; a shorter one is a run of
-// registers for one BUILD_MAP. The dict is made in dst.
+// item at a time with BUILD_MAP 0 and MAP_ADD, so that the items need the
+// registers of one, as they do C's stack; a shorter one is a run of registers
+// for one BUILD_MAP. The dict is made in dst.
 func (c *compiler) codegenSubdict(x *ast.Dict, begin, end int, dst int32) *pyerr.Exception {
 	loc := LOC(x)
 	n := end - begin
@@ -970,7 +970,7 @@ func (c *compiler) codegenSubdict(x *ast.Dict, begin, end int, dst int32) *pyerr
 				return ex
 			}
 			c.u.seq.emit(loc, bytecode.OpMapAdd, 0, dst, k, v)
-			c.u.regs.release(mark)
+			c.u.regs.releaseItem(mark, len(x.Keys))
 		}
 		return nil
 	}
@@ -986,7 +986,7 @@ func (c *compiler) codegenSubdict(x *ast.Dict, begin, end int, dst int32) *pyerr
 		}
 	}
 	c.u.seq.emit(loc, bytecode.OpBuildMap, 0, dst, base, int32(n))
-	c.u.regs.release(mark)
+	c.u.regs.releaseItem(mark, len(x.Keys))
 	return nil
 }
 
@@ -1003,7 +1003,7 @@ func (c *compiler) codegenDict(x *ast.Dict, dst int32) *pyerr.Exception {
 	// been begun and else into a register of its own, to be merged.
 	subdict := func(begin, end int) *pyerr.Exception {
 		mark := c.u.regs.mark()
-		defer c.u.regs.release(mark)
+		defer c.u.regs.releaseItem(mark, len(x.Keys))
 		if !haveDict {
 			haveDict = true
 			return c.codegenSubdict(x, begin, end, dst)
@@ -1033,7 +1033,7 @@ func (c *compiler) codegenDict(x *ast.Dict, dst int32) *pyerr.Exception {
 				return ex
 			}
 			c.u.seq.emit(loc, bytecode.OpDictUpdate, 0, dst, v, 0)
-			c.u.regs.release(mark)
+			c.u.regs.releaseItem(mark, len(x.Keys))
 		} else if elements*2 > _PY_STACK_USE_GUIDELINE {
 			if ex := subdict(i-elements, i+1); ex != nil {
 				return ex

@@ -33,6 +33,8 @@ type oracleCode struct {
 	PosOnlyArgCount int           `json:"posonlyargcount"`
 	KwOnlyArgCount  int           `json:"kwonlyargcount"`
 	Flags           int           `json:"flags"`
+	StackSize       int           `json:"stacksize"`
+	SavedExceptions int           `json:"-"` // the PUSH_EXC_INFO of orochi's code
 	Varnames        []string      `json:"varnames"`
 	Cellvars        []string      `json:"cellvars"`
 	Freevars        []string      `json:"freevars"`
@@ -159,13 +161,19 @@ func orochiOracleCode(co *bytecode.Code) *oracleCode {
 			nested = append(nested, orochiOracleCode(x.Code))
 		}
 	}
+	saved := 0
+	for _, in := range co.Instrs {
+		if in.Op == bytecode.OpPushExcInfo {
+			saved++
+		}
+	}
 	var doc any
 	if co.Flags&CO_HAS_DOCSTRING != 0 && len(co.Consts) != 0 && co.Consts[0].Kind == bytecode.ConstStr {
 		doc = co.Consts[0].Str
 	}
 	return &oracleCode{Name: co.Name, QualName: co.QualName, FirstLineNo: co.FirstLineNo,
 		ArgCount: co.ArgCount, PosOnlyArgCount: co.PosOnlyArgCount, KwOnlyArgCount: co.KwOnlyArgCount,
-		Flags: co.Flags, Varnames: varnames, Cellvars: cellvars, Freevars: freevars,
+		Flags: co.Flags, StackSize: co.NRegs, SavedExceptions: saved, Varnames: varnames, Cellvars: cellvars, Freevars: freevars,
 		LocalsPlusNames: append([]string(nil), co.LocalsPlusNames...), LocalsPlusKinds: kinds,
 		Names: append([]string(nil), co.Names...), Docstring: doc, Lines: lines, HandlerShape: shape,
 		LineSteps: orochiLineSteps(co), Branches: orochiBranchLines(co), Nested: nested}
@@ -295,6 +303,28 @@ func diffOracle(prefix string, want, got *oracleCode) []string {
 		}
 	}
 	return diffs
+}
+
+// manyRegisters names the code objects of got that need more than twice the
+// entries of CPython's stack and 8: a call clears the registers, and the
+// collector scans them. An except or finally clause and a with statement may have
+// one more each, for the exception that was handled before: the compactor takes it
+// as live from the start of the code (liveness of internal/bytecode).
+func manyRegisters(prefix string, want, got *oracleCode) []string {
+	var many []string
+	bound := 2*want.StackSize + 8 + got.SavedExceptions
+	if got.StackSize > ReleaseRegistersFrom {
+		// Its registers are not packed: a module with thousands of statements or
+		// items, and the registers of the one that passed the number.
+		bound += ReleaseRegistersFrom + 64
+	}
+	if got.StackSize > bound {
+		many = append(many, fmt.Sprintf("%s: %d registers, CPython's stack has %d", prefix, got.StackSize, want.StackSize))
+	}
+	for i := range min(len(want.Nested), len(got.Nested)) {
+		many = append(many, manyRegisters(prefix+"/"+want.Nested[i].Name, want.Nested[i], got.Nested[i])...)
+	}
+	return many
 }
 
 func TestOracleCorpus(t *testing.T) {

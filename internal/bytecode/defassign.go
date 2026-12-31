@@ -18,6 +18,9 @@ func addRun(xs []int32, base, n int32) []int32 {
 
 // regEffectsOf returns the registers each instruction reads before it writes
 // and the registers it writes on normal completion. It follows ceval_loop.go.
+// Whoever runs an instruction has to read all of the first before it writes one of
+// the second: CompactRegisters puts a result where an operand was that nothing
+// else needs.
 func regEffectsOf(co *Code, in Instr) regEffects {
 	r, w := appendRegEffects(nil, nil, co, in)
 	return regEffects{read: r, write: w}
