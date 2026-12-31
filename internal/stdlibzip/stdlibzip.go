@@ -245,22 +245,11 @@ func (c *Compiler) Close() {
 // A source that compile() refuses is an error, so that its import raises the
 // exception.
 func (c *Compiler) Pyc(name string, source []byte) ([]byte, error) {
-	if bytes.IndexByte(source, 0) >= 0 {
-		// compile() looks for null bytes. Py_CompileStringObject has a C string,
-		// which ends at the first one.
-		return nil, fmt.Errorf("compiling %s: source code string cannot contain null bytes", name)
+	code, err := vm.NewPycCompiler(c.ts).CompileGIL(c.ts, source, "<embedded stdlib>/"+name)
+	if err != nil {
+		return nil, fmt.Errorf("compiling %s: %w", name, err)
 	}
-	ts := c.ts
-	filename := vm.PyUnicode_FromString("<embedded stdlib>/" + name)
-	co := vm.Py_CompileStringObject(ts, source, filename, vm.Py_file_input, nil, 0)
-	if co.IsNULL() {
-		return nil, fmt.Errorf("compiling %s: %s", name, raisedText(ts))
-	}
-	marshaled := vm.PyMarshal_WriteObjectToString(ts, co, vm.Py_MARSHAL_VERSION)
-	if marshaled.IsNULL() {
-		return nil, fmt.Errorf("marshaling %s: %s", name, raisedText(ts))
-	}
-	return append(Header(source), vm.PyBytes_AS_STRING(marshaled)...), nil
+	return append(Header(source), code...), nil
 }
 
 // Header returns the header of the pyc file of source: an unchecked
@@ -273,19 +262,4 @@ func Header(source []byte) []byte {
 	binary.LittleEndian.PutUint32(header[4:8], 0b1) // hash-based, unchecked
 	binary.LittleEndian.PutUint64(header[8:16], vm.PyKeyedHash(uint64(vm.PYC_MAGIC_NUMBER_TOKEN), string(source)))
 	return header
-}
-
-// raisedText takes the raised exception and returns its str.
-func raisedText(ts *vm.ThreadState) string {
-	exc := vm.PyErr_GetRaisedException(ts)
-	if exc.IsNULL() {
-		return "no exception was set"
-	}
-	s := vm.PyObject_Str(ts, exc)
-	if s.IsNULL() {
-		vm.PyErr_Clear(ts)
-		return "an exception that has no str"
-	}
-	text, _ := vm.PyUnicode_AsGoString(s)
-	return text
 }

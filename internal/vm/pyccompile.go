@@ -1,10 +1,12 @@
 // Compiling sources to the pyc files that py_compile writes, for Go callers
-// that compile many files (orochi.install, internal/installer): the
-// counterpart of compileall.compile_file(path, force=True, quiet=True).
+// that compile many files (orochi.install, internal/installer; orochi.bundle
+// and orochi-compile, internal/stdlibzip): the counterpart of
+// compileall.compile_file(path, force=True, quiet=True).
 
 package vm
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 
@@ -43,10 +45,19 @@ func NewPycCompiler(ts *ThreadState) *PycCompiler {
 // to CompileGIL.
 var errNeedsInterpreter = errors.New("the source needs the interpreter to compile")
 
+// errNullBytes is compile()'s error for a source with a null byte. compile()
+// looks for them itself (_Py_SourceAsString): to the parser, as to
+// Py_CompileStringObject, a source ends at its first null byte, and the pyc
+// file of the part before it would hide the error from the import.
+var errNullBytes = errors.New("SyntaxError: source code string cannot contain null bytes")
+
 // CompileNoGIL parses and compiles source, the contents of the file
 // filename, without the GIL. An error means that CompileGIL must compile
 // the source.
 func (c *PycCompiler) CompileNoGIL(source []byte, filename string) (*bytecode.Code, error) {
+	if bytes.IndexByte(source, 0) >= 0 {
+		return nil, errNullBytes
+	}
 	// compile() of bytes: PyCF_SOURCE_IS_UTF8, the coding cookie decides.
 	flags := PyCF_SOURCE_IS_UTF8
 	mod, exc := parser.ParseString(source, filename, Py_file_input,
@@ -79,6 +90,9 @@ func (c *PycCompiler) Marshal(ts *ThreadState, code *bytecode.Code, filename str
 // (warnings.catch_warnings with the filter "ignore"), and so does the
 // caller orochi.install around its call.
 func (c *PycCompiler) CompileGIL(ts *ThreadState, source []byte, filename string) ([]byte, error) {
+	if bytes.IndexByte(source, 0) >= 0 {
+		return nil, errNullBytes
+	}
 	cf := _PyCompilerFlags_INIT()
 	cf.CfFlags = PyCF_SOURCE_IS_UTF8
 	co := Py_CompileStringObject(ts, source, PyUnicode_FromString(filename), Py_file_input, &cf, -1)

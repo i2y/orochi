@@ -100,3 +100,20 @@ func TestPycCompilerParallel(t *testing.T) {
 		t.Error("CompileGIL compiled a syntax error")
 	}
 }
+
+// TestPycCompilerNullByte checks that no code comes from the part of a
+// source before its first null byte: compile() refuses such a source, and a
+// pyc file of that part would hide the SyntaxError from the import.
+func TestPycCompilerNullByte(t *testing.T) {
+	ts := newInitializedThreadState(t)
+	pc := NewPycCompiler(ts)
+	const want = "SyntaxError: source code string cannot contain null bytes"
+	for _, source := range []string{"x = 1\x00\n", "x = 1\n\x00", "\x00", "# \x00\nx = 1\n", "x = '\x00'\n"} {
+		if _, err := pc.CompileNoGIL([]byte(source), "null.py"); err == nil {
+			t.Errorf("CompileNoGIL compiled %q", source)
+		}
+		if _, err := pc.CompileGIL(ts, []byte(source), "null.py"); err == nil || err.Error() != want {
+			t.Errorf("CompileGIL of %q: %v, want %s", source, err, want)
+		}
+	}
+}
