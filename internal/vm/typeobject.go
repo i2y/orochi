@@ -1642,7 +1642,7 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 		}
 		var res Value
 		if Py_IS_TYPE(meth, &PyFunction_Type) {
-			res = PyObject_Vectorcall(ts, meth, callargs, kwnames)
+			res = vectorcallStack(ts, meth, callargs, kwnames)
 		} else {
 			// CPython counts every call of a type (_PyObject_MakeTpCall).
 			// The frame of a Python function counts itself; an __init__
@@ -1650,7 +1650,7 @@ func type_tp_call(ts *ThreadState, callable Value, args []Value, kwnames *TupleO
 			if _Py_EnterRecursiveCallTstate(ts, " while calling a Python object") != 0 {
 				return NULL
 			}
-			res = PyObject_Vectorcall(ts, meth, callargs, kwnames)
+			res = vectorcallStack(ts, meth, callargs, kwnames)
 			_Py_LeaveRecursiveCallTstate(ts)
 		}
 		if res.IsNULL() {

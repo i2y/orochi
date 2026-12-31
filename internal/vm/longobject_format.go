@@ -64,7 +64,8 @@ func long_to_decimal_string_internal(ts *ThreadState, aa Value, p_output *Value,
 			buf[i] = '-'
 		}
 		if writer != nil {
-			return writer.WriteASCII(ts, unsafe.String(&buf[i], len(buf)-i))
+			// A copy: the writer can keep the string, and buf stays on the stack.
+			return writer.WriteASCII(ts, string(buf[i:]))
 		} else if bytes_str != nil {
 			*bytes_str = append(*bytes_str, buf[i:]...)
 		} else {
