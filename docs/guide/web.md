@@ -191,6 +191,8 @@ This is what other servers do with worker processes, and the same rule follows: 
 
 Each further interpreter with FastAPI takes about 50 to 80 MB of memory when it starts, as a further worker of uvicorn does, and about 140 MB under full load, where such a worker takes 80, because Go lets the heap grow before it collects. The interpreters start at the same time: a small application gives its first answer after 0.18 s with one of them, and after 0.24 s with four.
 
+**Processors.** Even one interpreter uses more than one processor: Go reads the requests, writes the answers and collects memory beside the interpreter, and functions in threads that hash, compress or ask SQLite run at the same time. The environment variable `GOMAXPROCS` sets how many processors the whole server uses at most; without it, Go takes what the machine or the container has. With `GOMAXPROCS=2` and one interpreter, a request to FastAPI took 25 to 31% less processor time on a Mac with 14 processors and 4 to 11% less in a Linux container with 4, at 0 to 11% fewer requests per second. But an endpoint that hashes 1 MB in a thread then answered 5,600 requests per second instead of 25,000 on the Mac, and 5,600 instead of 9,700 in the container. So `orochi.serve` leaves the number alone. Set it when many small servers share a machine and none of them does such work.
+
 ## Give the application Go functions
 
 Endpoints can call functions of your Go program. This program keeps the items in a Go map that all interpreters use:
@@ -283,6 +285,22 @@ async def order(order_id: int):
 The `ctx` is done when the endpoint cancels the `await`, with `asyncio.timeout` for example, and when the server stops. A client that goes away does not end it.
 
 In an endpoint that is written with `def`, which FastAPI runs in a thread, use a function that lets go of the interpreter's lock around the wait with [`Detach`](go-python.md#go-code-that-blocks).
+
+## Functions in threads
+
+FastAPI runs `def` endpoints and dependencies in a thread, Django its views under ASGI, and an MCP server its `def` tools. Your own code does it with `asyncio.to_thread()` or `loop.run_in_executor()`. On the event loop of `orochi.serve` and package `asgi`, such a call is cheaper than on other loops: the loop lets the thread run at once and waits for a moment. The result of a short function is there before the loop goes on. When the function sleeps, waits for a database or computes for longer, the loop goes on with the other requests, as on any server.
+
+There is nothing to switch on. It works for the threads of a `ThreadPoolExecutor`, which `asyncio` and Django use, and for those of AnyIO, which Starlette, FastAPI and the MCP SDK use, **with AnyIO 4.16.0 and 4.17.0**. For these two, orochi runs a function of its own in the place of one of AnyIO's.
+
+**The same as with AnyIO's own threads:** results and exceptions, context variables, cancellation, the limit on the number of threads (`CapacityLimiter`), the calls back into the loop with `anyio.from_thread`, the name of the threads, and whether the end of the server waits for a function that still runs. The tests run the same program on CPython with AnyIO's own threads and compare the output, for both versions.
+
+**What differs:**
+
+- The future that `run_in_executor()` returns can be done already, and then `cancel()` returns `False`. Code that awaits it sees no difference.
+- A traceback shows `<frozen orochi._anyio>` for the lines between your function and its caller, where it otherwise shows AnyIO's file.
+- An event loop that has only short functions to run looks at its other tasks less often: every 7 to 13 ms at the latest in our measurements, where it was 2 to 6 ms before. Beside a `def` endpoint that keeps the loop busy, other endpoints answer later.
+
+**With another version of AnyIO**, AnyIO's own function runs. Everything works, and a call costs as much as on other event loops. orochi compares the source text of AnyIO's functions, not the version number, so a release that leaves them alone gets the faster way too. The same holds when a tool for tracing has replaced one of these functions, for calls with `abandon_on_cancel=True`, and for other servers, such as uvicorn, which bring their own event loop.
 
 ## Errors, limits and the end
 
@@ -387,7 +405,7 @@ uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 
 
 `orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. Python code of large libraries takes longer in orochi than in CPython (see [Performance](../benchmarks.md)), so an endpoint that spends its time there can be faster with uvicorn on CPython.
 
-An endpoint that is written with `def` runs in a thread, on every server. That takes about as long as the rest of a small request, so write `async def` where nothing blocks.
+An endpoint that is written with `def` runs in a thread, on every server, and the way there and back costs time, so write `async def` where nothing blocks. [Functions in threads](#functions-in-threads) says what `orochi.serve` does about it.
 
 For WSGI, a view of Django 3.2.4 that returns JSON:
 

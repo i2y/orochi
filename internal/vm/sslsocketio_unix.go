@@ -131,7 +131,7 @@ func sslRawSend(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, in
 
 func sslRawRecv(ts *ThreadState, sock *PySocketSockObject, data []byte) (int, int) {
 	e := sslBlockingCall(ts, sock)
-	save := PyEval_SaveThread(ts)
+	save := PyEval_SaveThreadToWait(ts)
 	if sslInterrupted("recv", sock) {
 		PyEval_RestoreThread(save)
 		return -1, int(unix.EINTR)
@@ -573,7 +573,7 @@ func (e *sslEngine) waitForSocketOp(ts *ThreadState, op *sslPendingOp, watchInpu
 		if done == nil {
 			done = e.slotOf(op).doneChan(op)
 		}
-		save := PyEval_SaveThread(ts)
+		save := PyEval_SaveThreadToWait(ts)
 		select {
 		case <-cancelled:
 			PyEval_RestoreThread(save)

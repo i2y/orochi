@@ -32,7 +32,7 @@ func PyThread_WaitChan(ts *ThreadState, ready, also <-chan struct{}, timeout <-c
 			return WaitInterrupted
 		}
 		result, tripped := WaitReady, false
-		save := PyEval_SaveThread(ts)
+		save := PyEval_SaveThreadToWait(ts)
 		select {
 		case <-ready:
 		case <-also:

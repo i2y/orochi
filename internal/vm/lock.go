@@ -1061,7 +1061,7 @@ func parkingLotPark(ts, waiter *ThreadState, addr, expected unsafe.Pointer, size
 		tstate = ts
 		if tstate != nil && _PyThreadState_IsAttached(tstate) {
 			// Only detach if we are attached
-			PyEval_ReleaseThread(tstate)
+			PyEval_SaveThreadToWait(tstate) // orochi: PyEval_ReleaseThread
 		} else {
 			tstate = nil
 		}

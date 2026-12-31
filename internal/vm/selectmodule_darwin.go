@@ -1246,7 +1246,7 @@ func select_kqueue_control_impl(ts *ThreadState, self *kqueue_queue_Object, chan
 	for {
 		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
 		e := eintr_start(ts)
-		_save := PyEval_SaveThread(ts)
+		_save := PyEval_SaveThreadToWait(ts)
 		ts.errno = 0
 		gotevents = kevent_intr(ts, e, self.kqfd, &self.old, chl, nchanges,
 			evl, maxevents, ptimeoutspec)

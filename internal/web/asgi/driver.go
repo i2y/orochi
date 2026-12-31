@@ -18,6 +18,12 @@ var workerMethods = []vm.PyMethodDef{
 	{MlName: "wake", MlMeth: vm.MethNoargs(workerWake), MlFlags: vm.METH_NOARGS},
 	{MlName: "closing", MlMeth: vm.MethNoargs(workerClosing), MlFlags: vm.METH_NOARGS},
 	{MlName: "tasks", MlMeth: vm.MethNoargs(workerTasks), MlFlags: vm.METH_NOARGS},
+	{MlName: "job", MlMeth: vm.MethFastcall(workerJob), MlFlags: vm.METH_FASTCALL},
+	{MlName: "hand_over", MlMeth: vm.MethO(workerHandOver), MlFlags: vm.METH_O},
+	{MlName: "keep", MlMeth: vm.MethO(workerKeep), MlFlags: vm.METH_O},
+	{MlName: "call", MlMeth: vm.MethFastcall(workerCall), MlFlags: vm.METH_FASTCALL},
+	{MlName: "idle", MlMeth: vm.MethO(workerIdle), MlFlags: vm.METH_O},
+	{MlName: "dismiss", MlMeth: vm.MethNoargs(workerDismiss), MlFlags: vm.METH_NOARGS},
 }
 
 func workerOf(self vm.Value) *worker { return vm.ObjectOf[worker](self) }

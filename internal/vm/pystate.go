@@ -772,6 +772,11 @@ type ThreadState struct {
 	finalizersRest time.Time
 	// wantsGIL is set while the thread waits for the GIL, to run Python code.
 	wantsGIL atomic.Bool
+	// waitsLong is set while the thread lets go of the GIL for a wait that takes time,
+	// and gilWaited is the time in microseconds that it has let others run before it
+	// takes the GIL (orochi's: gil_handover.go).
+	waitsLong bool
+	gilWaited uint64
 	// idleCollector says that the thread state is one of idlegc.go.
 	idleCollector bool
 	// checkedFrames are the frames whose periodic check runs (_Py_HandlePending),

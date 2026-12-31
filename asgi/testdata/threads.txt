@@ -1,0 +1,83 @@
+- results
+32 3
+True None
+1 2 4 8 16 32 64 128 256 512 1024 2048 4096 8192 16384 32768 65536 131072 262144 524288
+1 3 9 27 81 243 729 2187 6561 19683 59049 177147 531441 1594323 4782969 14348907 43046721 129140163 387420489 1162261467
+Future True True 0 True 0 False False
+- exceptions
+builtins.ValueError('bad', 1) ['threads.py:outcome', 'thread.py:run', 'thread.py:run', 'threads.py:fail'] cause=None context=None
+builtins.RuntimeError('StopIteration interacts badly with generators and cannot be raised into a Future',) ['threads.py:outcome'] cause=StopIteration(3) context=StopIteration(3)
+builtins.SystemExit(4,) ['threads.py:outcome', 'thread.py:run', 'thread.py:run', 'threads.py:fail'] cause=None context=None
+builtins.KeyboardInterrupt() ['threads.py:outcome', 'thread.py:run', 'thread.py:run', 'threads.py:fail'] cause=None context=None
+asyncio.exceptions.CancelledError('own',) ['threads.py:outcome', 'thread.py:run', 'thread.py:run', 'threads.py:fail'] cause=None context=None
+asyncio.exceptions.InvalidStateError('state',) ['threads.py:outcome', 'thread.py:run', 'thread.py:run', 'threads.py:fail'] cause=None context=None
+asyncio.exceptions.CancelledError('other',) ['threads.py:outcome', 'thread.py:run', 'thread.py:run', 'threads.py:fail'] cause=None context=None
+builtins.ValueError('no key',) ['threads.py:outcome', 'threads.py:to_thread', 'thread.py:run', 'thread.py:run', 'threads.py:chained'] cause=KeyError('key') context=KeyError('key')
+builtins.TypeError("pow() missing required argument 'base' (pos 1)",) ['threads.py:outcome', 'threads.py:to_thread', 'thread.py:run', 'thread.py:run'] cause=None context=None
+['int', 'ValueError', 'str']
+- contexts
+(5, 6, False, None) (0, 1, False, None) 5
+(5, 6, False, None) 6 5
+[(5, 0)]
+- pools
+[('single_0', 1), ('single_0', 2), ('single_0', 3), ('single_0', 4), ('single_0', 5)]
+[('single_0', 6), ('single_0', 7), ('single_0', 8), ('single_0', 9), ('single_0', 10)]
+True 1
+['many_0', 'many_1', 'many_2'] 3 3
+one after the other: 1
+- initializers
+['ready']
+concurrent.futures.thread.BrokenThreadPool('A thread initializer failed, the thread pool is not usable anymore',) ['threads.py:outcome'] cause=None context=None
+concurrent.futures.thread.BrokenThreadPool('A thread initializer failed, the thread pool is not usable anymore',) ['threads.py:initializers', 'base_events.py:run_in_executor', 'thread.py:submit'] cause=None context=None
+- cancellations
+False False True True asyncio.exceptions.CancelledError() ['threads.py:outcome'] cause=None context=None
+first third ['first', 'third']
+asyncio.exceptions.CancelledError('enough',) ['threads.py:outcome', 'tasks.py:wait_for'] cause=None context=None ['running']
+next ['running', 'next']
+builtins.TimeoutError() ['threads.py:outcome', 'tasks.py:wait_for', 'timeouts.py:__aexit__'] cause=CancelledError() context=CancelledError()
+shielded
+builtins.TimeoutError() ['threads.py:outcome', 'tasks.py:wait_for', 'timeouts.py:__aexit__'] cause=CancelledError() context=CancelledError()
+- shutdowns
+0
+builtins.RuntimeError('cannot schedule new futures after shutdown',) ['threads.py:shutdowns', 'base_events.py:run_in_executor', 'thread.py:submit'] cause=None context=None
+['True', "asyncio.exceptions.CancelledError() ['threads.py:outcome'] cause=None context=None", "asyncio.exceptions.CancelledError() ['threads.py:outcome'] cause=None context=None"]
+- others
+0 1
+[1]
+8 [(2, 3)]
+16 [(2, 4)]
+32
+None
+AttributeError 'object' object has no attribute 'submit'
+None
+AttributeError 'int' object has no attribute 'submit'
+- settings
+64
+TypeError coroutines cannot be used with run_in_executor()
+TypeError a callable object was expected by run_in_executor(), got 3
+builtins.TypeError("'int' object is not callable",) ['threads.py:outcome', 'thread.py:run', 'thread.py:run'] cause=None context=None
+[0, ''] 2
+[0, ''] 2
+own_0
+- callbacks
+9 11 16
+1 3 5 7
+told True
+128
+- interpreters
+32 (0, 0) (0, 1) (0, 2) (1, 0) (1, 1) (1, 2) (2, 0) (2, 1)
+builtins.ZeroDivisionError('division by zero',) ['threads.py:outcome', 'thread.py:run', 'interpreter.py:run'] cause=ExecutionFailed('ZeroDivisionError: division by zero') context=ExecutionFailed('ZeroDivisionError: division by zero')
+True
+isolated None
+isolated None
+isolated None
+1 3 9 27 None
+ZeroDivisionError division by zero
+legacy None
+legacy None
+legacy None
+1 3 9 27 None
+ZeroDivisionError division by zero
+- last
+builtins.RuntimeError('Executor shutdown has been called',) ['threads.py:last', 'base_events.py:run_in_executor', 'base_events.py:_check_default_executor'] cause=None context=None
+0

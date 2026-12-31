@@ -447,7 +447,7 @@ func internal_select(ts *ThreadState, s *PySocketSockObject, writing int, interv
 	// signals as EINTR interrupts poll in C, which never restarts it, so
 	// every signal does (signalmodule_eintr.go).
 	e := eintr_start(ts)
-	_save := PyEval_SaveThread(ts)
+	_save := PyEval_SaveThreadToWait(ts)
 	n = poll_intr(ts, e, pollfd[:], int(ms))
 	PyEval_RestoreThread(_save)
 
@@ -578,7 +578,11 @@ func sock_call_ex(ts *ThreadState, s *PySocketSockObject,
 				}
 				c.set_eintr(e)
 			}
-			_save := PyEval_SaveThread(ts)
+			save := PyEval_SaveThread
+			if writing == 0 && timeout < 0 {
+				save = PyEval_SaveThreadToWait
+			}
+			_save := save(ts)
 			res = sock_func(ts, s, data)
 			if held {
 				// Before the GIL, at which the thread can end.
@@ -735,7 +739,7 @@ func sock_lookup[T any](ts *ThreadState, mu *sync.Mutex, call func(ts *ThreadSta
 	}
 	var r T
 	end := cancelCallNotMade
-	_save := PyEval_SaveThread(ts)
+	_save := PyEval_SaveThreadToWait(ts)
 	if mu == nil {
 		r, end = cancel_call(ts, e, func() T { return call(own) })
 	} else if cancel_lock(ts, e, mu) {

@@ -18,8 +18,8 @@ var plainSections = map[string]string{
 	"HEAD_LOCK": "it only locks: TestHeadLocksUnlockDeferred has its callers",
 
 	// On the path of each switch of threads.
-	"take_gil":                     "it loads and stores fields of the GIL and of the thread state, which are there; HangThread unlocks first",
-	"drop_gil_impl":                "it stores a field; released counts and starts a timer that is there",
+	"take_gil":                     "it loads and stores fields of the GIL, of the thread state and of a GILHandOver, which are there; HangThread unlocks first",
+	"drop_gil_impl":                "it stores a field; released counts and starts a timer that is there, or gives a word to a channel that has room and that nobody closes",
 	"drop_gil":                     "it waits, and changes a bit of the thread state",
 	"PyCOND_T.enqueue":             "the place to insert is one that the loop before found",
 	"PyCOND_SIGNAL":                "the channel of a waiter has room for the one value that it gets, and nobody closes it",

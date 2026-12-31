@@ -529,7 +529,7 @@ func pysleepWait(ts *ThreadState, timeout PyTime_t) bool {
 				return false
 			}
 		}
-		_save := PyEval_SaveThread(ts) // Py_BEGIN_ALLOW_THREADS
+		_save := PyEval_SaveThreadToWait(ts) // Py_BEGIN_ALLOW_THREADS
 		var done bool
 		select {
 		case <-timer.C:

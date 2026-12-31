@@ -7,10 +7,18 @@ and send(); worker is its object.
 """
 
 import asyncio
+import concurrent.futures.thread as _threads
+import functools
 import selectors
 import sys
 
+from asyncio.futures import _copy_future_state
 from orochi import _web
+
+# run_in_executor below takes the place of these two. When a program or a tool has
+# replaced one of them, its own is called instead.
+_run_in_executor = asyncio.BaseEventLoop.run_in_executor
+_submit = _threads.ThreadPoolExecutor.submit
 
 
 class ClientDisconnected(OSError):
@@ -100,6 +108,47 @@ class _Loop(asyncio.SelectorEventLoop):
         if self._csock is not None:
             super()._close_self_pipe()
 
+    def run_in_executor(self, executor, func, *args):
+        """Run func in a thread of the executor, as the base class does.
+
+        A thread of a ThreadPoolExecutor gets the GIL at once, so that the
+        future that this returns has the result already when func takes no
+        longer than a moment (jobs.go in the Go package). The executor is used
+        as its submit() uses it. When its threads are busy, they come to func only
+        after the functions that they have: the loop goes on, and gives them more.
+        """
+        chosen = executor
+        if chosen is None:
+            chosen = self._default_executor  # None before the first call
+        if (chosen is None or self._debug or self._closed
+                or executor is None and self._executor_shutdown_called
+                or getattr(type(chosen), "submit", None) is not _submit
+                or "submit" in chosen.__dict__
+                or asyncio.BaseEventLoop.run_in_executor is not _run_in_executor):
+            return super().run_in_executor(executor, func, *args)
+        worker = self._worker
+        with chosen._shutdown_lock, _threads._global_shutdown_lock:
+            takes = not (chosen._broken or chosen._shutdown or _threads._shutdown)
+            if takes:
+                busy = not chosen._idle_semaphore._value and len(chosen._threads) >= chosen._max_workers
+                job = worker.job(func, args)
+                task = chosen._resolve_work_item_task(func, args, {})
+                chosen._work_queue.put(_threads._WorkItem(job, task))
+                chosen._adjust_thread_count()
+        if not takes:
+            return super().run_in_executor(executor, func, *args)  # raises
+        future = self.create_future()
+        if worker.keep(job) if busy else worker.hand_over(job):
+            _copy_future_state(job, future)
+        else:
+            future.add_done_callback(functools.partial(_job_unwanted, job))
+            job.then(functools.partial(_job_over, future))
+        return future
+
+    def close(self):
+        super().close()
+        self._worker.dismiss()
+
     def set_task_factory(self, factory):
         super().set_task_factory(factory)
         self._worker.task_factory(factory)
@@ -108,6 +157,33 @@ class _Loop(asyncio.SelectorEventLoop):
         if self._csock is None:
             super()._make_self_pipe()  # signal.set_wakeup_fd needs it
         return super().add_signal_handler(sig, callback, *args)
+
+
+def _job_unwanted(job, future):
+    if future.cancelled():
+        job.cancel()
+
+
+def _job_over(future, job):
+    """Give the end of the job to the future; any thread calls it."""
+    loop = future.get_loop()
+    try:
+        if asyncio._get_running_loop() is loop:
+            _copy_future_state(job, future)
+        elif not loop.is_closed():
+            loop.call_soon_threadsafe(_copy_future_state, job, future)
+    except Exception:
+        _threads._base.LOGGER.exception("exception calling callback for %r", job)
+
+
+def _use_anyio(worker, backend):
+    """AnyIO's module for asyncio is there, and threads run. Return whether it was
+    looked at; else it is still being imported."""
+    if getattr(backend.__spec__, "_initializing", False):
+        return False
+    from orochi import _anyio
+    _anyio.use(backend, worker)
+    return True
 
 
 class _Lifespan:

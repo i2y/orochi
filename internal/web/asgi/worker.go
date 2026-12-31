@@ -66,6 +66,8 @@ type worker struct {
 	watcher   *vm.FDWatcher
 	keys      map[int]watchedKey
 	fdBuf     []vm.FDEvent
+	handOvers      // of functions to threads (jobs.go)
+	crew      crew // the loop's own threads (crew.go)
 
 	mu       sync.Mutex
 	inbox    []event
@@ -221,6 +223,7 @@ func (w *worker) selectEvents(ts *vm.ThreadState, timeout vm.Value) vm.Value {
 	}
 	w.selecting = true
 	defer func() { w.selecting = false }()
+	w.newRound()
 
 	// The starts that the last select saw have waited for a whole round of
 	// the loop: their body does not come at once.
@@ -248,6 +251,9 @@ func (w *worker) selectEvents(ts *vm.ThreadState, timeout vm.Value) vm.Value {
 			if !ok {
 				return vm.NULL
 			}
+		}
+		if kicked && !w.anyio {
+			w.findAnyIO(ts)
 		}
 		if len(events) > 0 || kicked || !block {
 			return w.ready(ts, w.pollFDs())

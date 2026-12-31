@@ -2660,6 +2660,10 @@ func task_wakeup(ts *ThreadState, op, arg Value) Value {
 
 /* ----- current-task helpers */
 
+// PyThreadState_AsyncioTask returns the task that runs in the event loop of the
+// thread of ts, or NULL: asyncio.current_task() without its checks.
+func PyThreadState_AsyncioTask(ts *ThreadState) Value { return ts.asyncioRunningTask }
+
 func enter_task(ts *ThreadState, loop, task Value) int {
 	if !Is(ts.asyncioRunningLoop, loop) {
 		PyErr_Format(ts, PyExc_RuntimeError, "loop %R is not the running loop", loop)

@@ -121,6 +121,7 @@ var (
 // __hello_only__'s, so their specs have no file in the standard library.
 var orochi_modules = []_frozen{
 	{"orochi", "orochi/__init__.py", "orochi", true},
+	{"orochi._anyio", "orochi/_anyio.py", "orochi._anyio", false},
 	{"orochi._asgi", "orochi/_asgi.py", "orochi._asgi", false},
 	{"orochi._async", "orochi/_async.py", "orochi._async", false},
 	{"orochi._web", "orochi/_web.py", "orochi._web", false},
@@ -158,6 +159,7 @@ var aliases = []_module_alias{
 	{"__phello__.ham.__init__", origName("<__phello__.ham")},
 	{"__hello_only__", nil},
 	{"orochi", nil},
+	{"orochi._anyio", nil},
 	{"orochi._asgi", nil},
 	{"orochi._async", nil},
 	{"orochi._web", nil},

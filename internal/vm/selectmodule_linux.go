@@ -589,7 +589,7 @@ func select_epoll_poll_impl(ts *ThreadState, self *pyEpoll_Object, timeout_obj V
 	for {
 		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
 		e := eintr_start(ts)
-		_save := PyEval_SaveThread(ts)
+		_save := PyEval_SaveThreadToWait(ts)
 		ts.errno = 0
 		nfds = epoll_wait_intr(ts, e, self.epfd, evs, maxevents, int(ms))
 		PyEval_RestoreThread(_save)

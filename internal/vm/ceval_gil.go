@@ -284,6 +284,9 @@ type _gil_runtime_state struct {
 	// orochi: idle collects when no thread holds the GIL for a while
 	// (idlegc.go); nil for a GIL whose run does not. mutex guards it.
 	idle *idleCollector
+	// orochi: handOver is the wait of an event loop for a function that another
+	// thread runs, or nil (gil_handover.go). mutex guards it.
+	handOver *GILHandOver
 }
 
 /* --- Include/internal/pycore_interp_structs.h ------------------------- */
@@ -536,6 +539,9 @@ func drop_gil_impl(tstate *ThreadState, gil *_gil_runtime_state) {
 	if gil.idle != nil {
 		gil.idle.released(tstate)
 	}
+	if gil.handOver != nil {
+		gil.handOver.released(tstate, gil)
+	}
 	COND_SIGNAL(&gil.cond)
 	MUTEX_UNLOCK(&gil.mutex)
 }
@@ -642,7 +648,7 @@ func take_gil(tstate *ThreadState) {
 	// came last runs first: if each went to the end of the line then, the one that
 	// waits longest would stay the last.
 	var place uint64
-	placed := false
+	placed := tstate.gilWaited != 0
 	lets := !waits && gil_lets_line_go_first(tstate, gil)
 	if lets {
 		waits = true
@@ -654,6 +660,9 @@ func take_gil(tstate *ThreadState) {
 			PyTime_MonotonicRaw(&gil.since)
 		}
 		place = gil.nextPlace()
+		if gil.handOver != nil {
+			gil.handOver.wants(tstate)
+		}
 	}
 	for gil.locked.Load() != 0 || lets {
 		saved_switchnum := gil.switchNumber
@@ -661,6 +670,10 @@ func take_gil(tstate *ThreadState) {
 		interval := gil.interval.Load()
 		if interval < 1 {
 			interval = 1
+		}
+		if tstate.gilWaited != 0 { // orochi: it has let others run already (gil_handover.go)
+			interval -= min(interval-1, tstate.gilWaited)
+			tstate.gilWaited = 0
 		}
 		// orochi: a program can make the switch interval as long as it
 		// likes. The thread of a Run that can be cancelled waits for a
@@ -761,6 +774,9 @@ func take_gil(tstate *ThreadState) {
 	}
 
 	tstate.holdsGil = true
+	if gil.handOver != nil {
+		gil.handOver.taken(tstate)
+	}
 	_Py_unset_eval_breaker_bit(tstate, _PY_GIL_DROP_REQUEST_BIT)
 	gil_request_done(tstate)
 	update_eval_breaker_for_thread(interp, tstate)

@@ -324,7 +324,7 @@ func select_lists(ts *ThreadState, rlist, wlist, xlist, timeout_obj Value,
 		}
 		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
 		e := eintr_start(ts)
-		_save := PyEval_SaveThread(ts)
+		_save := PyEval_SaveThreadToWait(ts)
 		ts.errno = 0
 		n = libc_select_intr(ts, e,
 			max,
@@ -626,7 +626,7 @@ func select_poll_poll_impl(ts *ThreadState, self *pollObject, timeout_obj Value)
 	for {
 		// orochi: a signal interrupts the wait (signalmodule_eintr.go).
 		e := eintr_start(ts)
-		_save := PyEval_SaveThread(ts)
+		_save := PyEval_SaveThreadToWait(ts)
 		ts.errno = 0
 		if ts.interp.sandbox != nil {
 			// orochi: sandbox_fds.go.

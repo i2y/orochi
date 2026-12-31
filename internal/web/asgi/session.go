@@ -350,7 +350,7 @@ func callClose(ts *vm.ThreadState, self vm.Value) vm.Value {
 // to.
 type host struct{}
 
-var sessionType, receiveType, sendType, callType, workerType vm.TypeObject
+var sessionType, receiveType, sendType, callType, workerType, jobType, handType vm.TypeObject
 
 var call_slots = vm.TypeSlots{
 	PyAsyncMethods: vm.PyAsyncMethods{AmAwait: vm.PyObject_SelfIter, AmSend: callSend},
@@ -411,7 +411,25 @@ func init() {
 	}
 	vm.SetLayout(&workerType, vm.NewHostLayout[worker](host{}))
 
-	for _, t := range []*vm.TypeObject{&sessionType, &receiveType, &sendType, &callType, &workerType} {
+	jobType = vm.TypeObject{
+		TpName:      "orochi._asgi.Job",
+		TpBasicsize: 64,
+		TpGetattro:  vm.PyObject_GenericGetAttr,
+		TpFlags:     flags,
+		TpMethods:   jobMethods,
+	}
+	vm.SetLayout(&jobType, vm.NewHostLayout[job](host{}))
+
+	handType = vm.TypeObject{
+		TpName:      "orochi._asgi.Hand",
+		TpBasicsize: 64,
+		TpGetattro:  vm.PyObject_GenericGetAttr,
+		TpFlags:     flags,
+		TpMethods:   handMethods,
+	}
+	vm.SetLayout(&handType, vm.NewHostLayout[hand](host{}))
+
+	for _, t := range []*vm.TypeObject{&sessionType, &receiveType, &sendType, &callType, &workerType, &jobType, &handType} {
 		vm.RegisterStaticType(t)
 	}
 }
