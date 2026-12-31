@@ -75,6 +75,27 @@ func (s *certificateServer) asked() string {
 	return strings.Join(kinds, " ")
 }
 
+// systemFetches reports whether macOS fetches the issuer that a chain lacks from a
+// server on this machine, which truststore on CPython tells. macOS 27 does; on GitHub's
+// machines with macOS 26 no request came.
+func systemFetches(t *testing.T) bool {
+	t.Helper()
+	s := newCertificateServer(t, nil)
+	out, err := cpytest.Command(t, "-c", "DIR = "+pyStr(s.dir)+truststoreSandboxPrelude+"print(ask('fetch'))").CombinedOutput()
+	if err != nil {
+		t.Fatalf("CPython: %v\n%s", err, out)
+	}
+	asked := s.asked()
+	switch string(out) + asked {
+	case "trusted\nissuer":
+		return true
+	case "untrusted\n":
+		return false
+	}
+	t.Fatalf("CPython: %s, fetched %q", out, asked)
+	return false
+}
+
 const truststoreSandboxPrelude = `
 import json, ssl, sys
 sys.path.insert(0, DIR)
@@ -137,17 +158,24 @@ print(size(1 << 20), size(5 << 20))
 		}
 	}
 	// Last, as the system keeps what it fetched.
+	want, fetched := "untrusted", ""
+	if systemFetches(t) {
+		want, fetched = "trusted", "issuer"
+	}
 	if err := it.Exec(context.Background(), program+"sys.stdout.flush()\n"); err != nil {
 		t.Fatal(err)
 	}
-	if out, asked := it.stdout.String(), s.asked(); out != "trusted name untrusted expired trusted\n" || asked != "issuer" {
-		t.Errorf("without a sandbox: %s, fetched %q", out, asked)
+	if out, asked := it.stdout.String(), s.asked(); out != "trusted name untrusted expired "+want+"\n" || asked != fetched {
+		t.Errorf("without a sandbox: %s, fetched %q; on CPython the last chain is %s, fetched %q", out, asked, want, fetched)
 	}
 }
 
 // TestTruststoreCancel checks that the end of the context ends a Run while the
 // system waits for an answer, and that other threads run meanwhile.
 func TestTruststoreCancel(t *testing.T) {
+	if !systemFetches(t) {
+		t.Skip("macOS fetches nothing from this machine, also for CPython")
+	}
 	hold := make(chan struct{})
 	release := sync.OnceFunc(func() { close(hold) })
 	s := newCertificateServer(t, hold)
