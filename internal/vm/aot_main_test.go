@@ -5,6 +5,7 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -192,5 +193,44 @@ func TestReadProcessInfo(t *testing.T) {
 	}
 	if _, ok := readProcessInfo(0); ok {
 		t.Error("there is a process 0")
+	}
+}
+
+// TestAOTProgramArgv checks the command lines that the interpreter gets for a
+// program with arguments of its own and for a module.
+func TestAOTProgramArgv(t *testing.T) {
+	at := AOTRoot{Argv0: "./app", Path: "/bin/app"}
+	again := at
+	again.Again = true
+	for _, c := range []struct {
+		module string
+		own    string
+		at     AOTRoot
+		helper mpHelper
+		args   string
+		want   string
+	}{
+		{"", "", at, mpNone, "app x y", "./app x y"},
+		{"", "a b", at, mpNone, "app x y", "./app a b x y"},
+		{"", "a b", at, mpNone, "app", "./app a b"},
+		{"pkg", "a", at, mpNone, "app x", "-m a x"},
+		// The program starts itself: sys.argv has its own arguments already.
+		{"", "a", at, mpNone, "/bin/app /bin/app/main.py x", "./app x"},
+		{"", "a", again, mpNone, "/bin/app ./app a x", "./app a x"},
+		{"pkg", "a", again, mpNone, "/bin/app /bin/app a x", "-m a x"},
+		// A helper of multiprocessing has a command line of the interpreter's.
+		{"pkg", "a", at, mpSpawn, "/bin/app -c code --multiprocessing-fork", "./app -c code --multiprocessing-fork"},
+	} {
+		p := &AOTProgram{Entry: "main.py", Module: c.module, Args: strings.Fields(c.own)}
+		args := strings.Fields(c.args)
+		if got := strings.Join(p.argv(c.at, args, c.helper), " "); got != c.want {
+			t.Errorf("module %q, arguments %q, %q: got %q, want %q", c.module, c.own, c.args, got, c.want)
+		}
+		if got := strings.Join(args, " "); got != c.args {
+			t.Errorf("the command line %q became %q", c.args, got)
+		}
+	}
+	if got := (&AOTProgram{}).argv(AOTRoot{}, nil, mpNone); len(got) != 0 {
+		t.Errorf("without a command line: got %q", got)
 	}
 }

@@ -745,7 +745,7 @@ func pymain_run_python(ts *ThreadState, exitcode *int) {
 		goto error
 	}
 
-	if program := ts.interp.runtime.aotProgram; program != nil && program.helper == mpSpawn &&
+	if program := ts.interp.runtime.aotProgram; program != nil && program.helper == mpSpawn && program.Module == "" &&
 		embeddedProgramSpawnSource(ts, config) < 0 {
 		goto error
 	}

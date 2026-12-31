@@ -4,11 +4,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"runtime"
-	"strings"
 
 	"github.com/i2y/orochi/aotrt"
-	"github.com/i2y/orochi/internal/vm"
+	"github.com/i2y/orochi/internal/progsandbox"
 )
 
 // sandboxFlags adds the flags of the sandbox to flags. Each of them that the
@@ -47,15 +45,15 @@ func sandboxFlags(flags *flag.FlagSet, to **aotrt.Permissions) {
 		return nil
 	})
 	set("allow-net", "allow the program to reach the `host[:port]`, or to serve at it; may be given more than once", func(p *aotrt.Permissions, v string) error {
-		if err := checkHost(v); err != nil {
+		if err := progsandbox.CheckHost(v); err != nil {
 			return err
 		}
 		p.Net = append(p.Net, v)
 		return nil
 	})
 	set("allow-env", "allow the program to see the environment variable `name`, or name*; may be given more than once", func(p *aotrt.Permissions, v string) error {
-		if strings.Contains(v, "=") || strings.Contains(strings.TrimSuffix(v, "*"), "*") {
-			return errors.New("this is no name of a variable, nor the beginning of one with a *")
+		if err := progsandbox.CheckVariable(v); err != nil {
+			return err
 		}
 		p.Env = append(p.Env, v)
 		return nil
@@ -69,18 +67,4 @@ func sandboxFlags(flags *flag.FlagSet, to **aotrt.Permissions) {
 		p.NoConfine = true
 		return nil
 	})
-}
-
-// checkHost returns the error that the start of the binary would have for the
-// value of -allow-net.
-func checkHost(host string) error {
-	if runtime.GOOS == "windows" {
-		return nil // no sandbox to ask
-	}
-	sb, err := vm.NewSandbox(vm.SandboxConfig{Net: []string{host}, OwnProcess: true, PrivateNames: true})
-	if err != nil {
-		return err
-	}
-	sb.Release()
-	return nil
 }

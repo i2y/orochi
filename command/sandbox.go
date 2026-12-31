@@ -136,8 +136,8 @@ func parseSandboxFlags(args []string) (*sandboxFlags, []string, error) {
 				return nil, nil, fmt.Errorf("--allow-net %s: this is a file, not a host (write --allow-net=%s if it is a host)", value, value)
 			}
 		case "--allow-env":
-			if strings.Contains(value, "=") || strings.Contains(strings.TrimSuffix(value, "*"), "*") {
-				return nil, nil, fmt.Errorf("--allow-env %s: this is no name of a variable, nor the beginning of one with a *", value)
+			if err := progsandbox.CheckVariable(value); err != nil {
+				return nil, nil, fmt.Errorf("--allow-env %s: %w", value, err)
 			}
 		}
 		*list = append(*list, value)
@@ -170,7 +170,7 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 		sandboxFail(err)
 	}
 	if paths.Module == "orochi.serve" {
-		if state.Files, err = serverFiles(paths.Args); err != nil {
+		if state.Files, err = progsandbox.ServerFiles(paths.Args); err != nil {
 			sandboxFail(err)
 		}
 	}
@@ -332,36 +332,6 @@ func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(st
 		}
 	}
 	return s, nil
-}
-
-// serverFiles reads the certificate and its key that args, the arguments of -m
-// orochi.serve, name. The server is Go code and gets them with
-// CommandConfinement.Secret: the process may not read the files, and Python code
-// does not see the key.
-func serverFiles(args []string) (map[string][]byte, error) {
-	files := map[string][]byte{}
-	for i := 0; i < len(args) && args[i] != "--"; i++ {
-		flag, name, ok := strings.Cut(args[i], "=")
-		// argparse takes the beginning of a flag for the flag.
-		if len(flag) < 3 || !strings.HasPrefix("--certfile", flag) && !strings.HasPrefix("--keyfile", flag) {
-			continue
-		}
-		if !ok {
-			if i++; i == len(args) {
-				break // argparse tells of it
-			}
-			name = args[i]
-		}
-		if _, ok := files[name]; ok {
-			continue
-		}
-		data, err := os.ReadFile(name)
-		if err != nil {
-			return nil, fmt.Errorf("%s %s: %w", flag, name, errors.Unwrap(err))
-		}
-		files[name] = data
-	}
-	return files, nil
 }
 
 // sandboxSystemSite reports whether the virtual environment of pyvenv.cfg has

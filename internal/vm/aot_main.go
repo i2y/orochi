@@ -1,6 +1,6 @@
-// The run of the program of a binary that cmd/orochi-compile built
-// (AOTMain). orochi: none of this is CPython's. The binary runs its entry
-// script as the orochi command runs a script (python app.py), and shows
+// The run of the program of a binary that cmd/orochi-compile or orochi.bundle
+// built (AOTProgram). orochi: none of this is CPython's. The binary runs its
+// entry script as the orochi command runs a script (python app.py), and shows
 // the program's files as CPython shows the files of a zipapp (python
 // app.pyz):
 //   - sys.argv is the binary's command line, not parsed for options (the
@@ -36,9 +36,15 @@
 //     and then its task.
 //   - A program that starts sys.executable again with the path of its entry
 //     script ([sys.executable, __file__, ...]) gets the sys.argv that the
-//     orochi command gives it. One that starts it as an interpreter (-c, -m),
-//     or as it was started itself, would run its main program without end:
-//     such a process ends with a message (aotSelfStart, aot_selfstart.go).
+//     orochi command gives it, as does one that starts it with its own
+//     command line ([sys.executable, *sys.argv]). One that starts it as an
+//     interpreter (-c, -m), or as it was started itself, would run its main
+//     program without end: such a process ends with a message (aotSelfStart,
+//     aot_selfstart.go).
+//
+// A binary of orochi.bundle may run a module in place of a script, as the
+// orochi command does with -m, and may have arguments of its own, which are in
+// front of the command line's in sys.argv.
 
 package vm
 
@@ -56,18 +62,31 @@ import (
 	"strings"
 )
 
-// An aotProgram is the program of the run of an orochi-compile binary.
-type aotProgram struct {
-	// files are the program's files, rooted at the directory of its entry
+// An AOTProgram is the program of a binary.
+type AOTProgram struct {
+	// Files are the program's files, rooted at the directory of its entry
 	// script.
-	files fs.FS
+	Files fs.FS
 
-	// entry is the slash-separated path in files of the entry script.
-	entry string
+	// Entry is the slash-separated path in Files of the entry script, or of
+	// the file of Module.
+	Entry string
 
-	// packages are the directories in files that hold packages, for sys.path
-	// (PyConfig.EmbeddedProgramPackages).
-	packages []string
+	// Module is the module that runs as __main__, as with the option -m, or ""
+	// for the script Entry.
+	Module string
+
+	// Args are the arguments in front of those of the command line.
+	Args []string
+
+	// Packages are the directories in Files that hold packages, as
+	// site-packages does, for sys.path (PyConfig.EmbeddedProgramPackages).
+	Packages []string
+}
+
+// An aotProgram is the program of a run.
+type aotProgram struct {
+	AOTProgram
 
 	// root is the path at which the run shows files: the executable's.
 	root string
@@ -180,16 +199,20 @@ func isDecimal(s string) bool {
 	return s != "" && strings.Trim(s, "0123456789") == ""
 }
 
-// AOTMain runs the program of a binary that orochi-compile built, as the
-// orochi command runs its entry script with Py_BytesMainWithEmbeddedStdlib,
-// and returns the exit status. args is the binary's command line, which is
-// sys.argv: it is not parsed for the command's options. program holds the
-// program's files, rooted at the directory of the entry script, and entry
-// is the slash-separated path in program of the script. packages are the
-// directories of program that hold packages, as site-packages does. library,
-// cacheDir and extensions are as for Py_BytesMainWithEmbeddedStdlib. See the
-// top of the file for how the run shows the files.
+// AOTMain runs the script entry of the files program as the program of a binary
+// (AOTProgram.Main).
 func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string, packages []string, extensions ...BuiltinModule) int {
+	p := &AOTProgram{Files: program, Entry: entry, Packages: packages}
+	return p.Main(args, stdin, stdout, stderr, library, cacheDir, extensions...)
+}
+
+// Main runs the program of a binary, as the orochi command runs a script or a
+// module with Py_BytesMainWithEmbeddedStdlib, and returns the exit status. args
+// is the binary's command line, which is sys.argv: it is not parsed for the
+// command's options. library, cacheDir and extensions are as for
+// Py_BytesMainWithEmbeddedStdlib. See the top of the file for how the run shows
+// the files.
+func (p *AOTProgram) Main(args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, extensions ...BuiltinModule) int {
 	root := AOTProgramRoot(args)
 	if message := AOTRefuses(args); message != "" {
 		if stderr != nil {
@@ -197,7 +220,7 @@ func AOTMain(args []string, stdin io.Reader, stdout, stderr io.Writer, library f
 		}
 		return 1
 	}
-	return AOTMainInSandbox(nil, root, args, stdin, stdout, stderr, library, cacheDir, program, entry, packages, extensions...)
+	return p.MainInSandbox(nil, root, args, stdin, stdout, stderr, library, cacheDir, extensions...)
 }
 
 // AOTRefuses returns the message with which a binary with the command line args
@@ -242,37 +265,53 @@ func AOTHelperFiles(args []string) []int {
 	return fds
 }
 
-// AOTMainInSandbox is AOTMain for a process that confined itself for the
+// MainInSandbox is Main for a process that confined itself for the
 // program (package progsandbox), whose sandbox is sb, or nil for none: the
 // process that started it has called AOTRefuses and AOTProgramRoot, as this
 // one may not look for the answers.
-func AOTMainInSandbox(sb *Sandbox, at AOTRoot, args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, program fs.FS, entry string, packages []string, extensions ...BuiltinModule) int {
-	argv0, root := at.Argv0, at.Path
+func (p *AOTProgram) MainInSandbox(sb *Sandbox, at AOTRoot, args []string, stdin io.Reader, stdout, stderr io.Writer, library fs.FS, cacheDir string, extensions ...BuiltinModule) int {
 	args = frozenHelperArgs(args)
 	helper := multiprocessingHelper(args)
-	argv := slices.Clone(args)
-	if len(argv) > 0 {
-		argv[0] = argv0
-	}
-	if len(argv) > 1 && filepath.Clean(argv[1]) == joinEmbeddedProgramPath(filepath.Clean(root), entry) {
-		// [sys.executable, __file__, ...]: no file on disk has this path, as
-		// the root is the executable.
-		argv = slices.Delete(argv, 1, 2)
-	}
 	_args := _PyArgv{
 		UseBytesArgv: 1,
-		BytesArgv:    argv,
+		BytesArgv:    p.argv(at, args, helper),
 		WcharArgv:    nil}
 	setUp := func(runtime *_PyRuntimeState) { runtime.commandSandbox = sb }
 	return pymainMainSetUp(setUp, &_args, stdin, stdout, stderr, nil, library, cacheDir, &aotProgram{
-		files:    program,
-		entry:    entry,
-		packages: packages,
-		root:     root,
-		temp:     at.Temp,
-		argv:     slices.Clone(args),
-		helper:   helper,
+		AOTProgram: *p,
+		root:       at.Path,
+		temp:       at.Temp,
+		argv:       slices.Clone(args),
+		helper:     helper,
 	}, extensions...)
+}
+
+// argv returns sys.argv for the command line args, or the command line that
+// the interpreter parses for a helper process of multiprocessing.
+func (p *AOTProgram) argv(at AOTRoot, args []string, helper mpHelper) []string {
+	argv := slices.Clone(args)
+	if len(argv) == 0 && len(p.Args) != 0 {
+		argv = []string{""}
+	}
+	if len(argv) == 0 {
+		return argv
+	}
+	argv[0] = at.Argv0
+	if helper != mpNone {
+		return argv
+	}
+	if at.Again || len(argv) > 1 && filepath.Clean(argv[1]) == joinEmbeddedProgramPath(filepath.Clean(at.Path), p.Entry) {
+		// [sys.executable, __file__, ...]: no file on disk has this path, as
+		// the root is the executable.
+		argv = slices.Delete(argv, 1, 2)
+	} else {
+		argv = slices.Insert(argv, 1, p.Args...)
+	}
+	if p.Module != "" {
+		// runpy sets it to the path of the module's file.
+		argv[0] = "-m"
+	}
+	return argv
 }
 
 // An AOTRoot says where the files of a binary's program are.
@@ -280,12 +319,17 @@ type AOTRoot struct {
 	Argv0 string // sys.argv[0] of the run
 	Path  string // the program's root
 	Temp  string // where the interpreter can make the files of unlinkedFile, or ""
+
+	// Again says that a process of the program started this one with
+	// [sys.executable, *sys.argv]: the second argument is the executable too,
+	// where the command line of an interpreter has the script.
+	Again bool
 }
 
 // AOTProgramRoot returns the AOTRoot of the command line args.
 func AOTProgramRoot(args []string) AOTRoot {
 	argv0, root := aotProgramPath(args)
-	return AOTRoot{Argv0: argv0, Path: root}
+	return AOTRoot{Argv0: argv0, Path: root, Again: len(args) > 1 && startedAgain(args[1], root)}
 }
 
 // AOTTempFiles is a regular expression for the paths of the files that a run
@@ -351,28 +395,33 @@ func joinEmbeddedProgramPath(root, rel string) string {
 
 // configureEmbeddedProgram sets config for the run of program: the
 // command line is not parsed (sys.argv is all of it), and the run runs
-// the entry script at the root. The root and the command line are
-// decoded as the command line is (Py_DecodeLocale). The command line of a
+// the entry script at the root, or the module. The root and the command line
+// are decoded as the command line is (Py_DecodeLocale). The command line of a
 // helper process of multiprocessing is parsed, and runs its -c command.
 func configureEmbeddedProgram(config *PyConfig, program *aotProgram) {
 	root := Py_DecodeLocale(config.runtime, program.root)
-	config.EmbeddedProgram = program.files
+	config.EmbeddedProgram = program.Files
 	config.EmbeddedProgramRoot = root
-	config.EmbeddedProgramEntry = program.entry
-	config.EmbeddedProgramPackages = program.packages
-	config.programFiles = newProgramFiles(program.files, program.root)
+	config.EmbeddedProgramEntry = program.Entry
+	config.EmbeddedProgramPackages = program.Packages
+	config.programFiles = newProgramFiles(program.Files, program.root)
 	config.programFiles.temp = program.temp
 	if program.helper != mpNone {
 		return
 	}
 	config.ParseArgv = 0
 	_PyArgv_AsWstrList(config.runtime, &_PyArgv{UseBytesArgv: 1, BytesArgv: program.argv}, &config.OrigArgv)
-	filename := joinEmbeddedProgramPath(root, program.entry)
+	if program.Module != "" {
+		module := program.Module
+		config.RunModule = &module
+		return
+	}
+	filename := joinEmbeddedProgramPath(root, program.Entry)
 	config.RunFilename = &filename
 }
 
-// pymain_run_embedded_program runs the entry script of the program of an
-// orochi-compile binary as the __main__ module, as pymain_run_file_obj
+// pymain_run_embedded_program runs the entry script of the program of a
+// binary as the __main__ module, as pymain_run_file_obj
 // runs a script, and returns the exit status.
 func pymain_run_embedded_program(ts *ThreadState, config *PyConfig) int {
 	filename := PyUnicode_FromString(*config.RunFilename)
@@ -492,7 +541,8 @@ func embeddedProgramOpenCode(ts *ThreadState, path Value) Value {
 // embeddedProgramSpawnSource lets linecache find the source of the entry
 // script of the program in a process that the spawn method of
 // multiprocessing started, for its tracebacks: there runpy.run_path runs
-// the script, without a __loader__ that has the source. It returns -1 with
+// the script, without a __loader__ that has the source. A module has one there
+// too, as runpy.run_module runs it. It returns -1 with
 // an exception set on error.
 func embeddedProgramSpawnSource(ts *ThreadState, config *PyConfig) int {
 	globals := PyDict_New()

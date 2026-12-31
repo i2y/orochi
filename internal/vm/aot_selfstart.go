@@ -107,6 +107,17 @@ func selfStartMessage(args []string, self processInfo, read func(pid int) (proce
 	return ""
 }
 
+// startedAgain reports whether arg, the first argument of this process, is the
+// binary root, and a process of the binary started this one. The user of a
+// program that reads files may give it the binary itself.
+func startedAgain(arg, root string) bool {
+	if !sameFile(arg, root) {
+		return false
+	}
+	parent, ok := readProcessInfo(os.Getppid())
+	return ok && sameFile(parent.exe, root)
+}
+
 // interpreterCommand returns -c or -m when args, a command line, starts an
 // interpreter with a command or a module, and "" when it does not.
 func interpreterCommand(args []string) string {
