@@ -39,6 +39,14 @@ def fail(exc):
     raise exc
 
 
+async def idle(pool):
+    """Wait until a thread of the pool is free for the next function. It is that only a
+    moment after the loop has its result, and a function that comes in between can get a
+    new thread."""
+    while not pool._idle_semaphore._value:
+        await asyncio.sleep(0.001)
+
+
 def chained():
     try:
         {}["key"]
@@ -117,6 +125,7 @@ async def pools(loop):
     with ThreadPoolExecutor(4) as pool:
         for i in range(10):
             await loop.run_in_executor(pool, int)
+            await idle(pool)
         say("one after the other:", len(pool._threads))
 
 
@@ -125,6 +134,7 @@ async def initializers(loop):
     with ThreadPoolExecutor(2, "init", seen.append, ("ready",)) as pool:
         for i in range(4):
             await loop.run_in_executor(pool, int)
+            await idle(pool)
     say(seen)
     with ThreadPoolExecutor(1, "broken", fail, (OSError("no"),)) as pool:
         say(await outcome(loop.run_in_executor(pool, int)))
@@ -187,8 +197,14 @@ async def shutdowns(loop):
         loop.run_in_executor(pool, int)
     except RuntimeError as exc:
         say(text(exc))
-    pool, go = ThreadPoolExecutor(1), threading.Event()
-    futures = [loop.run_in_executor(pool, f) for f in (go.wait, int, int)]
+    pool, begun, go = ThreadPoolExecutor(1), threading.Event(), threading.Event()
+
+    def runs():
+        begun.set()
+        return go.wait()
+    futures = [loop.run_in_executor(pool, f) for f in (runs, int, int)]
+    while not begun.is_set():
+        await asyncio.sleep(0.001)
     pool.shutdown(wait=False, cancel_futures=True)
     go.set()
     say([await outcome(f) for f in futures])
