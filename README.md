@@ -471,7 +471,7 @@ functions of the program. See [docs/guide/web.md](docs/guide/web.md).
 
 `python -m orochi.bundle` puts a program, its packages and orochi into one file,
 which runs on a machine without Python. It takes about a quarter of a second and
-needs no Go:
+needs no Go, so the command of `pip install orochi-sandbox` is enough:
 
     orochi -m orochi.bundle -o app app.py                        # a script
     orochi -m orochi.bundle -o server -m orochi.serve main:app   # a web server

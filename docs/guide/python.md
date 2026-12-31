@@ -129,6 +129,12 @@ $ uvx --from orochi-sandbox orochi --mcp
 
 The last line is the server for [MCP clients](mcp.md).
 
+`orochi` also makes [one executable of a program](bundle.md#with-pip-without-go), which runs on a machine without Python. It needs no Go:
+
+```console
+$ orochi -m orochi.bundle -o app app.py
+```
+
 ## Systems
 
 - **macOS** 13 or later on Apple silicon, and **Linux** on x86-64 and ARM. There is no package for Intel Macs or Windows.

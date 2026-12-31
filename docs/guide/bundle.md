@@ -1,6 +1,6 @@
 # One executable of a program
 
-`orochi.bundle` puts a Python program, its packages and orochi into one file. The file runs on a computer that has neither Python nor orochi nor the packages. Making it takes about a quarter of a second, and needs nothing but the `orochi` command: no Go, no compiler.
+`orochi.bundle` puts a Python program, its packages and orochi into one file. The file runs on a computer that has neither Python nor orochi nor the packages. Making it takes about a quarter of a second, and needs nothing but the `orochi` command: no Go, no compiler. [`pip install orochi-sandbox`](#with-pip-without-go) is enough.
 
 The executable does what `orochi SCRIPT` does, at the same speed. A program that computes much runs faster when [`orochi-compile`](compile.md) translates it to Go: [which of the two](#orochibundle-or-orochi-compile).
 
@@ -50,6 +50,23 @@ ENTRYPOINT ["/server", "--host", "0.0.0.0"]
 ```
 
 An application that calls HTTPS services needs the certificates of the authorities in the image too, such as Debian's file `/etc/ssl/certs/ca-certificates.crt`.
+
+## With pip, without Go
+
+`pip` installs the `orochi` command too, on macOS with Apple silicon and on Linux. `orochi.bundle` needs nothing else:
+
+```console
+$ pip install orochi-sandbox
+$ orochi -m venv env
+$ env/bin/pip install --only-binary pydantic-core fastapi
+$ env/bin/orochi -m orochi.bundle -o server -m orochi.serve main:app
+```
+
+The program's packages go into an environment that `orochi` makes, here `env`. Packages installed beside `orochi-sandbox` belong to CPython, and `orochi.bundle` does not see them. A program without packages needs no environment: `orochi -m orochi.bundle -o greet greet.py`.
+
+This command has no symbol table, so its executables are about 18 MB smaller: about 60 MB and the packages.
+
+With [uv](https://docs.astral.sh/uv/), `uvx --from orochi-sandbox orochi -m orochi.bundle -o greet greet.py` needs no installation. An environment links to the `orochi` that made it, and `uvx` keeps that one in its cache. So make environments with an installed command: `uv tool install orochi-sandbox`.
 
 ## What goes in
 
@@ -107,6 +124,18 @@ $ GOOS=linux GOARCH=amd64 go install github.com/i2y/orochi/cmd/orochi@v0.24.0
 $ orochi -m orochi.bundle --runtime ~/go/bin/linux_amd64/orochi -o server -m orochi.serve main:app
 ```
 
+Without Go, take the command out of the Python package for that system, whose file is a zip archive:
+
+```console
+$ pip download --no-deps --only-binary :all: --platform manylinux2014_x86_64 \
+    -d ~/orochi-linux 'orochi-sandbox==0.24.0.*'
+$ python3 -m zipfile -e ~/orochi-linux/*.whl ~/orochi-linux
+$ env/bin/orochi -m orochi.bundle --runtime ~/orochi-linux/orochi_sandbox/bin/orochi \
+    -o server -m orochi.serve main:app
+```
+
+The platform for Linux on arm64 is `manylinux2014_aarch64`, and that for macOS `macosx_13_0_arm64`.
+
 The packages are those of the environment on your computer. A package that only the other system needs is not among them unless you add it.
 
 ## orochi.bundle or orochi-compile
@@ -115,7 +144,7 @@ The packages are those of the environment on your computer. A package that only 
 |---|---|---|
 | Makes one executable, with packages, data files and permissions | yes | yes |
 | Time to make it | 0.04 s for a script, 0.2 s with FastAPI | seconds to minutes, as Go's compiler runs |
-| Needs | the `orochi` command | Go |
+| Needs | the `orochi` command, from Go or pip | Go |
 | The program's functions run | in the interpreter | as compiled Go code, [five times as fast as CPython](compile.md#speed) on average in small programs that compute |
 | Starts with | a script or a module | a script |
 
@@ -123,7 +152,7 @@ Take `orochi.bundle` for tools, web applications and all programs that wait for 
 
 ## Limits
 
-- **The file is large**: it holds orochi and the standard library, 78 MB on macOS for arm64. An `orochi` command that was [built without the symbol table](../start/install.md) makes one of about 60 MB.
+- **The file is large**: it holds orochi and the standard library, 78 MB on macOS for arm64. With the `orochi` command [from pip](#with-pip-without-go), or one that was [built without the symbol table](../start/install.md#make-the-binary-smaller), it has about 60 MB.
 - **`sys.executable` is the program, not a Python interpreter.** `subprocess.run([sys.executable, __file__, "--worker"])` runs the program again with the argument `--worker`, and `[sys.executable, *sys.argv]` with the same arguments. `[sys.executable, "-c", code]` ends with a message. `multiprocessing` works with the `spawn` start method. [The limits of `orochi-compile`](compile.md#limits) say more.
 - **Every `.py` file below the program's directory goes in.** Keep the program in a directory of its own, not in your home directory.
 - **On Linux, `strip` removes the program.** The executable then ends with a message.

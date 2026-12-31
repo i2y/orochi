@@ -22,7 +22,7 @@ $ orochi -VV
 Python 3.15.3 (orochi v0.24.0) [Go go1.27.5]
 ```
 
-Without Go, `pip` installs the same command, on macOS and Linux:
+Without Go, `pip` installs the same command, on macOS with Apple silicon and on Linux:
 
 ```console
 $ pip install orochi-sandbox
@@ -66,7 +66,7 @@ $ orochi -m orochi.bundle -o app app.py
 $ ./app
 ```
 
-The machine that runs `app` needs neither Python nor orochi. [One executable of a program](../guide/bundle.md) has more.
+The machine that runs `app` needs neither Python nor orochi. Making it needs no Go: the command from `pip` [does it too](../guide/bundle.md#with-pip-without-go). [One executable of a program](../guide/bundle.md) has more.
 
 ## Compile a program
 

@@ -77,7 +77,10 @@ The package has the `orochi` command, which runs Python programs as `python3` do
 $ uvx orochi-sandbox app.py                      # no file, host or secret but its own
 $ uvx orochi-sandbox --allow-net api.example.com:443 app.py
 $ uvx --from orochi-sandbox orochi --mcp         # a Python tool for MCP clients
+$ uvx --from orochi-sandbox orochi -m orochi.bundle -o app app.py    # one executable of a program
 ```
+
+The executable runs on a machine without Python, and making it needs no Go. [One executable of a program](https://i2y.github.io/orochi/guide/bundle/#with-pip-without-go) says how packages go in.
 
 [The orochi command](https://i2y.github.io/orochi/guide/command/) describes the flags.
 

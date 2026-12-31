@@ -138,7 +138,7 @@ The import of `github.com/i2y/orochi/pydantic` adds `pydantic_core` to the inter
 
 ## Put it into one executable
 
-[`orochi.bundle`](bundle.md) makes one executable of the application, its packages, its templates and static files, and the web server:
+[`orochi.bundle`](bundle.md) makes one executable of the application, its packages, its templates and static files, and the web server. It needs no Go, and works with [`orochi` from pip](bundle.md#with-pip-without-go) too:
 
 ```python title="main.py"
 from pathlib import Path
