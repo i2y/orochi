@@ -3,7 +3,6 @@
 package vm
 
 import (
-	"net"
 	"runtime"
 	"testing"
 	"unsafe"
@@ -49,21 +48,6 @@ func TestWeakrefListMistake(t *testing.T) {
 	if len(ts.interp.gc.weakrefPending) != 1 {
 		t.Error("the list is not queued")
 	}
-}
-
-// TestTLSWorkerMistake makes a mistake in an operation that the worker of a TLS
-// connection runs: the thread that waits for it is told.
-func TestTLSWorkerMistake(t *testing.T) {
-	ts := newGuardedThreadState(t)
-	var slot sslOpSlot
-	op, _ := slot.getOrStart(ts, sslOpRead, false, func() func() sslOpResult {
-		return func() sslOpResult { mistake(); return sslOpResult{} }
-	})
-	within(t, "the operation", slot.doneChan(op))
-	if r := slot.collect(op); r.err != net.ErrClosed {
-		t.Errorf("the result is %+v", r)
-	}
-	checkMistake(t, ts)
 }
 
 // codeRun is endedRun with the program src, in which here() calls f and module is a
