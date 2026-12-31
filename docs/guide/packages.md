@@ -29,9 +29,10 @@ $ .venv/bin/python -m ensurepip --default-pip
 
 pip installs, builds and uninstalls as usual: `pip install -e .` and `pip wheel` work with setuptools and hatchling.
 
-??? note "Messages you may see"
-    - On macOS, pip prints `Disabling truststore`. truststore needs `ctypes`, which orochi does not have, so pip checks PyPI's certificates with its own bundle instead.
-    - In environment markers, `implementation_name` is `orochi`, while `platform_python_implementation` is `CPython`, as `platform.python_implementation()` returns.
+On macOS, the system checks the certificates of PyPI for pip, with the certificate authorities of your keychain, as it does with CPython.
+
+??? note "Environment markers"
+    `implementation_name` is `orochi`, while `platform_python_implementation` is `CPython`, as `platform.python_implementation()` returns.
 
 ## Pydantic and FastAPI
 
@@ -68,7 +69,8 @@ These packages have compiled parts that orochi cannot load. It has the parts bui
 - **asyncpg** works in full, but for Kerberos (`gsslib`), which needs the package `gssapi`.
 - **greenlet** works in full. gevent does not run, because it is a C extension itself.
 - **rpds-py**, whose module is `rpds`, works in full. The entries of its maps and sets come in another order than elsewhere, which rpds-py does not define.
-- **MCP SDK.** Servers and clients that are written with the official Python SDK of the Model Context Protocol run: `pip install mcp` (tested with 2.4.1) needs nothing that orochi lacks, as `cryptography`, `rpds-py` and `pydantic-core` are there. A server that you do not trust can run [in a sandbox](command.md#run-a-program-in-a-sandbox): with `python --sandbox server.py` as its command, it reaches only the files, hosts and variables that you allow. orochi's own server for MCP clients is [another thing](mcp.md).
+- **MCP SDK.** Servers and clients that are written with the official Python SDK of the Model Context Protocol run: `pip install mcp` (tested with 2.4.1) needs nothing that orochi lacks, as `cryptography`, `rpds-py` and `pydantic-core` are there. Client and server talk over standard input and output, over HTTP or over SSE, with OAuth if the server asks for it. A server that you do not trust can run [in a sandbox](command.md#run-a-program-in-a-sandbox): with `python --sandbox server.py` as its command, it reaches only the files, hosts and variables that you allow. orochi's own server for MCP clients is [another thing](mcp.md).
+- **httpx2.** The HTTP client works (tested with 2.18.4), with HTTP/2, proxies, event streams and WebSockets when their packages are installed. On macOS, the system checks the certificates of servers, as with CPython: httpx2 uses truststore for this, which calls the system through `ctypes`, and orochi has that part of truststore built in. Two optional packages do not work: brotli, which has compiled parts, so httpx2 asks servers for gzip, deflate or zstd, and trio, which needs `ctypes`, so `AsyncClient` runs on asyncio only.
 
 ## Projects with uv: `orochi.sync`
 

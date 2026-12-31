@@ -356,9 +356,10 @@ scripts:
     uv venv --python "$(command -v orochi)" .venv
     .venv/bin/python -m ensurepip --default-pip
 
-- pip prints `Disabling truststore` on macOS, where truststore reads the
-  system's certificates through `ctypes`, which orochi does not have; pip
-  then checks the certificates of PyPI with its own bundle (certifi).
+- On macOS the system checks the certificates of servers for pip, httpx2 and
+  the other packages that use truststore, with the authorities of the keychain,
+  as with CPython. truststore calls the system through `ctypes`, and orochi has
+  that part of it built in, in Go.
 - Build backends run under orochi: `pip install -e .` and `pip wheel` work
   with setuptools and hatchling.
 - In the environment markers of requirements, `implementation_name` is

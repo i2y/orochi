@@ -123,6 +123,7 @@ Details worth knowing:
 - **Descriptors are private.** The code can use only the descriptors that it opened itself, its standard streams, and those in `FDs`. To the code, every other descriptor of your process is closed.
 - **Process-wide changes are refused**, even with every other permission. Examples: signals to other processes, changing user ids, resource limits or the working directory.
 - **What is checked:** everything in orochi that reaches the operating system: files and directories, sockets and name lookups, TLS certificate files, SQLite databases and subprocesses.
+- **Certificates on macOS.** Code with an entry in `Net` can ask the system, through [truststore](packages.md#compiled-packages-that-work), whether it trusts a certificate. The answer tells which certificate authorities the user of the computer has added to the keychain. The system fetches nothing for such a question, since the certificate would name the address, and the check for revoked certificates is refused for the same reason.
 - **Platforms:** macOS and Linux. On Windows, `New` refuses a sandbox rather than run without one.
 
 ## The sandbox of the command
