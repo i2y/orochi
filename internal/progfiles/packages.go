@@ -90,13 +90,41 @@ type Folder struct {
 	goPackages []*GoPackage
 	links      []string // the .pth files, which are not followed
 	replaced   []string // the packages of another version than orochi's own
+
+	environment bool // one of Collector.Environment
 }
 
-// Folders reads the folders of packages paths, the values of --path. root is
-// the program's root.
+// Folders reads the folders of packages: those of c.Environment, and paths, the
+// values of --path. root is the program's root.
 func (c *Collector) Folders(paths []string, root string) ([]*Folder, error) {
 	var folders []*Folder
-	for i, p := range paths {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		realRoot = root
+	}
+	add := func(f *Folder) error {
+		f.Dir = packagesDir
+		if n := len(folders); n > 0 {
+			f.Dir = fmt.Sprintf("%s-%d", packagesDir, n+1)
+		}
+		if err := f.read(); err != nil {
+			return err
+		}
+		if !f.environment || len(f.Files) != 0 || len(f.goPackages) != 0 || len(f.links) != 0 {
+			folders = append(folders, f)
+		}
+		return nil
+	}
+	for _, p := range c.Environment {
+		source, err := filepath.EvalSymlinks(p)
+		if err != nil || source == realRoot || slices.ContainsFunc(folders, func(f *Folder) bool { return f.Source == source }) {
+			continue
+		}
+		if err := add(&Folder{Source: source, environment: true}); err != nil {
+			return nil, fmt.Errorf("the packages of this environment: %w", err)
+		}
+	}
+	for _, p := range paths {
 		source, err := absPath(p)
 		if err != nil {
 			return nil, err
@@ -111,20 +139,22 @@ func (c *Collector) Folders(paths []string, root string) ([]*Folder, error) {
 			}
 			return nil, errors.New(message)
 		}
-		if resolved, err := filepath.EvalSymlinks(root); err == nil && resolved == source {
+		if realRoot == source {
 			return nil, fmt.Errorf("%spath %s: this is the program's own directory, which is in the binary already", c.Dash, p)
 		}
-		f := &Folder{Source: source, Dir: packagesDir}
-		if i > 0 {
-			f.Dir = fmt.Sprintf("%s-%d", packagesDir, i+1)
+		if slices.ContainsFunc(folders, func(f *Folder) bool { return f.environment && f.Source == source }) {
+			continue
 		}
-		if err := f.read(); err != nil {
+		if err := add(&Folder{Source: source}); err != nil {
 			return nil, fmt.Errorf("%spath %s: %w", c.Dash, p, err)
 		}
-		folders = append(folders, f)
 	}
 	return folders, nil
 }
+
+// Links returns the .pth files of the folder, which are not followed: those of
+// packages that are installed in place, for example.
+func (f *Folder) Links() []string { return f.links }
 
 // isVirtualEnv reports whether dir is the root of a virtual environment.
 func isVirtualEnv(dir string) bool {
@@ -157,7 +187,11 @@ func (f *Folder) read() error {
 			continue
 		}
 		if strings.HasSuffix(name, ".pth") {
-			f.links = append(f.links, name)
+			// These two name no folder: they start code of virtualenv and
+			// setuptools, for the environment alone.
+			if !f.environment || name != "_virtualenv.pth" && name != "distutils-precedence.pth" {
+				f.links = append(f.links, name)
+			}
 			continue
 		}
 		// An installer may make links to the packages, or to their files, in a
@@ -208,14 +242,10 @@ func (f *Folder) add(name, file string, d fs.DirEntry) error {
 	if leftOut(name) {
 		return nil
 	}
-	info, err := os.Stat(file)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
+	data, info, err := ReadFile(file)
+	if errors.Is(err, errNotRegular) {
 		return nil
 	}
-	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}

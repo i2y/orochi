@@ -198,9 +198,9 @@ func startSandboxed(flags *sandboxFlags, args []string, cacheDir string) {
 // only: settings and secrets often lie beside a program (.env).
 func newSandboxState(flags *sandboxFlags, paths *vm.CommandPaths, getenv func(string) string) (*progsandbox.State, error) {
 	switch paths.Module {
-	case "orochi.install", "orochi.sync":
+	case "orochi.install", "orochi.sync", "orochi.bundle":
 		// Their Go code reaches files and the network past the sandbox, which
-		// refuses it (internal/installer).
+		// refuses it (internal/installer, internal/bundler).
 		return nil, fmt.Errorf("-m %s does not run in the sandbox", paths.Module)
 	}
 	s := &progsandbox.State{Net: flags.net, Exec: flags.exec, Log: flags.log}

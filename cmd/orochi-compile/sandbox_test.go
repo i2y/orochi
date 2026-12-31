@@ -118,22 +118,16 @@ func TestSandbox(t *testing.T) {
 		cmd.Run()
 		return out.String(), errOut.String(), cmd.ProcessState.ExitCode()
 	}
-	for _, mode := range []struct {
-		name  string
-		flags []string
-	}{{"interpreter", []string{"-confine", "none"}}, {"system", nil}} {
-		t.Run(mode.name, func(t *testing.T) {
+	test := func(t *testing.T, b builder, mode string, flags ...string) {
+		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			build := func(name string, flags ...string) string {
-				app := filepath.Join(root, mode.name, name)
+			build := func(name string, more ...string) string {
+				app := filepath.Join(root, b.name, mode, name)
 				if err := os.MkdirAll(filepath.Dir(app), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				args := append([]string{"-o", app, "-data", filepath.Join(src, "data"), "-orochi", repoRoot(t)}, mode.flags...)
-				var stderr bytes.Buffer
-				if status := run(append(append(args, flags...), filepath.Join(src, "main.py")), io.Discard, &stderr, buildEnv()); status != 0 {
-					t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
-				}
+				args := append([]string{"-data", filepath.Join(src, "data")}, flags...)
+				b.build(t, app, append(append(args, more...), filepath.Join(src, "main.py"))...)
 				return app
 			}
 			allowed := []string{"-allow-read", "in", "-allow-read", "~/notes", "-allow-write", "out", "-allow-env", "APP_*"}
@@ -152,7 +146,7 @@ func TestSandbox(t *testing.T) {
 				{app, "tries --allow-read . --allow-exec", sandboxedProgramTries},
 				{app, "write", "7\n"},
 				{app, "start tries", "PermissionError 13"},
-				{app, "where", "['" + app + "', 'where']\n../" + mode.name + "/app\n../" + mode.name + "/app/main.py\nTrue\n"},
+				{app, "where", "['" + app + "', 'where']\n../" + b.name + "/" + mode + "/app\n../" + b.name + "/" + mode + "/app/main.py\nTrue\n"},
 				{starts, "start tries", sandboxedProgramTries},
 				{starts, "pool", sandboxedProgramTries + sandboxedProgramTries},
 			} {
@@ -164,11 +158,15 @@ func TestSandbox(t *testing.T) {
 			t.Run("serve", func(t *testing.T) { sandboxedServe(t, command(t, app, "serve")) })
 
 			missing := build("missing", "-allow-read", "nowhere")
-			if stdout, stderr, status := runApp(t, missing); status != 2 || stdout != "" || stderr != "missing: -allow-read nowhere: no such file or directory\n" {
+			if stdout, stderr, status := runApp(t, missing); status != 2 || stdout != "" || stderr != "missing: "+b.dash+"allow-read nowhere: no such file or directory\n" {
 				t.Errorf("a missing entry: status %d, output %q, stderr %q", status, stdout, stderr)
 			}
 		})
 	}
+	testBuilders(t, func(t *testing.T, b builder) {
+		test(t, b, "interpreter", "-confine", "none")
+		test(t, b, "system")
+	})
 }
 
 // sandboxedServe asks the server of cmd.

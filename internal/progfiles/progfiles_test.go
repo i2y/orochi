@@ -47,12 +47,14 @@ func TestGoPackageVersions(t *testing.T) {
 
 // TestWithBytecode checks that the bytecode of the interpreters that compile at
 // the same time is that of one that compiles the files one after the other,
-// and that a file that does not compile has none.
+// and that a file that does not compile has none, nor one with a null byte,
+// which compile() refuses.
 func TestWithBytecode(t *testing.T) {
 	at := time.Unix(1700000001, 0)
 	files := []stdlibzip.File{
 		{Name: "broken.py", Data: []byte("def f(:\n"), ModTime: at},
 		{Name: "data.txt", Data: []byte("text"), ModTime: at},
+		{Name: "null.py", Data: []byte("x = 1\x00\n"), ModTime: at},
 		{Name: "sjis.py", Data: []byte("# coding: shift_jis\ns = '\x93\xfa\x96\x7b'\n"), ModTime: at},
 		{Name: "consts.py", Data: []byte("a = ('x y', 'x', 1.5, 10**30, frozenset({'p', 'q', 'r s'}))\nb = 'x y', a in {'p', 'q', 3, 'r s'}\n"), ModTime: at},
 	}
@@ -87,8 +89,8 @@ func TestWithBytecode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != len(files)+len(want) || len(want) != len(files)-2 {
-		t.Errorf("%d files with the bytecode of %d, want %d", len(got), len(got)-len(files), len(files)-2)
+	if len(got) != len(files)+len(want) || len(want) != len(files)-3 {
+		t.Errorf("%d files with the bytecode of %d, want %d", len(got), len(got)-len(files), len(files)-3)
 	}
 	for i, f := range got {
 		if i < len(files) {

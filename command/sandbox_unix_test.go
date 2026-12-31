@@ -743,6 +743,7 @@ func TestSandboxCommandErrors(t *testing.T) {
 		{"--sandbox -Q app.py", "nknown option"},
 		{"--sandbox -m orochi.install", "-m orochi.install does not run in the sandbox"},
 		{"--sandbox -m orochi.sync", "-m orochi.sync does not run in the sandbox"},
+		{"--sandbox -m orochi.bundle -o app.bin app.py", "-m orochi.bundle does not run in the sandbox"},
 	} {
 		out, stderr, status := p.run(t, strings.Fields(tc.args)...)
 		if status != 2 || out != "" || !strings.Contains(stderr, tc.want) {

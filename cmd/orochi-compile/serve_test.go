@@ -57,11 +57,15 @@ func TestServe(t *testing.T) {
 	src, site := filepath.Join(root, "src"), filepath.Join(root, "site")
 	writeTree(t, src, map[string]string{"main.py": servedProgram, "templates/page.html": "<p>{word} from {name} {id}</p>"})
 	writeTree(t, site, map[string]string{"words/__init__.py": "WORD = 'hello'\n"})
-	app := filepath.Join(root, "app")
-	var stderr bytes.Buffer
-	if status := run([]string{"-o", app, "-path", site, "-data", filepath.Join(src, "templates"), "-orochi", repoRoot(t), filepath.Join(src, "main.py")}, io.Discard, &stderr, buildEnv()); status != 0 {
-		t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
-	}
+	testBuilders(t, func(t *testing.T, b builder) {
+		app := filepath.Join(root, "app-"+b.name)
+		b.build(t, app, "-path", site, "-data", filepath.Join(src, "templates"), filepath.Join(src, "main.py"))
+		testServe(t, app, root)
+	})
+}
+
+// testServe asks the server of the binary app.
+func testServe(t *testing.T, app, root string) {
 	greeting := regexp.MustCompile(`orochi\.serve: .* at (http://\S+) `)
 	page := regexp.MustCompile(`^<p>hello from main \d+</p>$`)
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {

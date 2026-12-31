@@ -26,7 +26,9 @@ import (
 	"time"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/command"
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/embedprog"
 	"github.com/i2y/orochi/internal/gobuild"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
@@ -51,6 +53,9 @@ func TestMain(m *testing.M) {
 	}
 	if os.Getenv(asOrochi) == "1" {
 		os.Exit(orochiMain())
+	}
+	if p, err := embedprog.Own(); os.Getenv(asCommand) == "1" || p != nil || err != nil {
+		command.Main()
 	}
 	runtimefds.Free()
 	os.Exit(m.Run())
@@ -465,7 +470,30 @@ func TestBinary(t *testing.T) {
 	}
 	checkNoBuildPaths(t, app, repo, root)
 	checkProfile(t, app)
+	testBinaryRuns(t, root, src, bin, true)
+}
 
+// TestBundle is TestBinary for orochi.bundle.
+func TestBundle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("orochi.bundle does not work on Windows")
+	}
+	root := tempDir(t)
+	src := copyProgram(t, root, "src")
+	writeFile(t, src, "brk.py", "x = 1\nreturn x\n")
+	bin := filepath.Join(root, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("orochi.bundle:\n%s", bundleBinary(t, filepath.Join(bin, "app"), filepath.Join(src, "main.py")))
+	testBinaryRuns(t, root, src, bin, false)
+}
+
+// testBinaryRuns compares the runs of the binary app in bin, of the program in
+// src, with those of orochi main.py. counts says that the binary writes the
+// counts of its compiled functions.
+func testBinaryRuns(t *testing.T, root, src, bin string, counts bool) {
+	app := filepath.Join(bin, "app")
 	t.Run("multiprocessing", func(t *testing.T) { testMultiprocessing(t, root, src, bin) })
 	t.Run("selfstart", func(t *testing.T) { testSelfStart(t, root, src, bin) })
 
@@ -491,10 +519,10 @@ func TestBinary(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			driver := writeFile(t, root, "driver-"+c.name+".py", binaryDriver+c.end)
-			counts := filepath.Join(root, "counts-"+c.name+".txt")
+			countsFile := filepath.Join(root, "counts-"+c.name+".txt")
 			args := []string{driver, "-I", "-X", "dev"}
 			binary := func() childRun {
-				return runChild(t, bin, app, c.argv0, args, "OROCHI_COMPILE_COUNTS="+counts, "PATH="+bin+":/usr/bin:/bin")
+				return runChild(t, bin, app, c.argv0, args, "OROCHI_COMPILE_COUNTS="+countsFile, "PATH="+bin+":/usr/bin:/bin")
 			}
 			got := binary()
 			want := runChild(t, src, os.Args[0], os.Args[0], append([]string{"main.py"}, args...), asOrochi+"=1")
@@ -542,8 +570,8 @@ func TestBinary(t *testing.T) {
 			if c.end == "raises_across(1, 0)\n" && !strings.Contains(gotErr, tracebackTail) {
 				t.Errorf("the binary's traceback does not end with\n%s\nit is\n%s", tracebackTail, gotErr)
 			}
-			if c.counts {
-				checkCounts(t, counts, pkgCompiled, func() { binary() })
+			if counts && c.counts {
+				checkCounts(t, countsFile, pkgCompiled, func() { binary() })
 			}
 		})
 	}
@@ -695,7 +723,7 @@ func testSelfStart(t *testing.T, root, src, bin string) {
 		})
 	}
 	// Programs that end run as with orochi main.py.
-	for _, mode := range []string{"worker", "environ", "frozen"} {
+	for _, mode := range []string{"worker", "argv", "environ", "frozen"} {
 		t.Run(mode, func(t *testing.T) {
 			got, starts := run(t, mode, false)
 			if mode == "frozen" { // an interpreter has no --multiprocessing-fork
@@ -740,6 +768,11 @@ match os.environ['MODE']:
         ps = [subprocess.Popen([sys.executable, sys.argv[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for _ in '12']
         for p in ps:
             print(p.communicate()[0], end='')
+    case 'argv' if len(sys.argv) == 2:
+        start(*sys.argv, 'again')
+        start(__file__, sys.argv[1], sys.argv[0], 'other')
+    case 'argv':
+        print(len(sys.argv), sys.argv[-1])
     case 'worker' if len(sys.argv) == 2:
         start(__file__, sys.argv[1], '--worker', '-c')
     case 'worker':
@@ -855,25 +888,31 @@ func checkFacts(t *testing.T, what string, facts, want map[string]string) {
 // on Linux, is a string of every Go program.)
 func checkNoBuildPaths(t *testing.T, app, repo, root string) {
 	t.Helper()
-	data, err := os.ReadFile(app)
-	if err != nil {
-		t.Fatal(err)
-	}
 	paths := []string{repo, root, filepath.Join(os.TempDir(), "orochi-compile-")}
 	if tmp, err := filepath.EvalSymlinks(os.TempDir()); err == nil {
 		paths = append(paths, filepath.Join(tmp, "orochi-compile-"))
 	}
-	for _, p := range paths {
-		if bytes.Contains(data, []byte(p)) {
-			t.Errorf("the binary has the path %s", p)
-		}
-	}
+	checkNoPaths(t, app, paths...)
 	out, err := exec.Command("go", "version", "-m", app).CombinedOutput()
 	if err != nil {
 		t.Fatalf("go version -m: %v\n%s", err, out)
 	}
 	if !bytes.Contains(out, []byte("-trimpath=true")) {
 		t.Errorf("the binary was not built with -trimpath:\n%s", out)
+	}
+}
+
+// checkNoPaths fails the test if the binary has one of paths.
+func checkNoPaths(t *testing.T, app string, paths ...string) {
+	t.Helper()
+	data, err := os.ReadFile(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if bytes.Contains(data, []byte(p)) {
+			t.Errorf("the binary has the path %s", p)
+		}
 	}
 }
 

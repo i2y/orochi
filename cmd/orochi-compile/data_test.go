@@ -4,7 +4,7 @@ package main
 
 import (
 	"bytes"
-	"io"
+	"crypto/rand"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -417,29 +417,34 @@ func TestData(t *testing.T) {
 	root := tempDir(t)
 	src, site := filepath.Join(root, "src"), filepath.Join(root, "site")
 	writeTree(t, src, dataTree)
-	writeTree(t, src, map[string]string{"main.py": binaryDataProgram, "secret.env": "password=not-in-the-binary"})
+	// The executable of orochi.bundle is a copy of this test, which has the
+	// strings of the source: a random one is only in the file.
+	secret := rand.Text()
+	writeTree(t, src, map[string]string{"main.py": binaryDataProgram, secret + ".env": "password=" + secret})
 	writeTree(t, site, map[string]string{"pages/__init__.py": "", "pages/html/page.html": "a page\n", "pages/html/js/x.js": "x()\n"})
 	withTimes(t, root)
 	want := runMain(t, src, "PACKAGES="+site)
 
-	app := filepath.Join(root, "app")
-	var stderr bytes.Buffer
-	status := run([]string{"-o", app, "-path", site, "-data", filepath.Join(src, "templates"), "-data", filepath.Join(src, "static", "*"), "-data", filepath.Join(src, "scripts"), "-orochi", repoRoot(t), filepath.Join(src, "main.py")}, io.Discard, &stderr, buildEnv())
-	if status != 0 {
-		t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
-	}
-	if want := "embedded 4 data files, "; !strings.Contains(stderr.String(), want) {
-		t.Errorf("orochi-compile did not write %q:\n%s", want, stderr.String())
-	}
-	checkNoBuildPaths(t, app, repoRoot(t), root)
-	if data, err := os.ReadFile(app); err != nil || bytes.Contains(data, []byte("password=not-in-the-binary")) {
-		t.Errorf("a file that no -data names is in the binary (%v)", err)
-	}
+	app := func(b builder) string { return filepath.Join(root, "app-"+b.name) }
+	testBuilders(t, func(t *testing.T, b builder) {
+		log := b.build(t, app(b), "-path", site, "-data", filepath.Join(src, "templates"), "-data", filepath.Join(src, "static", "*"), "-data", filepath.Join(src, "scripts"), filepath.Join(src, "main.py"))
+		if want := "embedded 4 data files, "; !strings.Contains(log, want) {
+			t.Errorf("%s did not write %q:\n%s", b.name, want, log)
+		}
+		// Neither the name nor the content of the file with the password is in
+		// the binary, as no -data names it.
+		checkNoPaths(t, app(b), root, secret)
+	})
 	if err := os.RemoveAll(src); err != nil {
 		t.Fatal(err)
 	}
+	testBuilders(t, func(t *testing.T, b builder) { testData(t, app(b), root, want) })
+}
+
+// testData runs the binary app of TestData, which must print want.
+func testData(t *testing.T, app, root, want string) {
 	// By its path, and by a symbolic link.
-	link := filepath.Join(root, "link")
+	link := app + "-link"
 	if err := os.Symlink(app, link); err != nil {
 		t.Fatal(err)
 	}

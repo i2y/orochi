@@ -473,6 +473,10 @@ var sandboxClassTable = map[string]sbEntry{
 	"_orochi_install.plan_downloads": {class: sbProcess, call: "_orochi_install.plan_downloads('{}')"},
 	"_orochi_install.find_installed": {class: sbProcess, call: "_orochi_install.find_installed('{}')"},
 	"_orochi_install.remove_others":  {class: sbProcess, call: "_orochi_install.remove_others('{}')"},
+	// orochi.bundle reads and writes files itself.
+	"_orochi_bundle.run":            {class: sbProcess, call: "_orochi_bundle.run('{}')"},
+	"_orochi_bundle.check_host":     {class: sbPure},
+	"_orochi_bundle.check_variable": {class: sbPure},
 	// Its web server listens and reads files itself, too.
 	"_orochi_serve.listen": {class: sbProcess, call: "_orochi_serve.listen('{}', None, [], [], [])"},
 }
@@ -602,6 +606,10 @@ try:
 except ImportError:
     pass
 try:
+    import _orochi_bundle
+except ImportError:
+    pass
+try:
     import _orochi_serve
 except ImportError:
     pass
@@ -680,7 +688,7 @@ func sandboxOtherPlatform(key string) bool {
 		"posix.setns", "posix.unshare", "posix.pidfd_open": // linux
 		return true
 	}
-	return strings.HasPrefix(key, "_orochi_install.") || strings.HasPrefix(key, "_orochi_serve.")
+	return strings.HasPrefix(key, "_orochi_install.") || strings.HasPrefix(key, "_orochi_bundle.") || strings.HasPrefix(key, "_orochi_serve.")
 }
 
 func sandboxClassCounts(counts map[sbClass]int) string {

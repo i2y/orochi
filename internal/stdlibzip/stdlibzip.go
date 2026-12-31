@@ -242,7 +242,14 @@ func (c *Compiler) Close() {
 // Pyc compiles source, the file name of the library, and returns its pyc
 // file: Header(source), then the marshaled code. The code's file name is
 // "<embedded stdlib>/" and name; the importer gives it the module's path.
+// A source that compile() refuses is an error, so that its import raises the
+// exception.
 func (c *Compiler) Pyc(name string, source []byte) ([]byte, error) {
+	if bytes.IndexByte(source, 0) >= 0 {
+		// compile() looks for null bytes. Py_CompileStringObject has a C string,
+		// which ends at the first one.
+		return nil, fmt.Errorf("compiling %s: source code string cannot contain null bytes", name)
+	}
 	ts := c.ts
 	filename := vm.PyUnicode_FromString("<embedded stdlib>/" + name)
 	co := vm.Py_CompileStringObject(ts, source, filename, vm.Py_file_input, nil, 0)

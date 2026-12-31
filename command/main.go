@@ -23,6 +23,9 @@ import (
 	"strconv"
 
 	"github.com/i2y/orochi"
+	// The built-in module _orochi_bundle, of python -m orochi.bundle.
+	_ "github.com/i2y/orochi/internal/bundler"
+	"github.com/i2y/orochi/internal/embedprog"
 	"github.com/i2y/orochi/internal/hostapi"
 	// The built-in module _orochi_install, of python -m orochi.install.
 	_ "github.com/i2y/orochi/internal/installer"
@@ -64,6 +67,11 @@ func Main(modules ...*orochi.Module) {
 	named := make([]hostapi.Module, len(modules))
 	for i, m := range modules {
 		named[i] = m
+	}
+	// An executable of orochi.bundle has a program inside, which runs in place
+	// of the command.
+	if p, err := embedprog.Own(); p != nil || err != nil {
+		os.Exit(runBundled(p, err, named))
 	}
 	extensions, err := hostapi.Extensions(named)
 	if err != nil {

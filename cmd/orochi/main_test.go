@@ -6,15 +6,17 @@ import (
 	"time"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/embedprog"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/internal/vm"
 )
 
 // The test binary runs as the command when OROCHI_TEST_MAIN is set, or when an
 // Executor starts it as its child process (OROCHI_EXECUTOR_CHILD), so the tests
-// can start the command as a child process.
+// can start the command as a child process, and when orochi.bundle has put a
+// program into a copy of it.
 func TestMain(m *testing.M) {
-	if os.Getenv("OROCHI_TEST_MAIN") == "1" || os.Getenv("OROCHI_EXECUTOR_CHILD") == "1" {
+	if p, err := embedprog.Own(); p != nil || err != nil || os.Getenv("OROCHI_TEST_MAIN") == "1" || os.Getenv("OROCHI_EXECUTOR_CHILD") == "1" {
 		main()
 		return
 	}

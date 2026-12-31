@@ -7,10 +7,10 @@ package progfiles
 import (
 	"bytes"
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -27,6 +27,10 @@ type Collector struct {
 	Name string // the command, as its messages name it
 	Dash string // what its long options begin with: "-" or "--"
 	Log  io.Writer
+
+	// Environment are the folders of packages of the environment in which the
+	// command runs. They go in without having been asked for.
+	Environment []string
 }
 
 // logf writes a line.
@@ -38,7 +42,8 @@ func (c *Collector) logf(format string, args ...any) {
 // file under root, but none of a directory whose name starts with "." or is
 // __pycache__, of a virtual environment or of one of folders, by its path
 // relative to root, and the sum of their sizes. It writes the virtual
-// environments that it leaves out to the log.
+// environments that it leaves out to the log, but for the one whose packages
+// go in (Collector.Environment).
 // A symbolic link to a file is embedded as the file, as zipapp's
 // create_archive adds it; a link to a directory is not followed, as
 // create_archive does not follow it, and a .py name that is not a regular
@@ -57,13 +62,15 @@ func (c *Collector) Program(root string, folders []*Folder) ([]stdlibzip.File, i
 			if path == root {
 				return nil
 			}
-			if isVirtualEnv(path) {
-				c.logf("left out the virtual environment %s", path)
-				return filepath.SkipDir
-			}
 			resolved, err := filepath.EvalSymlinks(path)
 			if err != nil {
 				return err
+			}
+			if isVirtualEnv(path) {
+				if !slices.ContainsFunc(folders, func(f *Folder) bool { return f.environment && within(resolved, f.Source) }) {
+					c.logf("left out the virtual environment %s", path)
+				}
+				return filepath.SkipDir
 			}
 			if slices.ContainsFunc(folders, func(f *Folder) bool { return f.Source == resolved }) {
 				return filepath.SkipDir
@@ -73,14 +80,10 @@ func (c *Collector) Program(root string, folders []*Folder) ([]stdlibzip.File, i
 		if !strings.HasSuffix(d.Name(), ".py") {
 			return nil
 		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
+		data, info, err := ReadFile(path)
+		if errors.Is(err, errNotRegular) {
 			return nil
 		}
-		data, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
@@ -96,6 +99,12 @@ func (c *Collector) Program(root string, folders []*Folder) ([]stdlibzip.File, i
 		return nil, 0, err
 	}
 	return files, size, nil
+}
+
+// within reports whether path is dir or below it.
+func within(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rel)
 }
 
 // WithBytecode returns files and the bytecode of the .py files among them,

@@ -133,7 +133,7 @@ func (c *dataCollector) add(path string, parents []string) error {
 	if c.seen[name] {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, info, err := ReadFile(path)
 	if err != nil {
 		return err
 	}

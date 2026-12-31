@@ -199,25 +199,30 @@ func TestPackages(t *testing.T) {
 		".venv/pyvenv.cfg": "home = " + root + "\n",
 		".venv/lib/x.py":   "",
 	})
-	app := filepath.Join(root, "app")
-	var stderr bytes.Buffer
-	status := run([]string{"-o", app, "-path", site, "-path", second, "-orochi", repoRoot(t), filepath.Join(src, "main.py")}, io.Discard, &stderr, buildEnv())
-	if status != 0 {
-		t.Fatalf("orochi-compile -o: exit status %d\n%s", status, stderr.String())
+	testBuilders(t, func(t *testing.T, b builder) { testPackages(t, b, root, src, site, second) })
+}
+
+// testPackages is TestPackages for a builder: src has the program, and site and
+// second have the packages.
+func testPackages(t *testing.T, b builder, root, src, site, second string) {
+	app := filepath.Join(root, b.name, "app")
+	if err := os.Mkdir(filepath.Dir(app), 0o755); err != nil {
+		t.Fatal(err)
 	}
+	log := b.build(t, app, "-path", site, "-path", second, filepath.Join(src, "main.py"))
 	for _, want := range []string{
 		"embedded 3 .py files under " + src + ",",
 		"left out the virtual environment " + filepath.Join(src, "env") + "\n",
 		"embedded 16 files of packages under " + site + ",",
 		"embedded 5 files of packages under " + second + ",",
 		"left out 2 extension modules, which orochi cannot load; an import of one raises ModuleNotFoundError: greet/.libs/libspeed.so.1, greet/_speed.cpython-315.so\n",
-		"did not follow editable.pth:",
+		b.name + ": did not follow editable.pth: give the folders of packages that are installed in place (editable) with a " + b.dash + "path of their own\n",
 	} {
-		if !strings.Contains(stderr.String(), want) {
-			t.Errorf("orochi-compile did not write %q:\n%s", want, stderr.String())
+		if !strings.Contains(log, want) {
+			t.Errorf("%s did not write %q:\n%s", b.name, want, log)
 		}
 	}
-	checkNoBuildPaths(t, app, repoRoot(t), root)
+	checkNoPaths(t, app, root)
 
 	output := func(dir, exe string, args []string, env ...string) string {
 		t.Helper()

@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/i2y/orochi"
+	"github.com/i2y/orochi/internal/embedprog"
 	"github.com/i2y/orochi/internal/runtimefds"
 	"github.com/i2y/orochi/stdlib"
 )
@@ -71,10 +72,14 @@ var testModules = []*orochi.Module{
 }
 
 // The test binary runs as the command with testModules when OROCHI_TEST_MAIN
-// is 1, or when an Executor starts it as its child process, and with two
-// modules of one name when OROCHI_TEST_MAIN is "twice".
+// is 1, or when an Executor starts it as its child process, or when
+// orochi.bundle has put a program into a copy of it, and with two modules of one
+// name when OROCHI_TEST_MAIN is "twice".
 func TestMain(m *testing.M) {
+	bundled, err := embedprog.Own()
 	switch {
+	case bundled != nil || err != nil:
+		Main(testModules...)
 	case os.Getenv("OROCHI_TEST_MAIN") == "1" || os.Getenv("OROCHI_EXECUTOR_CHILD") == "1":
 		Main(testModules...)
 	case os.Getenv("OROCHI_TEST_MAIN") == "twice":
