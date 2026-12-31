@@ -1,6 +1,8 @@
 module github.com/i2y/orochi/python/runtime
 
-go 1.27.0
+// The wheels are built with this version of Go. Its patch releases repair the
+// standard library that goes into them (TLS, HTTP): take the newest for a release.
+go 1.27.5
 
 require github.com/i2y/orochi v0.24.0
 
