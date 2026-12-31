@@ -101,12 +101,12 @@ Most Python code runs unchanged. The main differences:
 
 ## Make the binary smaller
 
-The binary is about 77 MB on darwin/arm64. The standard library takes about 18 MB of it, SQLite about 6 MB, `pydantic_core` about 4 MB, the web server `orochi.serve` about 2 MB, the PostgreSQL driver asyncpg about 1 MB (`orochi_noasyncpg` leaves it out), cryptography about 0.7 MB (`orochi_nocryptography`), rpds-py about 0.15 MB (`orochi_norpds`), and TLS, which the web server uses too, about 4 MB. Leave out what you do not need:
+The binary is about 78 MB on darwin/arm64. The standard library takes about 18 MB of it, SQLite about 6 MB, `pydantic_core` about 4 MB, the web server `orochi.serve` about 2.5 MB, the PostgreSQL driver asyncpg about 1 MB (`orochi_noasyncpg` leaves it out), cryptography about 0.8 MB (`orochi_nocryptography`), rpds-py about 0.2 MB (`orochi_norpds`), and TLS, which the web server uses too, about 4 MB. Leave out what you do not need:
 
 ```console
-$ go build -ldflags='-s -w' ./cmd/orochi    # no symbol table: about 59 MB
-$ go build -tags orochi_nopydantic,orochi_noserve ./cmd/orochi    # about 70 MB
-$ go build -tags orochi_nosqlite,orochi_nossl,orochi_nopydantic,orochi_noserve ./cmd/orochi    # about 60 MB
+$ go build -ldflags='-s -w' ./cmd/orochi    # no symbol table: about 60 MB
+$ go build -tags orochi_nopydantic,orochi_noserve ./cmd/orochi    # about 72 MB
+$ go build -tags orochi_nosqlite,orochi_nossl,orochi_nopydantic,orochi_noserve ./cmd/orochi    # about 62 MB
 ```
 
 For the size of a Go program that embeds orochi, and for embedding only the standard-library modules it uses, see [The standard library](../guide/stdlib.md#how-much-it-adds-to-your-binary).

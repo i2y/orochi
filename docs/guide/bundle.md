@@ -16,7 +16,7 @@ for name in sys.argv[1:] or ["world"]:
 ```console
 $ orochi -m orochi.bundle -o greet greet.py
 orochi.bundle: embedded 1 .py files under /work/greet, 80 bytes
-orochi.bundle: wrote /work/greet/greet, 78084530 bytes
+orochi.bundle: wrote /work/greet/greet, 78406290 bytes
 $ ./greet Ada Grace
 Hello, Ada!
 Hello, Grace!
@@ -34,9 +34,9 @@ The options of `orochi.bundle` stand before the script. What follows belongs to 
 $ orochi -m venv .venv
 $ .venv/bin/pip install --only-binary pydantic-core fastapi
 $ .venv/bin/orochi -m orochi.bundle -o server -m orochi.serve main:app
-orochi.bundle: embedded 1 .py files under /work/shop, 481 bytes
-orochi.bundle: embedded 453 files of packages under /work/shop/.venv/lib/python3.15/site-packages, 5788615 bytes
-orochi.bundle: wrote /work/shop/server, 87467858 bytes
+orochi.bundle: embedded 1 .py files under /work/shop, 370 bytes
+orochi.bundle: embedded 353 files of packages under /work/shop/.venv/lib/python3.15/site-packages, 4650282 bytes
+orochi.bundle: wrote /work/shop/server, 85882530 bytes
 $ ./server --port 8080
 2026/12/31 12:13:08 orochi.serve: main:app runs in 1 interpreter at http://127.0.0.1:8080 (Ctrl-C ends it)
 ```
@@ -101,7 +101,7 @@ The [sandbox options of the `orochi` command](command.md#run-a-program-in-a-sand
 The executable is a copy of the `orochi` command that runs `orochi.bundle`, so it runs on the same system. `--runtime` takes the command for another one, macOS or Linux, on arm64 or amd64. It must be of the same version:
 
 ```console
-$ orochi -V
+$ orochi -VV
 Python 3.15.3 (orochi v0.24.0) [Go go1.27.5]
 $ GOOS=linux GOARCH=amd64 go install github.com/i2y/orochi/cmd/orochi@v0.24.0
 $ orochi -m orochi.bundle --runtime ~/go/bin/linux_amd64/orochi -o server -m orochi.serve main:app

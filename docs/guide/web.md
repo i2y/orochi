@@ -164,7 +164,7 @@ $ .venv/bin/orochi -m orochi.bundle -o server --data templates --data static -m 
 $ ./server --port 8080 --interpreters 4
 ```
 
-What stands behind `-m orochi.serve` is built in, and the command line of `./server` adds to it. `server` needs nothing else on the machine where it runs: no Python, no packages and no other file. It has about 89 MB, and is made in about a quarter of a second.
+What stands behind `-m orochi.serve` is built in, and the command line of `./server` adds to it. `server` needs nothing else on the machine where it runs: no Python, no packages and no other file. It has about 87 MB, and is made in about a quarter of a second.
 
 - Build paths from `Path(__file__).parent`, as above. A relative path such as `Jinja2Templates("templates")` is looked for in the working directory, as always.
 - The application can read the files that `--data` names, and not write them. Files that change, such as uploads and a SQLite database, belong outside the executable.

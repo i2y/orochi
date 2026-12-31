@@ -298,13 +298,13 @@ your program and its other interpreters go on
 
 `go install github.com/i2y/orochi/cmd/orochi@latest` installs the command, or
 `go build ./cmd/orochi` builds it from a clone. The binary runs anywhere: it
-needs no files outside itself. On darwin/arm64 it is about 77 MB, of which
+needs no files outside itself. On darwin/arm64 it is about 78 MB, of which
 about 18 MB is the embedded standard library (the sources compressed, the
 compiled bytecode not), about 6 MB is SQLite, about 4 MB is `pydantic_core`,
-about 2 MB is the web server `orochi.serve`, about 1 MB is the PostgreSQL
+about 2.5 MB is the web server `orochi.serve`, about 1 MB is the PostgreSQL
 driver asyncpg, and about 4 MB is TLS, which
 `_ssl` and the web server use. `-ldflags='-s -w'` leaves out the symbol table
-(about 59 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
+(about 60 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
 `orochi_nopydantic`, `orochi_noserve`, `orochi_noasyncpg`, `orochi_nogreenlet`,
 `orochi_nocryptography` and `orochi_norpds` leave the parts out.
 

@@ -2022,7 +2022,7 @@ warnings, whose `_py_warnings` imports inspect, traceback and tracemalloc in fun
 reach re, typing, subprocess, pathlib, email and urllib.request. For a program that imports nothing,
 or only json, which is reached anyway, the command chooses 169 of the 599 modules: `stdlib.zip` is
 6.6 MB with bytecode and 1.2 MB without, against 18.0 MB for `stdlib.FS`'s two zips in a release,
-and a Go program that makes an interpreter is 38.6 MB instead of 50.2 MB with `stdlib.FS`
+and a Go program that makes an interpreter is 40.2 MB instead of 51.7 MB with `stdlib.FS`
 (darwin/arm64, `CGO_ENABLED=0 go build -trimpath -ldflags '-s -w'`; see [The standard
 library](guide/stdlib.md#how-much-it-adds-to-your-binary) for more sizes). The command takes 1.4
 seconds for it, and 2.4 seconds when it is built without the library's bytecode, which it then
