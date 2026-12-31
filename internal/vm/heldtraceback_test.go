@@ -1,6 +1,9 @@
 package vm
 
-import "testing"
+import (
+	"maps"
+	"testing"
+)
 
 // TestHeldTraceback looks at handled exceptions in every way that shows their
 // traceback, from handlers that do not use the exception themselves.
@@ -466,5 +469,480 @@ for i in range(3):
     except KeyError as e:
         tb = e.__traceback__
         print(e, e.__context__, tb.tb_lineno, tb.tb_next.tb_lineno, tb.tb_next.tb_next)
+`)
+}
+
+// TestHeldTracebackInnerHandler counts the frame objects that exceptions make whose
+// handler has a try statement of its own and stands in another one: none, whichever
+// way it ends, unless somebody looks.
+func TestHeldTracebackInnerHandler(t *testing.T) {
+	g := newGILTest(t)
+	calls, made := 0, map[string]int{}
+	note := PyCFunction_NewEx(&PyMethodDef{MlName: "note", MlFlags: METH_NOARGS, MlMeth: methNoargs(func(ts *ThreadState, self Value) Value {
+		frame := ts.currentFrame
+		calls++
+		if frame.frameObj != nil {
+			made[cast[PyCodeObject](frame.fExecutable).coName.goString()]++
+		}
+		return Py_None
+	})}, NULL, NULL)
+	if PyDict_SetItemString(g.ts, g.globals, "note", note) < 0 {
+		t.Fatal(formatExceptionForPanic(g.ts))
+	}
+	if err := g.run(g.ts, `
+import sys
+class Obj: name = 5
+def lookup(cur, names):
+    try:
+        for name in names:
+            try: cur = cur[name]
+            except (TypeError, KeyError, IndexError):
+                try: cur = getattr(cur, name)
+                except (TypeError, AttributeError):
+                    if name == "never": raise
+                    try: cur = cur[int(name)]
+                    except (IndexError, ValueError, KeyError, TypeError): raise LookupError(name)
+    except Exception as e:
+        cur = str(e)
+    note()
+    return cur
+def leaves(how):
+    try:
+        for i in range(3):
+            try: {}[i]
+            except KeyError:
+                try: i + 1
+                except TypeError: raise
+                if how == "break": break
+                if how == "continue": continue
+                if how == "return": note(); return i
+    except ValueError: pass
+    note()
+def looks():
+    try:
+        try: {}[1]
+        except KeyError:
+            try: tb = sys.exception().__traceback__
+            except AttributeError: pass
+    except ValueError: pass
+    note()
+for i in range(3):
+    assert lookup(Obj(), ["name"]) == 5
+    assert lookup({"a": Obj()}, ["a", "name"]) == 5
+    for how in "break", "continue", "return", "end": leaves(how)
+    looks()
+`); err != "" {
+		t.Fatal(err)
+	}
+	if want := map[string]int{"looks": 3}; calls != 3*7 || !maps.Equal(made, want) {
+		t.Errorf("%d calls, frame objects made in %v, want them in %v", calls, made, want)
+	}
+}
+
+// TestHeldTracebackInnerEnds looks at the exception of a handler, and at what follows
+// it, when a handler inside it has ended in each way that there is, and when a trace
+// function raises where a handler ends.
+func TestHeldTracebackInnerEnds(t *testing.T) {
+	checkSameAsCPython(t, `
+import sys
+def tb(e):
+    if e is None: return None
+    out, t = [], e.__traceback__
+    while t is not None:
+        out.append((t.tb_frame.f_code.co_name, t.tb_lineno - t.tb_frame.f_code.co_firstlineno, sorted(t.tb_frame.f_locals)))
+        t = t.tb_next
+    return type(e).__name__, str(e), out, e.__suppress_context__, tb(e.__cause__), tb(e.__context__)
+def look(): log.append(tb(sys.exception()))
+def nolook(): pass
+log = []
+def by_exception(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: [][7]
+    except IndexError: show()
+    show()
+def by_raise(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: raise ValueError("new")
+    except ValueError: show()
+    show()
+def by_raise_from(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: raise ValueError("new") from None
+    except ValueError: show()
+def by_bare_raise(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: raise
+    except KeyError: show()
+    show()
+def by_outer_bare_raise(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: pass
+            raise
+    except KeyError: show()
+def by_break(d, show):
+    try:
+        for i in range(3):
+            try: d["outer"]
+            except KeyError:
+                for j in range(3):
+                    try: d["inner"]
+                    except KeyError: break
+                show()
+                break
+        show()
+    except IndexError: pass
+def by_continue(d, show):
+    try:
+        for i in range(2):
+            try: d["outer"]
+            except KeyError:
+                for j in range(2):
+                    try: d["inner"]
+                    except KeyError: continue
+                show()
+                continue
+        show()
+    except IndexError: pass
+def by_return(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: return show()
+    except IndexError: pass
+def by_return_in_loop(d, show):
+    try:
+        for i in range(2):
+            try: d["outer"]
+            except KeyError:
+                try: d["inner"]
+                except KeyError: pass
+                show()
+                return i
+    finally: show()
+def by_end(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: show()
+            show()
+        show()
+        [][8]
+    except IndexError: show()
+def by_no_match(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except IndexError: pass
+    except KeyError: show()
+def by_finally(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            finally: show()
+    except KeyError: show()
+def by_with(d, show):
+    class C:
+        def __enter__(self): return self
+        def __exit__(self, *e): show(); return True
+    try:
+        try: d["outer"]
+        except KeyError:
+            with C(): d["inner"]
+            show()
+    except IndexError: pass
+def three(d, show):
+    try:
+        try: d[1]
+        except KeyError:
+            try: d[2]
+            except KeyError:
+                try: d[3]
+                except KeyError:
+                    try: d[4]
+                    except KeyError: [][5]
+    except IndexError: show()
+    show()
+def gen(d, show):
+    try:
+        try: d["outer"]
+        except KeyError:
+            try: d["inner"]
+            except KeyError: show()
+            show()
+        yield 1
+        [][9]
+    except IndexError: show()
+    yield 2
+def by_gen(d, show): log.append(list(gen(d, show)))
+def by_gen_inside(d, show):
+    try:
+        try: d["caller"]
+        except KeyError:
+            try: by_gen(d, show)
+            except IndexError: pass
+            show()
+    except IndexError: pass
+ways = [f for n, f in list(globals().items()) if n.startswith("by_")] + [three]
+def run(f, show):
+    del log[:]
+    try: r = f({}, show)
+    except Exception as e: r = tb(e)
+    print(f.__name__, show.__name__, r, log, sys.exception())
+for i in range(3):
+    for f in ways:
+        for show in nolook, look:
+            run(f, show)
+            try: {}["around"]
+            except KeyError: run(f, show)
+
+# a trace function that raises at the lines where handlers end
+class Stop(Exception): pass
+def ends(d, how, on):
+    try:
+        for i in range(2):
+            try: d["outer"]
+            except KeyError:
+                try: d["inner"]
+                except KeyError: pass
+                on()
+                if how == 1:
+                    break
+                if how == 2:
+                    continue
+                if how == 3:
+                    return "returned"
+        x = 1
+    except Stop: look()
+    look()
+def inner_ends(d, how, on):
+    try:
+        try: d["outer"]
+        except KeyError:
+            for i in range(2):
+                try: d["inner"]
+                except KeyError:
+                    on()
+                    if how == 1:
+                        break
+                    if how == 2:
+                        continue
+                    if how == 3:
+                        return "returned"
+            look()
+    except Stop: look()
+    look()
+def traced(f, how, line, early):
+    def local(frame, event, arg):
+        if event == "line" and frame.f_lineno - frame.f_code.co_firstlineno == line: raise Stop(line)
+        return local
+    def on():
+        if not early:
+            sys._getframe(1).f_trace = local
+            sys.settrace(lambda *a: None)
+    del log[:]
+    if early: sys.settrace(lambda frame, event, arg: local if frame.f_code is f.__code__ else None)
+    try: r = f({}, how, on)
+    except Stop as e: r = tb(e)
+    finally: sys.settrace(None)
+    print(f.__name__, how, line, early, r, log, sys.exception())
+for f in ends, inner_ends:
+    for early in False, True:
+        for how in 1, 2, 3:
+            for line in range(1, 19): traced(f, how, line, early)
+`)
+}
+
+// TestHeldTracebackSuspendable looks at the exceptions that generators, coroutines and
+// asynchronous generators handle themselves, which are in the exception state of the
+// generator: from the handler, through the generator and when it is closed, thrown into,
+// dropped or used again.
+func TestHeldTracebackSuspendable(t *testing.T) {
+	checkSameAsCPython(t, `
+import asyncio, gc, sys, threading, types, weakref
+def tb(e):
+    if e is None: return None
+    out, t = [], e.__traceback__
+    while t is not None:
+        out.append((t.tb_frame.f_code.co_name, t.tb_lineno - t.tb_frame.f_code.co_firstlineno, sorted(t.tb_frame.f_locals)))
+        t = t.tb_next
+    return type(e).__name__, str(e), out, tb(e.__context__)
+log = []
+def nolook(): pass
+def look(): log.append(tb(sys.exception()))
+def through():
+    for g in running: log.append([tb(e) for e in gc.get_referents(g) if isinstance(e, BaseException)])
+def raises():
+    try: [][1]
+    except IndexError: {}["in a callee"]
+def raises_quietly():
+    try: raises()
+    except KeyError: pass
+running = []
+def gen(d, show):
+    try: d["first"]
+    except KeyError: show()
+    x = yield 1
+    try:
+        try: d["second"]
+        except KeyError:
+            try: d["third"]
+            except KeyError: show()
+            show()
+    except IndexError: pass
+    yield 2
+    try: d["fourth"]
+    except KeyError:
+        show()
+        return 5
+def closed(d, show):
+    try: yield 1
+    except GeneratorExit: show()
+    show()
+def finally_closed(d, show):
+    try: yield 1
+    finally: show()
+def thrown(d, show):
+    for i in range(3):
+        try: yield i
+        except ValueError: show()
+        except KeyError:
+            show()
+            break
+        show()
+    yield "end"
+def delegating(d, show):
+    try:
+        yield from gen(d, show)
+        d["after"]
+    except KeyError: show()
+def escapes(d, show):
+    yield 1
+    try: d["held"]
+    except KeyError:
+        show()
+        raises()
+def stops(d, show):
+    yield 1
+    try: d["held"]
+    except KeyError: raise StopIteration(3)
+@types.coroutine
+def wait(): return (yield "waits")
+async def co(d, show):
+    try: d["co"]
+    except KeyError: show()
+    r = await wait()
+    try: d["co again"]
+    except KeyError:
+        show()
+        return r
+async def agen(d, show):
+    try: d["agen"]
+    except KeyError: show()
+    yield 1
+    try: yield 2
+    except GeneratorExit:
+        show()
+        raise
+    finally: show()
+def start(f, show, *args):
+    g = f({}, show); running[:] = [g]
+    return g
+def steps(f, show):
+    g = start(f, show); out = []
+    while True:
+        try: out.append(g.send(None))
+        except StopIteration as e: return out, e.value
+        except Exception as e: return out, tb(e)
+def close(f, show):
+    g = start(f, show); next(g); g.close()
+def throw(f, show):
+    g = start(f, show); out = [next(g)]
+    for e in ValueError, ValueError("made"), KeyError, ValueError:
+        try: out.append(g.throw(e))
+        except BaseException as x: out.append(tb(x))
+    return out
+def drop(f, show):
+    g = start(f, show); next(g); r = weakref.ref(g)
+    del running[:], g
+    gc.collect()
+    return r() is None
+async def asyncs(show):
+    out = [await asyncio.gather(*[child(i, show) for i in range(3)])]
+    a = start(agen, show)
+    async for x in a:
+        out.append(x)
+        if x == 2: break
+    await a.aclose()
+    a = start(agen, show); await anext(a)
+    try: await a.athrow(ValueError)
+    except ValueError as e: out.append(tb(e))
+    try: await asyncio.wait_for(asyncio.sleep(10), 0)
+    except TimeoutError: show()
+    return out
+async def child(i, show):
+    try: {}[i]
+    except KeyError: show()
+    await asyncio.sleep(0)
+    try:
+        try: {}[-i]
+        except KeyError: raises_quietly(); show()
+    except IndexError: pass
+    return i
+def in_handler(f, *args):
+    try: {}["around"]
+    except KeyError:
+        r = f(*args)
+        look()
+        return r
+def run(f, *args):
+    del log[:]
+    print(f.__name__, [getattr(a, "__name__", a) for a in args], f(*args), log, sys.exception())
+for i in range(3):
+    for show in nolook, look, through, raises_quietly:
+        for f in run, lambda *a: run(in_handler, *a):
+            for g in gen, delegating, escapes, stops, co: f(steps, g, show)
+            for g in closed, finally_closed, thrown: f(close, g, show)
+            for g in closed, finally_closed, thrown: f(throw, g, show)
+            for g in closed, finally_closed, gen: f(drop, g, show)
+        del log[:]
+        print(asyncio.run(asyncs(show)), log)
+
+# seen from another thread, and by a trace function
+on, off = threading.Event(), threading.Event()
+def waits(): on.set(); off.wait()
+def other(): list(gen({}, waits))
+for i in range(2):
+    t = threading.Thread(target=other); t.start(); on.wait()
+    print(tb(sys._current_exceptions()[t.ident]))
+    off.set(); t.join(); on.clear(); off.clear()
+seen = []
+def trace(frame, event, arg):
+    if event == "exception": seen.append((frame.f_code.co_name, arg[0].__name__, tb(sys.exception())))
+    return trace
+def begin(): sys.settrace(trace); sys._getframe(1).f_trace = trace
+for show in nolook, begin:
+    sys.settrace(trace if show is nolook else None)
+    try: list(gen({}, show)); list(delegating({}, show))
+    finally: sys.settrace(None)
+    print(seen); del seen[:]
 `)
 }

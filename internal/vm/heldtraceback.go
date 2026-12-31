@@ -21,7 +21,9 @@
 // does a RERAISE. The end of the handler (POP_EXCEPT) forgets it.
 //
 // A handler that can suspend its generator does without it: another handler can
-// run, or another thread go on with the generator, before this one ends.
+// run, or another thread go on with the generator, before this one ends. So do all
+// other handlers of generators and coroutines: what these handle is in the generator,
+// where gc.get_referents finds it.
 
 package vm
 
@@ -152,6 +154,9 @@ type quietStep struct {
 // instructions from the start of the handler to its POP_EXCEPT and looks for
 // one that reads the register of the exception.
 func findQuietHandler(code *PyCodeObject, h *bytecode.Handler) bool {
+	if code.coFlags&(CO_GENERATOR|CO_COROUTINE|CO_ASYNC_GENERATOR) != 0 {
+		return false
+	}
 	n := len(code.code)
 	start := int(h.Target)
 	if h.Lasti || int(h.Reg) < code.coNlocalsplus || start < 0 || start+1 >= n {
@@ -182,9 +187,19 @@ func findQuietHandler(code *PyCodeObject, h *bytecode.Handler) bool {
 		if at.holds && op != bytecode.OpCheckExcMatch && op != bytecode.OpReraise && slices.Contains(read, h.Reg) {
 			return false
 		}
+		depth := at.depth
+		if op == bytecode.OpPopExcept {
+			// It raises only the interrupt that its handler has swallowed, once the
+			// handler has ended. What a trace function raises before it ends the
+			// hold as well: at the next PUSH_EXC_INFO or POP_EXCEPT, or with the frame.
+			if depth == 0 {
+				continue
+			}
+			depth--
+		}
 		if inner := get_exception_handler(code, at.pc); inner != nil {
 			holds := at.holds && inner.Reg != h.Reg && !(inner.Lasti && inner.Reg+1 == h.Reg)
-			todo = append(todo, quietStep{int(inner.Target), at.depth, holds})
+			todo = append(todo, quietStep{int(inner.Target), depth, holds})
 		} else {
 			// An exception here would end the frame without a POP_EXCEPT. Only
 			// a RERAISE may, which makes the entry first.
@@ -194,16 +209,11 @@ func findQuietHandler(code *PyCodeObject, h *bytecode.Handler) bool {
 				return false
 			}
 		}
-		next := quietStep{at.pc + 1, at.depth, at.holds && !slices.Contains(write, h.Reg)}
+		next := quietStep{at.pc + 1, depth, at.holds && !slices.Contains(write, h.Reg)}
 		to := func(pc int32) { todo = append(todo, quietStep{int(pc), next.depth, next.holds}) }
 		switch op {
 		case bytecode.OpReturn, bytecode.OpYield:
 			return false
-		case bytecode.OpPopExcept:
-			if at.depth == 0 {
-				continue
-			}
-			next.depth--
 		case bytecode.OpPushExcInfo:
 			next.depth++
 		case bytecode.OpJump, bytecode.OpJumpBackward:
