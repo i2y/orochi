@@ -43,6 +43,8 @@ func FrozenModuleSpecsForGeneration() []FrozenModuleSpec {
 		}
 	}
 	out = append(out, FrozenModuleSpec{"getpath", "getpath.py", "getpath", false})
+	m := truststore_macos
+	out = append(out, FrozenModuleSpec{m.name, m.source, m.frozenid, m.isPackage})
 	return out
 }
 
@@ -140,6 +142,11 @@ var orochi_modules = []_frozen{
 	{"orochi._packaging.utils", "orochi/_packaging/utils.py", "orochi._packaging.utils", false},
 	{"orochi._packaging.version", "orochi/_packaging/version.py", "orochi._packaging.version", false},
 }
+
+// truststore_macos is the module _macos of the package truststore on macOS,
+// whose own is for ctypes. It is found by the name that it has in each copy of
+// the package (truststoreFrozen), and is in no list.
+var truststore_macos = _frozen{"truststore._macos", "orochi/_truststore.py", "orochi._truststore", false}
 
 var aliases = []_module_alias{
 	{"_frozen_importlib", origName("importlib._bootstrap")},

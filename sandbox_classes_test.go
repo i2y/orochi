@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/i2y/orochi/internal/cpytest"
 )
 
 // The classes of the functions and methods of the built-in modules for the
@@ -467,6 +470,9 @@ var sandboxClassTable = map[string]sbEntry{
 		call: "_multiprocessing.SemLock._rebuild(0, 1, 1, None)"},
 	"_multiprocessing.sem_unlink": {class: sbExec, call: "_multiprocessing.sem_unlink('/orochi-sandbox')"},
 
+	// What macOS thinks of certificates.
+	"_orochi_truststore.evaluate": {class: sbNet, call: "_orochi_truststore.evaluate([], [], None, True)", want: "PermissionError 1"},
+
 	// The installer of the orochi command reaches files and the network
 	// itself: never in a sandbox.
 	"_orochi_install.run":            {class: sbProcess, call: "_orochi_install.run('{}')"},
@@ -501,14 +507,22 @@ func sandboxClassOf(name string) (sbEntry, string, bool) {
 }
 
 // sandboxListBuiltins lists every function and method of the built-in
-// modules, each object once: builtins first, the others by name.
+// modules, each object once: builtins first, the others by name. The private
+// modules are in no list (TestInittab has their names): TRUSTSTORE makes the one
+// that there is.
 const sandboxListBuiltins = `
 import sys
+private = {}
+try:
+    exec(TRUSTSTORE, private)
+except ImportError:
+    pass
+private = {k: v for k, v in private.items() if k.startswith('_orochi_')}
 seen = set()
 names = []
-mods = ['builtins'] + sorted(m for m in sys.builtin_module_names if m != 'builtins')
+mods = ['builtins'] + sorted(m for m in {*sys.builtin_module_names, *private} if m != 'builtins')
 for mod in mods:
-    m = __import__(mod)
+    m = private.get(mod) or __import__(mod)
     for attr in sorted(dir(m)):
         if attr in ('__loader__', '__spec__'):
             continue
@@ -540,7 +554,7 @@ func TestSandboxClasses(t *testing.T) {
 	// that take a descriptor.
 	host := sandboxHostFile(t, out, "host")
 	hostfd := int(host.Fd())
-	vars := map[string]string{"RO": ro, "RW": rw, "OUT": out, "HOST_": strconv.Itoa(hostfd)}
+	vars := map[string]string{"RO": ro, "RW": rw, "OUT": out, "HOST_": strconv.Itoa(hostfd), "TRUSTSTORE": cpytest.TruststoreModule}
 	listing := runSandboxed(t, sb, nil, vars, sandboxListBuiltins)
 	names := strings.Fields(listing)
 	if len(names) < 1000 {
@@ -613,6 +627,10 @@ try:
     import _orochi_serve
 except ImportError:
     pass
+try:
+    exec(TRUSTSTORE)
+except ImportError:
+    pass
 HOST = int(HOST_)
 FD_RO = posix.open(RO + '/a.txt', posix.O_RDONLY)
 S = _socket.socket()
@@ -675,6 +693,8 @@ func sandboxOtherPlatform(key string) bool {
 	case "posix.lchmod", "posix._fcopyfile", "posix.chflags", "posix.lchflags", "select.kqueue", "select.kqueue.fromfd",
 		"select.kqueue.control", "_dbm.open": // darwin
 		return true
+	case "_orochi_truststore.evaluate":
+		return runtime.GOOS != "darwin"
 	case "resource.prlimit", "_signal.pidfd_send_signal", "select.epoll", "select.epoll.fromfd",
 		"select.epoll.register", "select.epoll.modify", "select.epoll.unregister",
 		"posix.statx", "posix._clearenv", "posix.copy_file_range", "posix.splice", "posix.fdatasync",

@@ -2370,11 +2370,12 @@ func list_builtin_module_names(ts *ThreadState) Value {
 	// which the interpreter makes at its start-up, are added when the
 	// table does not have them. The extension modules of embedded packages
 	// are left out: as those of a wheel, they are no built-in modules, and
-	// programs such as pydoc import every name of the list.
+	// programs such as pydoc import every name of the list. So are the private
+	// modules, which nothing can import.
 	list := PyList_New(0).value()
 	haveSys, haveBuiltins := false, false
 	for _, inittab := range INITTAB(ts) {
-		if inittab.embedded {
+		if !inittab.isBuiltin() {
 			continue
 		}
 		name := PyUnicode_FromString(inittab.name)

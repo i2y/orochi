@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -691,12 +692,24 @@ func TestInittab(t *testing.T) {
 	for _, v := range asList(names).ObItem {
 		got = append(got, asStr(v).goString())
 	}
-	var want []string
+	var want, private, wantPrivate []string
 	for _, e := range PyImport_Inittab {
-		want = append(want, e.name)
+		if e.private {
+			private = append(private, e.name)
+		} else {
+			want = append(want, e.name)
+		}
 	}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("_PyImport_GetBuiltinModuleNames() = %v, want %v", got, want)
+	}
+	// The private modules, which no list shows to a program: a new one needs
+	// its functions in the table of the sandbox too (sandbox_classes_test.go).
+	if truststoreFrozen("truststore._macos") != nil {
+		wantPrivate = []string{"_orochi_truststore"}
+	}
+	if !slices.Equal(private, wantPrivate) {
+		t.Errorf("the private modules are %v, want %v", private, wantPrivate)
 	}
 	if len(got) < 3 || got[0] != "builtins" || got[1] != "sys" {
 		t.Errorf("the table does not start with builtins and sys: %v", got)

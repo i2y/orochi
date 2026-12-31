@@ -393,7 +393,8 @@ func TestSysAttributes(t *testing.T) {
 
 // TestSysModuleNames checks sys.stdlib_module_names against CPython's and
 // sys.builtin_module_names against what list_builtin_module_names
-// promises: the names of PyImport_Inittab, with sys and builtins, sorted.
+// promises: the names of PyImport_Inittab but for the private modules, with sys and
+// builtins, sorted.
 func TestSysModuleNames(t *testing.T) {
 	st := newSysTestState(t)
 	ts := st.ts
@@ -422,7 +423,9 @@ func TestSysModuleNames(t *testing.T) {
 	}
 	expected := map[string]bool{"sys": true, "builtins": true}
 	for _, inittab := range PyImport_Inittab {
-		expected[inittab.name] = true
+		if !inittab.private {
+			expected[inittab.name] = true
+		}
 	}
 	for name := range expected {
 		if !have[name] {

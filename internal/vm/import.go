@@ -91,7 +91,14 @@ type _inittab struct {
 	// is part of the executable (AppendEmbeddedExtension): it is no built-in
 	// module for Python code, and embeddedExtensionImporter finds it.
 	embedded bool
+	// private says that the module is the Go half of a frozen module of orochi,
+	// which makes it with _imp.create_builtin. No program can import it, and none
+	// sees a built-in module that CPython does not list.
+	private bool
 }
+
+// isBuiltin reports whether e is a built-in module for Python code.
+func (e *_inittab) isBuiltin() bool { return !e.embedded && !e.private }
 
 /* This table is defined in config.c: */
 
@@ -1196,7 +1203,7 @@ finally:
 func is_builtin(ts *ThreadState, name Value) int {
 	inittab := INITTAB(ts)
 	for i := range inittab {
-		if !inittab[i].embedded && _PyUnicode_EqualToASCIIString(asStr(name), inittab[i].name) {
+		if inittab[i].isBuiltin() && _PyUnicode_EqualToASCIIString(asStr(name), inittab[i].name) {
 			if inittab[i].initfunc == nil {
 				return -1
 			} else {
@@ -1339,12 +1346,13 @@ func init_builtin_modules_table(runtime *_PyRuntimeState, config *PyConfig) int 
 }
 
 // _PyImport_GetBuiltinModuleNames returns the list of the names of the
-// built-in modules. orochi: without the extension modules of embedded packages.
+// built-in modules. orochi: without the extension modules of embedded packages and
+// the private modules.
 func _PyImport_GetBuiltinModuleNames(ts *ThreadState) Value {
 	list := PyList_New(0).value()
 	inittab := INITTAB(ts)
 	for i := range inittab {
-		if inittab[i].embedded {
+		if !inittab[i].isBuiltin() {
 			continue
 		}
 		name := PyUnicode_FromString(inittab[i].name)
@@ -1726,6 +1734,10 @@ func look_up_frozen(ts *ThreadState, name string) *_frozen {
 			}
 		}
 	}
+	// orochi: a module that takes the place of a package's own.
+	if p := truststoreFrozen(name); p != nil {
+		return p
+	}
 	// Frozen stdlib modules may be disabled.
 	if use_frozen(ts) {
 		for i := range _PyImport_FrozenStdlib {
@@ -1810,6 +1822,9 @@ func find_frozen(ts *ThreadState, nameobj Value, info *frozen_info) frozen_statu
 		info.origname = &name
 		info.isAlias = resolve_module_alias(name, _PyImport_FrozenAliases,
 			&info.origname)
+		if p == &truststore_macos {
+			info.isAlias, info.origname = true, nil // as the aliases of orochi_modules
+		}
 		info.frozenid = p.frozenid
 	}
 	if p.source == "" {
