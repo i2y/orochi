@@ -3,10 +3,14 @@ package stdlibzip
 import (
 	"archive/zip"
 	"bytes"
+	"compress/flate"
+	"fmt"
+	"io"
 	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 // TestWrite checks that Write's zip holds the files, stored or deflated as
@@ -73,6 +77,62 @@ func TestWrite(t *testing.T) {
 		if err := Write(&bytes.Buffer{}, bad); err == nil {
 			t.Errorf("Write(%v) succeeded", bad)
 		}
+	}
+}
+
+// serialWrite is Write without its goroutines: the zip whose bytes Write makes.
+func serialWrite(t *testing.T, files []File) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	zw := zip.NewWriter(&b)
+	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
+		return flate.NewWriter(out, flate.BestCompression)
+	})
+	for _, f := range files {
+		header := &zip.FileHeader{Name: f.Name, Method: zip.Deflate, Modified: f.zipTime()}
+		header.SetMode(0o644)
+		if f.Stored {
+			header.Method = zip.Store
+		}
+		if strings.HasSuffix(f.Name, "/") {
+			header.Method = zip.Store
+			header.SetMode(fs.ModeDir | 0o755)
+		}
+		fw, err := zw.CreateHeader(header)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fw.Write(f.Data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// TestWriteParallel checks that the data that several goroutines deflate gives
+// the bytes that a zip.Writer writes when it deflates one file after the other.
+func TestWriteParallel(t *testing.T) {
+	at := time.Date(2026, time.December, 31, 10, 20, 31, 0, time.UTC)
+	entries := []File{{Name: "a/", ModTime: at}, {Name: "b/", ModTime: at}, {Name: "empty"}}
+	for i := range 50 {
+		entries = append(entries, File{Name: fmt.Sprintf("a/%02d.py", i), Data: []byte(strings.Repeat(fmt.Sprintf("x%d = %d\n", i, i*i), i*i)), ModTime: at})
+	}
+	entries = append(entries, File{Name: "b/stored", Data: []byte("stored stored stored"), Stored: true, ModTime: at})
+	var files []File
+	for _, f := range entries {
+		if !strings.HasSuffix(f.Name, "/") {
+			files = append(files, f)
+		}
+	}
+	var got bytes.Buffer
+	if err := Write(&got, files); err != nil {
+		t.Fatal(err)
+	}
+	if want := serialWrite(t, entries); !bytes.Equal(got.Bytes(), want) {
+		t.Errorf("Write wrote %d bytes that are not the %d bytes of a zip.Writer", got.Len(), len(want))
 	}
 }
 

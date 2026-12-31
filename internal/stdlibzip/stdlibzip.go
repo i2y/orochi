@@ -11,12 +11,16 @@ import (
 	"bytes"
 	"compress/flate"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/i2y/orochi/internal/vm"
@@ -89,11 +93,17 @@ func Write(w io.Writer, files []File) error {
 			return fmt.Errorf("stdlibzip: %s is given twice, or as a file and a directory", entries[i].Name)
 		}
 	}
+	deflated, err := deflate(entries)
+	if err != nil {
+		return err
+	}
 	zw := zip.NewWriter(w)
+	var next []byte // the deflated data of the entry
 	zw.RegisterCompressor(zip.Deflate, func(out io.Writer) (io.WriteCloser, error) {
-		return flate.NewWriter(out, flate.BestCompression)
+		return &deflatedWriter{out, next}, nil
 	})
-	for _, f := range entries {
+	for i, f := range entries {
+		next = deflated[i]
 		header := &zip.FileHeader{
 			Name:     f.Name,
 			Method:   zip.Deflate,
@@ -118,6 +128,57 @@ func Write(w io.Writer, files []File) error {
 		}
 	}
 	return zw.Close()
+}
+
+// deflate returns the data of the entries that Write deflates, in the order of
+// entries. Several goroutines deflate at the same time.
+func deflate(entries []File) ([][]byte, error) {
+	var order []int // the large ones first
+	for i, f := range entries {
+		if !f.Stored && !strings.HasSuffix(f.Name, "/") {
+			order = append(order, i)
+		}
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return len(entries[b].Data) - len(entries[a].Data) })
+	deflated := make([][]byte, len(entries))
+	errs := make([]error, min(runtime.GOMAXPROCS(0), len(order)))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for k := range errs {
+		wg.Go(func() {
+			var b bytes.Buffer
+			fw, err := flate.NewWriter(&b, flate.BestCompression)
+			for err == nil {
+				n := next.Add(1) - 1
+				if n >= int64(len(order)) {
+					return
+				}
+				b.Reset()
+				fw.Reset(&b)
+				if _, err = fw.Write(entries[order[n]].Data); err == nil {
+					err = fw.Close()
+				}
+				deflated[order[n]] = bytes.Clone(b.Bytes())
+			}
+			errs[k] = err
+		})
+	}
+	wg.Wait()
+	return deflated, errors.Join(errs...)
+}
+
+// deflatedWriter stands for the compressor of an entry whose data is deflated
+// already.
+type deflatedWriter struct {
+	out  io.Writer
+	data []byte
+}
+
+func (w *deflatedWriter) Write(p []byte) (int, error) { return len(p), nil }
+
+func (w *deflatedWriter) Close() error {
+	_, err := w.out.Write(w.data)
+	return err
 }
 
 // splitName splits the name of a zip entry into its directory, "." for

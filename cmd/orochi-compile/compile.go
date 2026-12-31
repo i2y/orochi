@@ -18,6 +18,7 @@ import (
 	"github.com/i2y/orochi/internal/aot"
 	"github.com/i2y/orochi/internal/aotprofile"
 	"github.com/i2y/orochi/internal/gobuild"
+	"github.com/i2y/orochi/internal/progfiles"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
@@ -364,11 +365,12 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 		return fmt.Errorf("%v, or write a package with -out", err)
 	}
 
-	folders, err := packageFolders(cfg.paths, prog.Root)
+	collect := &progfiles.Collector{Name: "orochi-compile", Dash: "-", Log: cfg.stderr}
+	folders, err := collect.Folders(cfg.paths, prog.Root)
 	if err != nil {
 		return err
 	}
-	embedded, size, err := programFiles(prog.Root, folders, cfg.stderr)
+	embedded, size, err := collect.Program(prog.Root, folders)
 	if err != nil {
 		return err
 	}
@@ -377,30 +379,26 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	}
 	all := slices.Clone(embedded)
 	for _, f := range folders {
-		all = append(all, f.files...)
+		all = append(all, f.Files...)
 	}
 	binary, err := absPath(cfg.binary)
 	if err != nil {
 		return err
 	}
-	data, dataSize, err := dataFiles(cfg.data, prog.Root, binary, embedded)
+	data, dataSize, err := collect.Data(cfg.data, prog.Root, binary, embedded)
 	if err != nil {
 		return err
 	}
-	withPyc, err := withBytecode(all)
+	zipData, err := progfiles.Zip(all, data)
 	if err != nil {
-		return err
-	}
-	var zipData bytes.Buffer
-	if err := stdlibzip.Write(&zipData, append(withPyc, data...)); err != nil {
 		return err
 	}
 	fmt.Fprintf(cfg.stderr, "orochi-compile: embedded %d .py files under %s, %d bytes (program.zip: %d bytes)\n",
-		len(embedded), prog.Root, size, zipData.Len())
+		len(embedded), prog.Root, size, len(zipData))
 	if cfg.data != nil {
 		fmt.Fprintf(cfg.stderr, "orochi-compile: embedded %d data files, %d bytes\n", len(data), dataSize)
 	}
-	writeFolders(cfg.stderr, folders)
+	collect.LogFolders(folders)
 	fmt.Fprintf(cfg.stderr, "orochi-compile: %s\n", summary(prog))
 	writeBroken(cfg.stderr, prog)
 
@@ -408,11 +406,11 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	if err != nil {
 		return err
 	}
-	mainSrc, err := mainSource(cfg, prog, folders, neededGoPackages(all, folders))
+	mainSrc, err := mainSource(cfg, prog, folders, progfiles.NeededGoPackages(all, folders))
 	if err != nil {
 		return err
 	}
-	files := []gobuild.File{{Name: "main.go", Data: mainSrc}, {Name: "program.zip", Data: zipData.Bytes()}}
+	files := []gobuild.File{{Name: "main.go", Data: mainSrc}, {Name: "program.zip", Data: zipData}}
 	for _, f := range pkgFiles {
 		files = append(files, gobuild.File{Name: "compiled/" + f.name, Data: f.data})
 	}
@@ -452,7 +450,7 @@ func binaryPackageDoc(cfg *config, prog *aot.Program, pkg string) string {
 }
 
 // mainSource returns main.go of the binary.
-func mainSource(cfg *config, prog *aot.Program, folders []*packageFolder, goPackages []*goPackage) ([]byte, error) {
+func mainSource(cfg *config, prog *aot.Program, folders []*progfiles.Folder, goPackages []*progfiles.GoPackage) ([]byte, error) {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, `%[1]s
 // The binary of the Python program %[2]s, which orochi-compile built with
@@ -477,7 +475,7 @@ import (
 		b.WriteString("\n\t_ \"app/compiled\"\n")
 	}
 	for _, p := range goPackages {
-		fmt.Fprintf(&b, "\n\t// The module %s, which the program imports.\n\t_ %q\n", p.name, p.importPath)
+		fmt.Fprintf(&b, "\n\t// The module %s, which the program imports.\n\t_ %q\n", p.Name, p.ImportPath)
 	}
 	if len(cfg.with) != 0 {
 		b.WriteString("\n\t// The extension modules of -with.\n" + gobuild.ExtensionImports(cfg.with))
@@ -488,7 +486,7 @@ import (
 	b.WriteString(")\n")
 	args := strconv.Quote(prog.Entry)
 	for _, f := range folders {
-		args += ", " + strconv.Quote(f.dir)
+		args += ", " + strconv.Quote(f.Dir)
 	}
 	b.WriteString(`
 // program is program.zip: the program's .py files, rooted at the directory
@@ -527,70 +525,6 @@ func main() {
 	}
 	b.WriteString("\tos.Exit(status)\n}\n")
 	return format.Source(b.Bytes())
-}
-
-// programFiles returns the files that the binary embeds: every .py file
-// under root, but none of a directory whose name starts with "." or is
-// __pycache__, of a virtual environment or of one of folders, by its path
-// relative to root, and the sum of their sizes. It writes the virtual
-// environments that it leaves out to w.
-// A symbolic link to a file is embedded as the file, as zipapp's
-// create_archive adds it; a link to a directory is not followed, as
-// create_archive does not follow it, and a .py name that is not a regular
-// file (a FIFO, a device) is left out.
-func programFiles(root string, folders []*packageFolder, w io.Writer) ([]stdlibzip.File, int, error) {
-	var files []stdlibzip.File
-	size := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if path != root && (strings.HasPrefix(d.Name(), ".") || d.Name() == "__pycache__") {
-				return filepath.SkipDir
-			}
-			if path == root {
-				return nil
-			}
-			if isVirtualEnv(path) {
-				fmt.Fprintf(w, "orochi-compile: left out the virtual environment %s\n", path)
-				return filepath.SkipDir
-			}
-			resolved, err := filepath.EvalSymlinks(path)
-			if err != nil {
-				return err
-			}
-			if slices.ContainsFunc(folders, func(f *packageFolder) bool { return f.source == resolved }) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(d.Name(), ".py") {
-			return nil
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		if !info.Mode().IsRegular() {
-			return nil
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		files = append(files, stdlibzip.File{Name: filepath.ToSlash(rel), Data: data, ModTime: info.ModTime()})
-		size += len(data)
-		return nil
-	})
-	if err != nil {
-		return nil, 0, err
-	}
-	return files, size, nil
 }
 
 // checkEmbedded checks that the binary embeds every module of the program

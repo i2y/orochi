@@ -1,7 +1,7 @@
-package main
+package progfiles
 
-// The files of -data: the program's files that are not Python, such as
-// templates, which go into the binary at their place under the root.
+// The files of --data: the program's files that are not Python, such as
+// templates, which go into the executable at their place under the root.
 
 import (
 	"errors"
@@ -15,12 +15,12 @@ import (
 	"github.com/i2y/orochi/internal/stdlibzip"
 )
 
-// dataFiles returns the files that the arguments of -data name, but not
+// Data returns the files that args, the values of --data, name, but not
 // those of embedded, the program's .py files, and the sum of their sizes.
 // An argument is a file, a folder, which stands for all files in it, or a
 // pattern of filepath.Glob for them, under the program's root. binary is the
 // file that the build writes.
-func dataFiles(args []string, root, binary string, embedded []stdlibzip.File) ([]stdlibzip.File, int, error) {
+func (c *Collector) Data(args []string, root, binary string, embedded []stdlibzip.File) ([]stdlibzip.File, int, error) {
 	if len(args) == 0 {
 		return nil, 0, nil
 	}
@@ -28,22 +28,23 @@ func dataFiles(args []string, root, binary string, embedded []stdlibzip.File) ([
 	if err != nil {
 		return nil, 0, err
 	}
-	c := &dataCollector{root: root, real: real, binary: binary, seen: make(map[string]bool)}
+	d := &dataCollector{root: root, real: real, binary: binary, dash: c.Dash, seen: make(map[string]bool)}
 	for _, f := range embedded {
-		c.seen[f.Name] = true
+		d.seen[f.Name] = true
 	}
 	for _, arg := range args {
-		if err := c.argument(arg); err != nil {
-			return nil, 0, fmt.Errorf("-data %s: %w", arg, err)
+		if err := d.argument(arg); err != nil {
+			return nil, 0, fmt.Errorf("%sdata %s: %w", c.Dash, arg, err)
 		}
 	}
-	return c.files, c.size, nil
+	return d.files, d.size, nil
 }
 
 type dataCollector struct {
 	root   string // the program's root
 	real   string // the root without symbolic links
 	binary string
+	dash   string          // Collector.Dash
 	seen   map[string]bool // the names in the binary
 	files  []stdlibzip.File
 	size   int
@@ -76,7 +77,7 @@ func (c *dataCollector) argument(arg string) error {
 			return errors.New("this is the program's root: name the files and folders in it that the program reads, so that no other file, such as one with passwords, goes into the binary")
 		}
 		if first, _, _ := strings.Cut(filepath.ToSlash(rel), "/"); strings.HasPrefix(first, packagesDir) {
-			return fmt.Errorf("the directory %s of the binary is for the packages of -path", first)
+			return fmt.Errorf("the directory %s of the binary is for the packages of %spath", first, c.dash)
 		}
 		if err := c.add(path, nil); err != nil {
 			return err

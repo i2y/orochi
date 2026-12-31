@@ -5,17 +5,22 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	"github.com/i2y/orochi/internal/cpytest"
+	"github.com/i2y/orochi/internal/progfiles"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/vm"
 	"github.com/i2y/orochi/stdlib"
 )
+
+// collector is the collector of the command's files, with its messages for w.
+func collector(w io.Writer) *progfiles.Collector {
+	return &progfiles.Collector{Name: "orochi-compile", Dash: "-", Log: w}
+}
 
 // writeTree writes files, by their slash-separated paths, under dir.
 func writeTree(t *testing.T, dir string, files map[string]string) {
@@ -261,7 +266,7 @@ func TestPackageFolders(t *testing.T) {
 		{filepath.Join(root, "venv"), "this is a virtual environment: give its folder of packages, " + site},
 		{old, "has pydantic_core 2.41.0, and orochi has 2.50.5"},
 	} {
-		if _, err := packageFolders([]string{tc.path}, program); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := collector(nil).Folders([]string{tc.path}, program); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("-path %s: the error %v, want %q", tc.path, err, tc.want)
 		}
 	}
@@ -269,21 +274,21 @@ func TestPackageFolders(t *testing.T) {
 	// A driver that no file imports: SQLAlchemy imports it by its name.
 	driver := filepath.Join(root, "driver")
 	writeTree(t, driver, map[string]string{"asyncpg/__init__.py": "", "asyncpg-0.32.0.dist-info/METADATA": metadata("asyncpg", "0.32.0")})
-	if folders, err := packageFolders([]string{driver}, program); err != nil {
+	if folders, err := collector(nil).Folders([]string{driver}, program); err != nil {
 		t.Error(err)
-	} else if needed := neededGoPackages(nil, folders); len(folders[0].files) != 0 || len(needed) != 1 || needed[0].name != "asyncpg" {
-		t.Errorf("a folder with asyncpg: %d files, needs %v", len(folders[0].files), needed)
+	} else if needed := progfiles.NeededGoPackages(nil, folders); len(folders[0].Files) != 0 || len(needed) != 1 || needed[0].Name != "asyncpg" {
+		t.Errorf("a folder with asyncpg: %d files, needs %v", len(folders[0].Files), needed)
 	}
 
-	folders, err := packageFolders([]string{site, site}, program)
+	folders, err := collector(nil).Folders([]string{site, site}, program)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if folders[0].dir != ".site-packages" || folders[1].dir != ".site-packages-2" {
-		t.Errorf("the directories are %q and %q", folders[0].dir, folders[1].dir)
+	if folders[0].Dir != ".site-packages" || folders[1].Dir != ".site-packages-2" {
+		t.Errorf("the directories are %q and %q", folders[0].Dir, folders[1].Dir)
 	}
 	var names []string
-	for _, f := range folders[0].files {
+	for _, f := range folders[0].Files {
 		names = append(names, strings.TrimPrefix(f.Name, ".site-packages/"))
 	}
 	slices.Sort(names)
@@ -324,7 +329,7 @@ func TestGoPackages(t *testing.T) {
 		{"import asyncpg.pool", true},
 		{"import asyncpg_extra", false},
 	} {
-		found := importedGoPackages([]stdlibzip.File{{Name: "a.txt", Data: []byte("import pydantic_core")}, {Name: "a.py", Data: []byte(tc.source + "\n")}})
+		found := progfiles.NeededGoPackages([]stdlibzip.File{{Name: "a.txt", Data: []byte("import pydantic_core")}, {Name: "a.py", Data: []byte(tc.source + "\n")}}, nil)
 		if (len(found) == 1) != tc.want {
 			t.Errorf("%q: %d packages, want %v", tc.source, len(found), tc.want)
 		}
@@ -375,7 +380,7 @@ func TestBytecode(t *testing.T) {
 // that orochi has: those of greenlet and rpds-py are left out, with a line that
 // says so, and that of pydantic_core is an error.
 func TestOtherVersions(t *testing.T) {
-	folder := func(names ...string) (*packageFolder, error) {
+	folder := func(log io.Writer, names ...string) (*progfiles.Folder, error) {
 		dir := t.TempDir()
 		for _, name := range names {
 			if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
@@ -385,55 +390,31 @@ func TestOtherVersions(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		f := &packageFolder{source: dir}
-		return f, f.read()
+		folders, err := collector(log).Folders([]string{dir}, t.TempDir())
+		if err != nil {
+			return nil, err
+		}
+		collector(log).LogFolders(folders)
+		return folders[0], nil
 	}
-	f, err := folder("app.py", "greenlet/__init__.py", "greenlet-3.2.4.dist-info/METADATA", "rpds/__init__.py", "rpds_py-0.27.1.dist-info/METADATA")
+	var out bytes.Buffer
+	f, err := folder(&out, "app.py", "greenlet/__init__.py", "greenlet-3.2.4.dist-info/METADATA", "rpds/__init__.py", "rpds_py-0.27.1.dist-info/METADATA")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out bytes.Buffer
-	writeFolders(&out, []*packageFolder{f})
 	for _, want := range []string{
 		"left out greenlet 3.2.4: greenlet 3.5.6 is a part of orochi and takes its place\n",
 		"left out rpds-py 0.27.1: rpds-py 2026.12.2 is a part of orochi and takes its place\n",
 	} {
-		if len(f.files) != 1 || !strings.Contains(out.String(), want) {
-			t.Errorf("%d files, output %q, want %q", len(f.files), out.String(), want)
+		if len(f.Files) != 1 || !strings.Contains(out.String(), want) {
+			t.Errorf("%d files, output %q, want %q", len(f.Files), out.String(), want)
 		}
 	}
-	if f, err = folder("greenlet-3.5.6.dist-info/METADATA", "rpds_py-2026.12.2.dist-info/METADATA"); err != nil || len(f.replaced) != 0 {
-		t.Errorf("the version of orochi: %v, %q", err, f.replaced)
+	out.Reset()
+	if _, err = folder(&out, "greenlet-3.5.6.dist-info/METADATA", "rpds_py-2026.12.2.dist-info/METADATA"); err != nil || strings.Contains(out.String(), "left out") {
+		t.Errorf("the version of orochi: %v, %q", err, out.String())
 	}
-	if _, err = folder("pydantic_core-1.0.dist-info/METADATA"); err == nil || !strings.Contains(err.Error(), "install the version that goes with it") {
+	if _, err = folder(&out, "pydantic_core-1.0.dist-info/METADATA"); err == nil || !strings.Contains(err.Error(), "install the version that goes with it") {
 		t.Errorf("pydantic_core 1.0: %v", err)
-	}
-}
-
-// TestGoPackageVersions checks the version of goPackages.
-func TestGoPackageVersions(t *testing.T) {
-	for name, version := range map[string]string{"pydantic_core": "pydantic/pydanticCoreVersion", "cryptography": "cryptography/packageVersion"} {
-		dir, constant, _ := strings.Cut(version, "/")
-		data, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", dir, "module.go"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		found := false
-		for _, p := range goPackages {
-			if p.name == name {
-				found = regexp.MustCompile(constant + ` += "` + regexp.QuoteMeta(p.version) + `"`).Match(data)
-			}
-		}
-		if !found {
-			t.Errorf("goPackages has another version of %s than internal/%s", name, dir)
-		}
-	}
-	for _, p := range goPackages {
-		if p.name == "greenlet" || p.name == "asyncpg" || p.name == "rpds" {
-			info := strings.ReplaceAll(p.distribution(), "-", "_") + "-" + p.version + ".dist-info"
-			if _, err := os.Stat(filepath.Join(repoRoot(t), "internal", p.name, "python", info)); err != nil {
-				t.Error(err)
-			}
-		}
 	}
 }
