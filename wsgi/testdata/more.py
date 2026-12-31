@@ -46,3 +46,7 @@ def reads(environ, start_response):
     if got == want:
         return respond(start_response, b"same")
     return respond(start_response, f"got {got!r:.500}\nwant {want!r:.500}".encode())
+
+
+def turns(environ, start_response):
+    return respond(start_response, b"x")

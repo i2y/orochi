@@ -224,6 +224,7 @@ func (w *worker) selectEvents(ts *vm.ThreadState, timeout vm.Value) vm.Value {
 	w.selecting = true
 	defer func() { w.selecting = false }()
 	w.newRound()
+	web.LetOthersRun()
 
 	// The starts that the last select saw have waited for a whole round of
 	// the loop: their body does not come at once.

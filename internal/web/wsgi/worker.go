@@ -127,6 +127,13 @@ func (a *App) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// requestsOfTurn is the number of requests after which the interpreter lets other goroutines
+// run, on one processor (web.LetOthersRun). With each request the longest waits are as
+// short, but short requests wait longer: while the interpreter itself stands in the
+// scheduler's queue, Go does not ask the network for new requests, except every 10 ms.
+// Eight short requests take about a millisecond, and Go interrupts long ones anyway.
+const requestsOfTurn = 8
+
 // worker is an interpreter of the pool. It is a Python object too, for the
 // driver (orochi._wsgi).
 type worker struct {
@@ -138,6 +145,9 @@ type worker struct {
 	application vm.Value
 	logError    vm.Value
 	failure     string // the text of a start that failed
+
+	// begun counts the calls of next. The GIL guards it.
+	begun uint
 
 	// free delivers to the threads that wait: there are requests.
 	free chan struct{}
@@ -205,6 +215,9 @@ func (w *worker) stop(force bool) {
 // next returns the next request, or nil when the worker stops, or with an
 // exception set.
 func (w *worker) next(ts *vm.ThreadState) *request {
+	if w.begun++; w.begun%requestsOfTurn == 0 {
+		web.LetOthersRun()
+	}
 	for {
 		w.mu.Lock()
 		if len(w.queue) > 0 {
