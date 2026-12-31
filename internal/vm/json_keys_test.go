@@ -77,3 +77,85 @@ for t in ('[{"a": 1}, {"a', '[{"a": 1}, {"a"', '[{"ab": 1}, {"a": 1}, {"abc": 2}
     print(attempt(t))
 `)
 }
+
+// The encoder sorts the keys of a dict itself when all of them are strs, and else
+// makes C's list of the items: the output, the order of the calls and the errors
+// are the same in both cases.
+func TestJSONSortKeys(t *testing.T) {
+	checkSameAsCPython(t, `
+import collections, json, random, types, zlib
+R = random.Random(7)
+def show(o, **kw):
+    try:
+        r = json.dumps(o, sort_keys=True, **kw)
+        print(ascii(r) if len(r) < 400 else (len(r), zlib.crc32(r.encode())))
+    except BaseException as e:
+        print(type(e).__name__, ascii(str(e)), getattr(e, '__notes__', None))
+
+for n in list(range(20)) + [31, 32, 33, 100, 1000, 4095, 4096, 4097, 9000]:
+    keys = ['k%d' % i for i in range(n)]
+    for order in (keys, keys[::-1], sorted(keys), R.sample(keys, n)):
+        d = {k: i for i, k in enumerate(order)}
+        show(d)
+        assert list(json.loads(json.dumps(d, sort_keys=True))) == sorted(keys)
+        assert list(d) == order
+
+odd = ['', 'a', 'ab', 'a\0', 'a\0b', 'A', 'é', 'z', 'ÿ', 'Ā', '\ud800', '\uffff', '\U00010000', 'a\U0001f600', 'aé', 'aĀ', '"', '\\', '\n', ' ']
+for _ in range(20):
+    R.shuffle(odd)
+    for kw in {}, dict(ensure_ascii=False), dict(indent=1), dict(separators=(',', ':')), dict(indent='\t', separators=(' ,', ' : ')):
+        show(dict.fromkeys(odd[:R.randrange(21)], [{'b': 1, 'a': {}}, ()]), **kw)
+
+class S(str):
+    def __lt__(self, other):
+        print('lt', str(self), str(other))
+        return str.__gt__(self, other)
+class D(dict):
+    def items(self):
+        print('items')
+        return [('y', 1), ('x', 2), ('x', 1)]
+class Bad(dict):
+    def items(self):
+        return [1, 2]
+class Plain(dict):
+    pass
+for o in ({S('a'): 1, 'c': 2, 'b': 3}, {'a': 1, S('c'): 2, 'b': 3}, D(q=1), D(), Bad(q=1), Plain(b=1, a=2), collections.OrderedDict(b=1, a=2),
+          collections.defaultdict(int, b=1, a=2), collections.Counter('hello'), {'a': 1, 1: 2}, {1: 2, 'a': 1}, {2: 1, 1: 2, True: 3, 1.5: 4},
+          {None: 1}, {None: 1, 'a': 2}, {(1, 2): 1}, {'b': 1, (1, 2): 1}, {'b': {'d': 1, 'c': set()}, 'a': 1}, {'b': object, 'a': 1}, {'b': 1, 'a': float('nan')},
+          types.MappingProxyType({'b': 1, 'a': 2}), frozendict(b=1, a=2), vars(types.SimpleNamespace(z=1, y=2, x=3))):
+    show(o)
+    show(o, skipkeys=True, indent=2)
+    show(o, default=lambda x: ['default', type(x).__name__], allow_nan=False)
+
+had = {'k%d' % i: i for i in range(10)}
+for k in list(had)[::2]:
+    del had[k]
+had[1] = 1
+del had[1]
+show(had)
+
+loop = {'b': 1, 'a': 2}
+loop['c'] = [loop]
+show(loop)
+
+class X:
+    pass
+def changing(act):
+    d = {'d': 4, 'x': X(), 'a': 1, 'z': 26, 'y': X()}
+    def default(x):
+        print('default', sorted(d))
+        act(d)
+        return None
+    show(d, default=default)
+    print(sorted(d))
+changing(lambda d: d.clear())
+changing(lambda d: d.update(z=0, zz=1))
+changing(lambda d: d.pop('z', None))
+changing(lambda d: d.update({5: 5}))
+def fails(d):
+    raise KeyError('no')
+changing(fails)
+for chunk in json.JSONEncoder(sort_keys=True).iterencode({'b': [1, {'d': 1, 'c': 2}], 'a': 1}):
+    print(chunk)
+`)
+}

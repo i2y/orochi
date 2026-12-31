@@ -73,6 +73,7 @@ package vm
 import (
 	"bytes"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"unsafe"
@@ -2554,6 +2555,47 @@ value:
 	return 0
 }
 
+// jsonItem is a key of a dict, an exact str, and its value.
+type jsonItem struct{ key, value Value }
+
+// jsonSortsKeys reports whether encoder_encode_sorted can write dct: an exact dict
+// with exact strs as keys, whose comparison runs no code of the program, and so few
+// that the sort needs no look at the interrupts.
+func jsonSortsKeys(dct Value) bool {
+	if !PyAnyDict_CheckExact(dct) {
+		return false
+	}
+	d := asDict(dct)
+	return DK_IS_UNICODE(d.maKeys) && PyDict_GET_SIZE(d) <= 1<<12
+}
+
+// encoder_encode_sorted writes the items of dct in the order of their keys. They
+// are those that dct has now, as in the list of tuples that C makes and sorts:
+// what the encoder calls can change dct.
+func encoder_encode_sorted(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, st *jsonActive, first *bool,
+	dct Value,
+	indent_level int, indent_cache Value,
+	separator Value) int {
+	d := asDict(dct)
+	var few [8]jsonItem
+	items := few[:0]
+	if n := PyDict_GET_SIZE(d); n > len(few) {
+		items = make([]jsonItem, 0, n)
+	}
+	for key, value, pos := dictNextItem(d, 0); pos >= 0; key, value, pos = dictNextItem(d, pos) {
+		items = append(items, jsonItem{key, value})
+	}
+	slices.SortFunc(items, func(a, b jsonItem) int { return unicode_compare(asStr(a.key), asStr(b.key)) })
+	for i := range items {
+		if encoder_encode_key_value(ts, s, writer, st, first, dct, items[i].key, items[i].value,
+			indent_level, indent_cache,
+			separator) < 0 {
+			return -1
+		}
+	}
+	return 0
+}
+
 // encoder_listencode_dict writes the JSON object of the dict dct.
 func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnicodeWriter, st *jsonActive,
 	dct Value,
@@ -2594,7 +2636,11 @@ func encoder_listencode_dict(ts *ThreadState, s *PyEncoderObject, writer *PyUnic
 		}
 	}
 
-	if s.sort_keys != 0 || !PyAnyDict_CheckExact(dct) {
+	if s.sort_keys != 0 && jsonSortsKeys(dct) {
+		if encoder_encode_sorted(ts, s, writer, st, &first, dct, indent_level, indent_cache, separator) < 0 {
+			goto bail
+		}
+	} else if s.sort_keys != 0 || !PyAnyDict_CheckExact(dct) {
 		if st.flush(ts, s) != 0 {
 			goto bail
 		}
