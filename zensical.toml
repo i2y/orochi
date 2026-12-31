@@ -20,6 +20,7 @@ nav = [
     { "Install and run" = "start/install.md" },
     { "Develop a project" = "start/project.md" },
     { "Embed in Go" = "start/embed.md" },
+    { "One executable of a program" = "guide/bundle.md" },
     { "Compile a program" = "guide/compile.md" },
   ] },
   { "Guides" = [

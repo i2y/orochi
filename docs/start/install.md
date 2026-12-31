@@ -57,6 +57,17 @@ You can check which Python you are talking to:
 'orochi'
 ```
 
+## Make one executable
+
+`orochi.bundle` puts a program and its packages into one file, in about a quarter of a second:
+
+```console
+$ orochi -m orochi.bundle -o app app.py
+$ ./app
+```
+
+The machine that runs `app` needs neither Python nor orochi. [One executable of a program](../guide/bundle.md) has more.
+
 ## Compile a program
 
 `orochi-compile` turns a Python program into one executable, and translates its functions and loops to Go:

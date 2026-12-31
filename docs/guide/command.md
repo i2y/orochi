@@ -104,13 +104,13 @@ A name with a port, such as `db:5432`, may lead to an address in a private netwo
 
 With `--certfile` and `--keyfile`, the server gets the certificate and its key, and no Python code can read the key. A program that calls `orochi.serve.run` itself needs `--allow-read` for the two files, and its packages can then read the key too.
 
-`orochi.install` and `orochi.sync` do not run in the sandbox.
+`orochi.install`, `orochi.sync` and `orochi.bundle` do not run in the sandbox.
 
 **Two checks.** orochi checks each operation, from before the first line of any package runs: the code in `.pth` files is in the sandbox too. The operating system then confines the process as well (Landlock and seccomp on Linux, a Seatbelt profile on macOS). Where it cannot, as in a container without Landlock, orochi stops with an error. `--confine none` runs the program with orochi's own checks alone.
 
 [Running untrusted code](safety.md#the-sandbox-of-the-command) says what the sandbox does not protect, and [A malicious package](malicious-package.md) shows it at work. It works on macOS and Linux.
 
-[`orochi-compile`](compile.md#a-program-with-its-permissions) takes the same flags, and builds an executable that always runs with these permissions.
+[`orochi.bundle`](bundle.md#a-program-with-its-permissions) takes the same flags, and makes an executable of the program that always runs with these permissions. So does [`orochi-compile`](compile.md#a-program-with-its-permissions).
 
 ## The interactive prompt
 

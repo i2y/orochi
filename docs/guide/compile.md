@@ -2,7 +2,7 @@
 
 `orochi-compile` translates the functions of a Python program to Go ahead of time and builds one executable of the program. The compiled functions give the interpreter's results, exceptions and tracebacks. What does not compile runs in the interpreter, in the same program, so every program can be built, and none has to be changed for it.
 
-Compiled code is fastest where a program computes. On [44 small programs](../benchmarks.md#compiled-programs) without annotations it runs five times as fast as CPython 3.15 on average: up to 64 times for loops of arithmetic, and about 2 to 12 times for programs that work with objects, lists, dicts and strings. A program that mostly calls the standard library, or waits, gains little.
+Compiled code is fastest where a program computes. On [44 small programs](../benchmarks.md#compiled-programs) without annotations it runs five times as fast as CPython 3.15 on average: up to 64 times for loops of arithmetic, and about 2 to 12 times for programs that work with objects, lists, dicts and strings. A program that mostly calls the standard library, or waits, gains little. [`orochi.bundle`](bundle.md) makes one executable of such a program in a quarter of a second, without Go: [which of the two](bundle.md#orochibundle-or-orochi-compile).
 
 ## Build an executable
 

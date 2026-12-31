@@ -138,12 +138,11 @@ The import of `github.com/i2y/orochi/pydantic` adds `pydantic_core` to the inter
 
 ## Put it into one executable
 
-[`orochi-compile`](compile.md) makes one executable of the application, its packages, its templates and static files, and the web server:
+[`orochi.bundle`](bundle.md) makes one executable of the application, its packages, its templates and static files, and the web server:
 
 ```python title="main.py"
 from pathlib import Path
 
-import orochi.serve
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -157,26 +156,22 @@ templates = Jinja2Templates(HERE / "templates")
 @app.get("/")
 def index(request: Request, name: str = "world"):
     return templates.TemplateResponse(request, "index.html", {"name": name})
-
-
-if __name__ == "__main__":
-    orochi.serve.run("main:app", interpreters=4)
 ```
 
 ```console
 $ .venv/bin/pip install jinja2
-$ go install github.com/i2y/orochi/cmd/orochi-compile@latest
-$ orochi-compile -o server -path .venv/lib/python3.15/site-packages -data templates -data static main.py
-$ ./server
+$ .venv/bin/orochi -m orochi.bundle -o server --data templates --data static -m orochi.serve main:app
+$ ./server --port 8080 --interpreters 4
 ```
 
-`server` needs nothing else on the machine where it runs: no Python, no packages and no other file. It has about 83 MB.
+What stands behind `-m orochi.serve` is built in, and the command line of `./server` adds to it. `server` needs nothing else on the machine where it runs: no Python, no packages and no other file. It has about 89 MB, and is made in about a quarter of a second.
 
-- `if __name__ == "__main__":` is needed, because each interpreter imports `main.py`.
 - Build paths from `Path(__file__).parent`, as above. A relative path such as `Jinja2Templates("templates")` is looked for in the working directory, as always.
-- The application can read the files that `-data` names, and not write them. Files that change, such as uploads and a SQLite database, belong outside the executable.
+- The application can read the files that `--data` names, and not write them. Files that change, such as uploads and a SQLite database, belong outside the executable.
 - Do not put secrets into it: whoever has the executable can take its files out.
-- It can hold its permissions too: with `-allow-net 0.0.0.0:8000`, for example, it [always runs in a sandbox](compile.md#a-program-with-its-permissions) that allows nothing but this address.
+- It can hold its permissions too: with `--allow-net 0.0.0.0:8000`, for example, it [always runs in a sandbox](bundle.md#a-program-with-its-permissions) that allows nothing but this address.
+
+An application whose own functions compute much can gain from [`orochi-compile`](compile.md), which translates them to Go. It takes a script, which starts the server with `orochi.serve.run("main:app", interpreters=4)` under `if __name__ == "__main__":`, because each interpreter imports the script.
 
 ## Several interpreters share the requests
 

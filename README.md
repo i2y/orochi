@@ -19,8 +19,8 @@ package for Go programs:
 - **A sandbox**: code that you do not trust gets no file, network host or
   process that you did not allow, and stops after the time, the steps or the
   memory that you give it. `orochi --allow-net db:5432 app.py` runs a whole
-  program so, with its packages, and `orochi-compile` builds these permissions
-  into an executable.
+  program so, with its packages, and `orochi.bundle` and `orochi-compile` build
+  these permissions into an executable.
 - **A compiler**: `orochi-compile` translates the functions and loops of a
   Python program to Go and builds one executable that needs no Python. The
   program needs no type annotations and no changes.
@@ -52,6 +52,7 @@ calls the tools of the agent, and orochi runs it in the sandbox.
     go install github.com/i2y/orochi/cmd/orochi@latest    # or: pip install orochi-sandbox
     orochi app.py                   # run a program
     orochi --sandbox app.py         # with no file, host or secret but its own
+    orochi -m orochi.bundle -o app app.py    # make one executable of it, without Go
 
     go install github.com/i2y/orochi/cmd/orochi-compile@latest
     orochi-compile -o app app.py    # compile it to an executable
@@ -465,6 +466,21 @@ application, which Go's `net/http` serves beside the program's own routes.
 Several interpreters can run the application at once, and it can call Go
 functions of the program. See [docs/guide/web.md](docs/guide/web.md).
 
+### One executable
+
+`python -m orochi.bundle` puts a program, its packages and orochi into one file,
+which runs on a machine without Python. It takes about a quarter of a second and
+needs no Go:
+
+    orochi -m orochi.bundle -o app app.py                        # a script
+    orochi -m orochi.bundle -o server -m orochi.serve main:app   # a web server
+    ./server --port 8080
+
+The packages of the virtual environment go in, and the files that `--data` names.
+With the flags of the sandbox (`--allow-net db:5432`) the executable always runs
+in it, and `--runtime` makes one for another system, macOS or Linux. See
+[docs/guide/bundle.md](docs/guide/bundle.md).
+
 ### Compiled programs
 
 `orochi-compile` translates the functions of a program to Go ahead of time and
@@ -530,8 +546,8 @@ under the isolation and the resource limits of the operating system. docs/go-api
 Windows. The flags `--sandbox`, `--allow-read`, `--allow-write`, `--allow-net`,
 `--allow-env` and `--allow-exec` of the `orochi` command give one to a whole
 program, also to an application that `orochi.serve` serves, and those of
-`orochi-compile` build it into an executable; there the operating system
-confines the process too. [The guide](https://i2y.github.io/orochi/guide/malicious-package/)
+`orochi.bundle` and `orochi-compile` build it into an executable; there the
+operating system confines the process too. [The guide](https://i2y.github.io/orochi/guide/malicious-package/)
 has a table of what a malicious package can do without them and with them, which
 `orochi examples/malicious-package/compare.py` makes. A limit of the stack's depth that the host sets is on the
 [roadmap](#roadmap).

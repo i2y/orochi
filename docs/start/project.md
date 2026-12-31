@@ -92,7 +92,7 @@ With `--locked` the command fails if `uv.lock` does not fit `pyproject.toml`. Se
 
 ## 6. Build an executable
 
-[`orochi-compile`](../guide/compile.md) makes one file of the program, its packages and orochi. It starts from a script:
+[`orochi.bundle`](../guide/bundle.md) makes one file of the program, its packages and orochi. It starts from a script:
 
 ```python title="src/app.py"
 from pagetitle import main
@@ -103,18 +103,20 @@ main()
 An environment of its own keeps pytest and the other development tools out of the executable:
 
 ```console
-$ go install github.com/i2y/orochi/cmd/orochi-compile@latest
 $ UV_PROJECT_ENVIRONMENT=build/env orochi -m orochi.sync --no-dev --no-install-project
-$ orochi-compile -o build/pagetitle -path build/env/lib/python3.15/site-packages src/app.py
+$ build/env/bin/python -m orochi.bundle -o build/pagetitle src/app.py
 $ build/pagetitle https://example.com
 Example Domain
 ```
 
 The computer that runs `build/pagetitle` needs neither Python nor orochi nor the packages.
 
+For a program that computes much, [`orochi-compile`](../guide/compile.md) builds an executable in which the program's functions are translated to Go.
+
 ## Next steps
 
 - [All options of `orochi.sync`, and what it does not support](../guide/packages.md#projects-with-uv-orochisync)
 - [Work with pip instead of uv](../guide/packages.md#a-virtual-environment-with-pip)
 - [Web applications](../guide/web.md) and [databases](../guide/databases.md)
+- [Permissions and other systems for the executable](../guide/bundle.md)
 - [What compiles, and how fast it is](../guide/compile.md)

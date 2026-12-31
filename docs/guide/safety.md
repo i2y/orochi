@@ -127,7 +127,7 @@ Details worth knowing:
 
 ## The sandbox of the command
 
-`orochi --sandbox` and the `--allow-` flags put a whole program in the sandbox, without a line of Go. [The orochi command](command.md#run-a-program-in-a-sandbox) describes the flags. They are meant for a program that you trust and packages that you cannot all read. [`orochi-compile`](compile.md#a-program-with-its-permissions) builds them into an executable.
+`orochi --sandbox` and the `--allow-` flags put a whole program in the sandbox, without a line of Go. [The orochi command](command.md#run-a-program-in-a-sandbox) describes the flags. They are meant for a program that you trust and packages that you cannot all read. [`orochi.bundle`](bundle.md#a-program-with-its-permissions) and [`orochi-compile`](compile.md#a-program-with-its-permissions) build them into an executable.
 
 | A malicious package tries to | In the sandbox |
 |---|---|

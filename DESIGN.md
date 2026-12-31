@@ -1692,6 +1692,14 @@ written, stays usable, as nothing else can come to use that memory.
   checks a lock file only with an interpreter it knows) and exports a pylock.toml file, the
   code of `orochi.install` installs it with the environment's interpreter, pip installs the
   project, and `RemoveOthers` removes what the lock file does not have.
+- `orochi.bundle` makes one executable of a program without a Go toolchain: a copy of the
+  orochi command with the program in it. `internal/bundler` collects the files with the code
+  of `orochi-compile` (`internal/progfiles`), and `internal/embedprog` puts them behind the
+  end of an ELF file, or into the `__LINKEDIT` segment of a Mach-O file, in front of a new
+  ad-hoc signature that it writes itself. A variable of the command, which the copy has with
+  other bytes, says where the program is and which one it is: `command.Main` looks there
+  first, and without a program goes on as the command. `internal/progmain` runs the program,
+  for these executables and for those of `orochi-compile`.
 - Built-in modules are Go functions in the table of built-in modules (`PyImport_Inittab`). There
   are no C extensions and no dynamic loading: `_imp.extension_suffixes()` is empty.
 - `_pickle` (`internal/vm/picklemodule.go`) translates `Modules/_pickle.c`: the bytes a Pickler
