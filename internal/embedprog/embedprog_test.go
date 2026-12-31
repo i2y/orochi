@@ -51,7 +51,7 @@ func embed(t *testing.T, file string, p *Program) []byte {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if results[i], err = Embed(exe, p); err != nil {
+		if results[i], err = Embed(t.Context(), exe, p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -115,7 +115,7 @@ func TestEmbed(t *testing.T) {
 					if info, err := buildinfo.Read(bytes.NewReader(exe)); err != nil || !strings.HasSuffix(info.Path, "testdata/show") {
 						t.Errorf("%v: the build information: %v, %v", flags, info, err)
 					}
-					if _, err := Embed(bytes.Clone(exe), program(0)); err == nil || !strings.Contains(err.Error(), "a program in it already") {
+					if _, err := Embed(t.Context(), bytes.Clone(exe), program(0)); err == nil || !strings.Contains(err.Error(), "a program in it already") {
 						t.Errorf("%v: a second program: %v", flags, err)
 					}
 					if !own {
@@ -241,7 +241,9 @@ func TestDamaged(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			changed = m.sign(changed[:m.end])
+			if changed, err = m.sign(t.Context(), changed[:m.end]); err != nil {
+				t.Fatal(err)
+			}
 		}
 		out, errOut, status := run(t, changed)
 		if status != 2 || out != "" || strings.Count(errOut, "\n") != 1 || !strings.Contains(errOut, "cut off, stripped or replaced") || !strings.Contains(errOut, tc.want) {
@@ -270,7 +272,7 @@ func TestRuntimeErrors(t *testing.T) {
 		{"ELF, an object", "no executable", "\x7fELF\x02\x01" + strings.Repeat("\x00", 10) + "\x01" + strings.Repeat("\x00", 60) + string(place[:])},
 		{"Mach-O, a library", "no executable", "\xcf\xfa\xed\xfe\x0c\x00\x00\x01\x00\x00\x00\x00\x06" + strings.Repeat("\x00", 60) + string(place[:])},
 	} {
-		if _, err := Embed([]byte(tc.data), program(10)); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := Embed(t.Context(), []byte(tc.data), program(10)); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: %v, want an error with %q", tc.name, err, tc.want)
 		}
 	}

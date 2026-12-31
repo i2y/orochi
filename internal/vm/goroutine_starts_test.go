@@ -38,6 +38,7 @@ var startsWithout = map[string]string{
 	"internal/web/asgi.wsSession.upgrade":       "worker.guard has one, and the handler of the request gets a panic of the host's",
 	"internal/web/asgi.httpSession.receiveStep": "as wsSession.upgrade",
 	"internal/web/asgi.App.serveHTTP":           "as wsSession.upgrade",
+	"internal/workers.Group.Go":                 "it recovers in a deferred function, and Wait raises the panic in the goroutine that waits",
 
 	// Nothing there can panic.
 	"internal/vm.interp_opens":        "interp_ends deletes from a map",

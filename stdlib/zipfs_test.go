@@ -313,7 +313,7 @@ func smallFiles() []stdlibzip.File {
 
 func TestZipFSSmall(t *testing.T) {
 	var buf bytes.Buffer
-	if err := stdlibzip.Write(&buf, smallFiles()); err != nil {
+	if err := stdlibzip.Write(t.Context(), &buf, smallFiles()); err != nil {
 		t.Fatal(err)
 	}
 	for _, whole := range []bool{false, true} {
@@ -331,7 +331,7 @@ func testFS(f fs.FS) error {
 // TestZipFSChecksum checks that damaged data fails as archive/zip's does.
 func TestZipFSChecksum(t *testing.T) {
 	var buf bytes.Buffer
-	if err := stdlibzip.Write(&buf, smallFiles()); err != nil {
+	if err := stdlibzip.Write(t.Context(), &buf, smallFiles()); err != nil {
 		t.Fatal(err)
 	}
 	for _, needle := range []string{"decoder = 1", "from .decoder", "deep"} {

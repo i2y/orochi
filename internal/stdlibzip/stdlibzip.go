@@ -10,6 +10,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/flate"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -19,11 +20,11 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/i2y/orochi/internal/vm"
+	"github.com/i2y/orochi/internal/workers"
 )
 
 // A File is a file of a zip: its slash-separated name, relative to the
@@ -62,7 +63,8 @@ func (f *File) zipTime() time.Time {
 // archive/zip makes the directories of the names; with them the index is
 // sorted already, which took 0.3 ms off the start-up of the orochi command
 // (darwin/arm64, 2026-12-16).
-func Write(w io.Writer, files []File) error {
+// When ctx ends, Write stops within a MB and returns the error of ctx.
+func Write(ctx context.Context, w io.Writer, files []File) error {
 	entries := slices.Clone(files)
 	dirs := make(map[string]time.Time)
 	for _, f := range files {
@@ -93,7 +95,7 @@ func Write(w io.Writer, files []File) error {
 			return fmt.Errorf("stdlibzip: %s is given twice, or as a file and a directory", entries[i].Name)
 		}
 	}
-	deflated, err := deflate(entries)
+	deflated, err := deflate(ctx, entries)
 	if err != nil {
 		return err
 	}
@@ -123,16 +125,30 @@ func Write(w io.Writer, files []File) error {
 		if err != nil {
 			return err
 		}
-		if _, err := fw.Write(f.Data); err != nil {
+		if err := writePieces(ctx, fw, f.Data); err != nil {
 			return err
 		}
 	}
 	return zw.Close()
 }
 
+// writePieces writes data in pieces, and stops before the next one when ctx
+// ends.
+func writePieces(ctx context.Context, w io.Writer, data []byte) error {
+	for piece := range slices.Chunk(data, 1<<20) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := w.Write(piece); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // deflate returns the data of the entries that Write deflates, in the order of
 // entries. Several goroutines deflate at the same time.
-func deflate(entries []File) ([][]byte, error) {
+func deflate(ctx context.Context, entries []File) ([][]byte, error) {
 	var order []int // the large ones first
 	for i, f := range entries {
 		if !f.Stored && !strings.HasSuffix(f.Name, "/") {
@@ -143,7 +159,7 @@ func deflate(entries []File) ([][]byte, error) {
 	deflated := make([][]byte, len(entries))
 	errs := make([]error, min(runtime.GOMAXPROCS(0), len(order)))
 	var next atomic.Int64
-	var wg sync.WaitGroup
+	var wg workers.Group
 	for k := range errs {
 		wg.Go(func() {
 			var b bytes.Buffer
@@ -155,7 +171,7 @@ func deflate(entries []File) ([][]byte, error) {
 				}
 				b.Reset()
 				fw.Reset(&b)
-				if _, err = fw.Write(entries[order[n]].Data); err == nil {
+				if err = writePieces(ctx, fw, entries[order[n]].Data); err == nil {
 					err = fw.Close()
 				}
 				deflated[order[n]] = bytes.Clone(b.Bytes())

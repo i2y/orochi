@@ -14,11 +14,13 @@ package embedprog
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"runtime"
-	"sync"
+
+	"github.com/i2y/orochi/internal/workers"
 )
 
 const (
@@ -184,7 +186,7 @@ func signatureSize(size int) int {
 }
 
 // sign returns exe with its signature behind it.
-func (m *machO) sign(exe []byte) []byte {
+func (m *machO) sign(ctx context.Context, exe []byte) ([]byte, error) {
 	be := binary.BigEndian
 	size := len(exe)
 	pages := (size + signPageSize - 1) / signPageSize
@@ -220,18 +222,24 @@ func (m *machO) sign(exe []byte) []byte {
 	hashes := b[len(b) : len(b)+pages*sha256.Size]
 	b = b[:len(b)+len(hashes)]
 	const chunk = 1024 // pages
-	var wg sync.WaitGroup
+	var wg workers.Group
 	limit := make(chan struct{}, runtime.GOMAXPROCS(0))
 	for first := 0; first < pages; first += chunk {
+		if ctx.Err() != nil {
+			break
+		}
 		limit <- struct{}{}
 		wg.Go(func() {
+			defer func() { <-limit }() // also after a panic: the loop waits for it
 			for i := first; i < min(first+chunk, pages); i++ {
 				sum := sha256.Sum256(b[i*signPageSize : min((i+1)*signPageSize, size)])
 				copy(hashes[i*sha256.Size:], sum[:])
 			}
-			<-limit
 		})
 	}
 	wg.Wait()
-	return b
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return b, nil
 }

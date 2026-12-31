@@ -5,6 +5,7 @@ package progfiles
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -96,7 +97,7 @@ type Folder struct {
 
 // Folders reads the folders of packages: those of c.Environment, and paths, the
 // values of --path. root is the program's root.
-func (c *Collector) Folders(paths []string, root string) ([]*Folder, error) {
+func (c *Collector) Folders(ctx context.Context, paths []string, root string) ([]*Folder, error) {
 	var folders []*Folder
 	realRoot, err := filepath.EvalSymlinks(root)
 	if err != nil {
@@ -107,7 +108,7 @@ func (c *Collector) Folders(paths []string, root string) ([]*Folder, error) {
 		if n := len(folders); n > 0 {
 			f.Dir = fmt.Sprintf("%s-%d", packagesDir, n+1)
 		}
-		if err := f.read(); err != nil {
+		if err := f.read(ctx); err != nil {
 			return err
 		}
 		if !f.environment || len(f.Files) != 0 || len(f.goPackages) != 0 || len(f.links) != 0 {
@@ -163,7 +164,7 @@ func isVirtualEnv(dir string) bool {
 }
 
 // read reads the files of the folder.
-func (f *Folder) read() error {
+func (f *Folder) read(ctx context.Context) error {
 	entries, err := os.ReadDir(f.Source)
 	if err != nil {
 		return err
@@ -217,7 +218,7 @@ func (f *Folder) read() error {
 			if err != nil {
 				return err
 			}
-			return f.add(path.Join(name, filepath.ToSlash(rel)), file, d)
+			return f.add(ctx, path.Join(name, filepath.ToSlash(rel)), file, d)
 		})
 		if err != nil {
 			return err
@@ -227,7 +228,7 @@ func (f *Folder) read() error {
 }
 
 // add adds the file or directory at file, whose path in the folder is name.
-func (f *Folder) add(name, file string, d fs.DirEntry) error {
+func (f *Folder) add(ctx context.Context, name, file string, d fs.DirEntry) error {
 	base := path.Base(name)
 	if d.IsDir() {
 		if base == "__pycache__" {
@@ -242,7 +243,7 @@ func (f *Folder) add(name, file string, d fs.DirEntry) error {
 	if leftOut(name) {
 		return nil
 	}
-	data, info, err := ReadFile(file)
+	data, info, err := ReadFile(ctx, file)
 	if errors.Is(err, errNotRegular) {
 		return nil
 	}

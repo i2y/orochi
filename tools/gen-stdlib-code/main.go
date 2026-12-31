@@ -27,6 +27,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
@@ -131,7 +132,7 @@ func compile(root string, files []stdlibzip.File) ([]stdlibzip.File, error) {
 // same directory.
 func writeZip(name string, files []stdlibzip.File) error {
 	var buf bytes.Buffer
-	if err := stdlibzip.Write(&buf, files); err != nil {
+	if err := stdlibzip.Write(context.Background(), &buf, files); err != nil {
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(name), ".tmp-"+filepath.Base(name)+"-*")

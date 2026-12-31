@@ -83,7 +83,7 @@ func TestDataFiles(t *testing.T) {
 		for arg := range strings.FieldsSeq(tc.args) {
 			args = append(args, root+"/"+arg)
 		}
-		files, size, err := collector(nil).Data(args, root, filepath.Join(root, "secret.env"), embedded)
+		files, size, err := collector(nil).Data(t.Context(), args, root, filepath.Join(root, "secret.env"), embedded)
 		if text, ok := strings.CutPrefix(tc.want, "error: "); ok {
 			if err == nil || !strings.Contains(err.Error(), text) {
 				t.Errorf("-data %s: the error %v, want %q", tc.args, err, text)
@@ -315,7 +315,7 @@ func TestProgramFiles(t *testing.T) {
 			files = append(files, stdlibzip.File{Name: name, Data: []byte(data), ModTime: at, Stored: stored})
 		}
 		var b bytes.Buffer
-		if err := stdlibzip.Write(&b, files); err != nil {
+		if err := stdlibzip.Write(t.Context(), &b, files); err != nil {
 			t.Fatal(err)
 		}
 		fsys, err := stdlib.OpenZip(b.String())

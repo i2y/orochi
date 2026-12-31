@@ -85,7 +85,7 @@ func TestWithBytecode(t *testing.T) {
 			}
 		}
 	}
-	got, err := WithBytecode(files)
+	got, err := WithBytecode(t.Context(), files)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,12 +111,12 @@ func TestZip(t *testing.T) {
 		files = append(files, stdlibzip.File{Name: fmt.Sprintf("pkg/m%d.py", i), Data: []byte(strings.Repeat(fmt.Sprintf("def f%d(x): return x, 'a b', {'c', 'd', %d}\n", i, i), 1+i*20))})
 	}
 	data := []stdlibzip.File{{Name: "scripts/plugin.py", Data: []byte("x = 1\n")}}
-	first, err := Zip(files, data)
+	first, err := Zip(t.Context(), files, data)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for range 3 {
-		if again, err := Zip(files, data); err != nil || !bytes.Equal(again, first) {
+		if again, err := Zip(t.Context(), files, data); err != nil || !bytes.Equal(again, first) {
 			t.Fatalf("another zip of the same files has other bytes (%v)", err)
 		}
 	}
@@ -128,7 +128,7 @@ func TestZip(t *testing.T) {
 	if len(pycs) != len(files) || strings.HasPrefix(pycs[len(pycs)-1], "scripts/") {
 		t.Errorf("the zip has the bytecode %q", pycs)
 	}
-	if none, err := Zip(nil, nil); err != nil || len(none) == 0 {
+	if none, err := Zip(t.Context(), nil, nil); err != nil || len(none) == 0 {
 		t.Errorf("the zip of no files: %d bytes, %v", len(none), err)
 	}
 }

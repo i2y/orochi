@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/format"
@@ -121,7 +122,7 @@ func generate(cfg *config) (string, error) {
 		return "", err
 	}
 	var zipData bytes.Buffer
-	if err := stdlibzip.Write(&zipData, zipFiles); err != nil {
+	if err := stdlibzip.Write(context.Background(), &zipData, zipFiles); err != nil {
 		return "", err
 	}
 	goSource, err := packageSource(pkg, cfg)

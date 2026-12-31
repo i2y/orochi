@@ -271,7 +271,7 @@ func TestPackageFolders(t *testing.T) {
 		{filepath.Join(root, "venv"), "this is a virtual environment: give its folder of packages, " + site},
 		{old, "has pydantic_core 2.41.0, and orochi has 2.50.5"},
 	} {
-		if _, err := collector(nil).Folders([]string{tc.path}, program); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := collector(nil).Folders(t.Context(), []string{tc.path}, program); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("-path %s: the error %v, want %q", tc.path, err, tc.want)
 		}
 	}
@@ -279,13 +279,13 @@ func TestPackageFolders(t *testing.T) {
 	// A driver that no file imports: SQLAlchemy imports it by its name.
 	driver := filepath.Join(root, "driver")
 	writeTree(t, driver, map[string]string{"asyncpg/__init__.py": "", "asyncpg-0.32.0.dist-info/METADATA": metadata("asyncpg", "0.32.0")})
-	if folders, err := collector(nil).Folders([]string{driver}, program); err != nil {
+	if folders, err := collector(nil).Folders(t.Context(), []string{driver}, program); err != nil {
 		t.Error(err)
 	} else if needed := progfiles.NeededGoPackages(nil, folders); len(folders[0].Files) != 0 || len(needed) != 1 || needed[0].Name != "asyncpg" {
 		t.Errorf("a folder with asyncpg: %d files, needs %v", len(folders[0].Files), needed)
 	}
 
-	folders, err := collector(nil).Folders([]string{site, site}, program)
+	folders, err := collector(nil).Folders(t.Context(), []string{site, site}, program)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,7 +395,7 @@ func TestOtherVersions(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		folders, err := collector(log).Folders([]string{dir}, t.TempDir())
+		folders, err := collector(log).Folders(t.Context(), []string{dir}, t.TempDir())
 		if err != nil {
 			return nil, err
 		}

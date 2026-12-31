@@ -7,6 +7,7 @@ package progfiles
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,14 +16,16 @@ import (
 	"runtime"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 
 	"github.com/i2y/orochi/internal/stdlibzip"
+	"github.com/i2y/orochi/internal/workers"
 	"github.com/i2y/orochi/stdlib"
 )
 
-// A Collector collects the files for one command.
+// A Collector collects the files for one command. When the context of one of
+// its methods ends, the method stops, before the next file or MB of one, and
+// returns the error of the context.
 type Collector struct {
 	Name string // the command, as its messages name it
 	Dash string // what its long options begin with: "-" or "--"
@@ -48,7 +51,7 @@ func (c *Collector) logf(format string, args ...any) {
 // create_archive adds it; a link to a directory is not followed, as
 // create_archive does not follow it, and a .py name that is not a regular
 // file (a FIFO, a device) is left out.
-func (c *Collector) Program(root string, folders []*Folder) ([]stdlibzip.File, int, error) {
+func (c *Collector) Program(ctx context.Context, root string, folders []*Folder) ([]stdlibzip.File, int, error) {
 	var files []stdlibzip.File
 	size := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -80,7 +83,7 @@ func (c *Collector) Program(root string, folders []*Folder) ([]stdlibzip.File, i
 		if !strings.HasSuffix(d.Name(), ".py") {
 			return nil
 		}
-		data, info, err := ReadFile(path)
+		data, info, err := ReadFile(ctx, path)
 		if errors.Is(err, errNotRegular) {
 			return nil
 		}
@@ -114,8 +117,9 @@ func within(dir, path string) bool {
 // interpreters share the strs and tables in it (stdlib.OpenZip).
 //
 // Several interpreters compile at the same time. The bytecode of a file does
-// not depend on the interpreter, nor on what it has compiled before.
-func WithBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
+// not depend on the interpreter, nor on what it has compiled before. When ctx
+// ends, they stop after the file that they are at.
+func WithBytecode(ctx context.Context, files []stdlibzip.File) ([]stdlibzip.File, error) {
 	var order []int // the .py files, the large ones first
 	size := 0
 	for i, f := range files {
@@ -128,7 +132,7 @@ func WithBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
 	pycs := make([][]byte, len(files))
 	errs := make([]error, min(runtime.GOMAXPROCS(0), len(order), 1+size/compilerSize))
 	var next atomic.Int64
-	var wg sync.WaitGroup
+	var wg workers.Group
 	for k := range errs {
 		wg.Go(func() {
 			c, err := stdlibzip.NewCompiler(stdlib.FS)
@@ -138,6 +142,9 @@ func WithBytecode(files []stdlibzip.File) ([]stdlibzip.File, error) {
 			}
 			defer c.Close()
 			for n := next.Add(1) - 1; n < int64(len(order)); n = next.Add(1) - 1 {
+				if errs[k] = ctx.Err(); errs[k] != nil {
+					return
+				}
 				i := order[n]
 				if pyc, err := c.Pyc(files[i].Name, files[i].Data); err == nil {
 					pycs[i] = pyc
@@ -166,13 +173,13 @@ const compilerSize = 64 << 10
 
 // Zip returns the zip of files with their bytecode (WithBytecode) and of data,
 // the files of Collector.Data, which have none, even one that is a .py file.
-func Zip(files, data []stdlibzip.File) ([]byte, error) {
-	files, err := WithBytecode(files)
+func Zip(ctx context.Context, files, data []stdlibzip.File) ([]byte, error) {
+	files, err := WithBytecode(ctx, files)
 	if err != nil {
 		return nil, err
 	}
 	var b bytes.Buffer
-	if err := stdlibzip.Write(&b, append(files, data...)); err != nil {
+	if err := stdlibzip.Write(ctx, &b, append(files, data...)); err != nil {
 		return nil, err
 	}
 	return b.Bytes(), nil

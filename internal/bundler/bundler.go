@@ -7,6 +7,7 @@ package bundler
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -24,8 +25,13 @@ import (
 	"github.com/i2y/orochi/internal/pyimports"
 	"github.com/i2y/orochi/internal/stdlibzip"
 	"github.com/i2y/orochi/internal/version"
+	"github.com/i2y/orochi/internal/workers"
 	"github.com/i2y/orochi/stdlib"
 )
+
+// pieceSize is how much of a file is read or written between two looks at the
+// context.
+const pieceSize = 1 << 20
 
 // Name is the command, as its messages name it.
 const Name = "orochi.bundle"
@@ -47,8 +53,10 @@ type Request struct {
 	Sandbox *embedprog.Sandbox `json:"sandbox"`
 }
 
-// Run builds the executable of req, and writes to log what goes into it.
-func Run(req *Request, log io.Writer) error {
+// Run builds the executable of req, and writes to log what goes into it. When
+// ctx ends before the executable has its name, Run stops within a few files or
+// some MB, leaves no file behind and returns an error that is that of ctx.
+func Run(ctx context.Context, req *Request, log io.Writer) error {
 	if runtime.GOOS == "windows" {
 		return errors.New("the command does not work on Windows yet: orochi-compile -o builds an executable there")
 	}
@@ -69,32 +77,29 @@ func Run(req *Request, log io.Writer) error {
 	}
 
 	// The runtime is read while the files are collected.
-	type result struct {
-		rt  *orochi
-		err error
-	}
-	reading := make(chan result, 1)
-	go func() {
-		rt, err := readRuntime(req.Runtime)
-		reading <- result{rt, err}
-	}()
-	program, needs, err := collect(req, output, log)
-	read := <-reading
-	if read.err != nil {
-		return read.err
+	var (
+		reading workers.Group
+		rt      *orochi
+		readErr error
+	)
+	reading.Go(func() { rt, readErr = readRuntime(ctx, req.Runtime) })
+	defer reading.Wait() // when collect panics
+	program, needs, err := collect(ctx, req, output, log)
+	reading.Wait()
+	if readErr != nil {
+		return readErr
 	}
 	if err != nil {
 		return err
 	}
-	rt := read.rt
 	if err := rt.check(output, req, needs, log); err != nil {
 		return err
 	}
-	exe, err := embedprog.Embed(rt.exe, program)
+	exe, err := embedprog.Embed(ctx, rt.exe, program)
 	if err != nil {
 		return rt.error(err)
 	}
-	if err := writeFile(output, exe); err != nil {
+	if err := writeFile(ctx, output, exe); err != nil {
 		return fmt.Errorf("-o %s: %w", req.Output, err)
 	}
 	target := ""
@@ -113,7 +118,7 @@ type need struct {
 }
 
 // collect returns the program of req with its files.
-func collect(req *Request, output string, log io.Writer) (*embedprog.Program, []need, error) {
+func collect(ctx context.Context, req *Request, output string, log io.Writer) (*embedprog.Program, []need, error) {
 	p := &embedprog.Program{Module: req.Module, Args: req.Args, Sandbox: req.Sandbox}
 	root, err := os.Getwd()
 	if err != nil {
@@ -125,17 +130,17 @@ func collect(req *Request, output string, log io.Writer) (*embedprog.Program, []
 		}
 	}
 	c := &progfiles.Collector{Name: Name, Dash: "--", Log: log, Environment: req.Environment}
-	folders, err := c.Folders(req.Paths, root)
+	folders, err := c.Folders(ctx, req.Paths, root)
 	if err != nil {
 		return nil, nil, err
 	}
-	files, size, err := c.Program(root, folders)
+	files, size, err := c.Program(ctx, root, folders)
 	if err != nil {
 		return nil, nil, err
 	}
 	if req.Module == "" && !slices.ContainsFunc(files, func(f stdlibzip.File) bool { return f.Name == p.Entry }) {
 		// A script may have any name.
-		data, info, err := progfiles.ReadFile(filepath.Join(root, p.Entry))
+		data, info, err := progfiles.ReadFile(ctx, filepath.Join(root, p.Entry))
 		if err != nil {
 			return nil, nil, err
 		}
@@ -152,7 +157,7 @@ func collect(req *Request, output string, log io.Writer) (*embedprog.Program, []
 			return nil, nil, err
 		}
 	}
-	data, dataSize, err := c.Data(req.Data, root, output, files)
+	data, dataSize, err := c.Data(ctx, req.Data, root, output, files)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -161,7 +166,7 @@ func collect(req *Request, output string, log io.Writer) (*embedprog.Program, []
 		all = append(all, f.Files...)
 		p.Packages = append(p.Packages, f.Dir)
 	}
-	zip, err := progfiles.Zip(all, data)
+	zip, err := progfiles.Zip(ctx, all, data)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -318,7 +323,7 @@ func (rt *orochi) error(err error) error { return fmt.Errorf("%s: %w", rt.name, 
 var targets = []string{"darwin/amd64", "darwin/arm64", "linux/amd64", "linux/arm64"}
 
 // readRuntime reads the orochi command in file, or the running one for "".
-func readRuntime(file string) (*orochi, error) {
+func readRuntime(ctx context.Context, file string) (*orochi, error) {
 	rt := &orochi{name: "--runtime " + file, file: file}
 	var info *debug.BuildInfo
 	if file == "" {
@@ -343,8 +348,13 @@ func readRuntime(file string) (*orochi, error) {
 	defer f.Close()
 	// The room is for the program: Embed writes it behind the content.
 	rt.exe = make([]byte, st.Size(), st.Size()+st.Size()/2)
-	if _, err := io.ReadFull(f, rt.exe); err != nil {
-		return nil, rt.error(err)
+	for piece := range slices.Chunk(rt.exe, pieceSize) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if _, err := io.ReadFull(f, piece); err != nil {
+			return nil, rt.error(err)
+		}
 	}
 	if info == nil {
 		if info = readBuildInfo(rt.exe); info == nil {
@@ -416,7 +426,7 @@ func unwrapPath(err error) error {
 // writeFile writes the executable file with content data. It is complete when
 // it gets its name: a file of that name stays as it is until then, and a
 // process that runs it keeps the old one.
-func writeFile(file string, data []byte) error {
+func writeFile(ctx context.Context, file string, data []byte) error {
 	var f *os.File
 	for n := 0; ; n++ {
 		var err error
@@ -429,20 +439,34 @@ func writeFile(file string, data []byte) error {
 			return unwrapPath(err)
 		}
 	}
-	_, err := f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
+	renamed := false
+	defer func() {
+		if !renamed { // also after a panic
+			f.Close()
+			os.Remove(f.Name())
+		}
+	}()
+	for piece := range slices.Chunk(data, pieceSize) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if _, err := f.Write(piece); err != nil {
+			return unwrapPath(err)
+		}
 	}
-	if err == nil {
-		err = os.Rename(f.Name(), file)
+	if err := f.Close(); err != nil {
+		return unwrapPath(err)
 	}
-	if err != nil {
-		os.Remove(f.Name())
+	if err := ctx.Err(); err != nil { // the last look: the new name ends the build
+		return err
+	}
+	if err := os.Rename(f.Name(), file); err != nil {
 		var le *os.LinkError
 		if errors.As(err, &le) {
 			return le.Err
 		}
-		return unwrapPath(err)
+		return err
 	}
+	renamed = true
 	return nil
 }

@@ -12,11 +12,13 @@ package embedprog
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"unsafe"
 )
 
@@ -86,7 +88,8 @@ func findPlace(exe []byte) (int, error) {
 
 // Embed returns the executable exe with the program p in it. It changes exe,
 // and the result may share its memory. The same arguments give the same bytes.
-func Embed(exe []byte, p *Program) ([]byte, error) {
+// When ctx ends, Embed stops within some MB and returns the error of ctx.
+func Embed(ctx context.Context, exe []byte, p *Program) ([]byte, error) {
 	at, err := findPlace(exe)
 	if err != nil {
 		return nil, err
@@ -100,7 +103,12 @@ func Embed(exe []byte, p *Program) ([]byte, error) {
 	}
 	h := sha256.New()
 	h.Write(head)
-	h.Write(unsafe.Slice(unsafe.StringData(p.Zip), len(p.Zip)))
+	for piece := range slices.Chunk(unsafe.Slice(unsafe.StringData(p.Zip), len(p.Zip)), pieceSize) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		h.Write(piece)
+	}
 	id := h.Sum(nil)[:idSize]
 
 	part := make([]byte, 0, partSize+len(head))
@@ -124,7 +132,7 @@ func Embed(exe []byte, p *Program) ([]byte, error) {
 		offset := roundUp(len(exe), align)
 		exe = pad(grow(exe, align+size), offset)
 		patch(exe, offset)
-		return append(append(exe, part...), p.Zip...), nil
+		return appendZip(ctx, append(exe, part...), p.Zip)
 	case len(exe) >= 4 && binary.LittleEndian.Uint32(exe) == machoMagic64:
 		m, err := readMachO(exe)
 		if err != nil {
@@ -142,10 +150,12 @@ func Embed(exe []byte, p *Program) ([]byte, error) {
 		}
 		exe = pad(grow(exe[:m.end], align+size+align+sigSize), offset)
 		patch(exe, offset)
-		exe = append(append(exe, part...), p.Zip...)
+		if exe, err = appendZip(ctx, append(exe, part...), p.Zip); err != nil {
+			return nil, err
+		}
 		exe = pad(exe, signature)
 		m.extend(exe, signature, sigSize, id)
-		return m.sign(exe), nil
+		return m.sign(ctx, exe)
 	case len(exe) >= 4 && (binary.BigEndian.Uint32(exe) == 0xcafebabe || binary.BigEndian.Uint32(exe) == 0xcafebabf):
 		return nil, errors.New("it is a universal binary, with one executable for each architecture: take one of them (lipo -thin arm64)")
 	}
@@ -171,6 +181,22 @@ func open(place *[placeSize]byte, data []byte) (*Program, error) {
 		p.Zip = unsafe.String(&rest[head], int(zip))
 	}
 	return p, nil
+}
+
+// pieceSize is how much of the program is copied between two looks at the
+// context.
+const pieceSize = 1 << 20
+
+// appendZip appends zip to exe, which has the room for it.
+func appendZip(ctx context.Context, exe []byte, zip string) ([]byte, error) {
+	for len(zip) > 0 {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		n := min(len(zip), pieceSize)
+		exe, zip = append(exe, zip[:n]...), zip[n:]
+	}
+	return exe, nil
 }
 
 // grow returns b with room for n more bytes.

@@ -96,7 +96,7 @@ func TestEmbeddedData(t *testing.T) {
 // TestOpenZip: the string of a stored file is a part of the zip, not a copy.
 func TestOpenZip(t *testing.T) {
 	var b bytes.Buffer
-	if err := stdlibzip.Write(&b, []stdlibzip.File{{Name: ".p/a.pyc", Data: []byte("stored"), Stored: true}, {Name: ".p/a.py", Data: []byte("deflated")}}); err != nil {
+	if err := stdlibzip.Write(t.Context(), &b, []stdlibzip.File{{Name: ".p/a.pyc", Data: []byte("stored"), Stored: true}, {Name: ".p/a.py", Data: []byte("deflated")}}); err != nil {
 		t.Fatal(err)
 	}
 	data := b.String()

@@ -4,6 +4,7 @@ package progfiles
 // templates, which go into the executable at their place under the root.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -20,7 +21,7 @@ import (
 // An argument is a file, a folder, which stands for all files in it, or a
 // pattern of filepath.Glob for them, under the program's root. binary is the
 // file that the build writes.
-func (c *Collector) Data(args []string, root, binary string, embedded []stdlibzip.File) ([]stdlibzip.File, int, error) {
+func (c *Collector) Data(ctx context.Context, args []string, root, binary string, embedded []stdlibzip.File) ([]stdlibzip.File, int, error) {
 	if len(args) == 0 {
 		return nil, 0, nil
 	}
@@ -33,7 +34,7 @@ func (c *Collector) Data(args []string, root, binary string, embedded []stdlibzi
 		d.seen[f.Name] = true
 	}
 	for _, arg := range args {
-		if err := d.argument(arg); err != nil {
+		if err := d.argument(ctx, arg); err != nil {
 			return nil, 0, fmt.Errorf("%sdata %s: %w", c.Dash, arg, err)
 		}
 	}
@@ -50,7 +51,7 @@ type dataCollector struct {
 	size   int
 }
 
-func (c *dataCollector) argument(arg string) error {
+func (c *dataCollector) argument(ctx context.Context, arg string) error {
 	abs, err := absPath(arg)
 	if err != nil {
 		return err
@@ -79,7 +80,7 @@ func (c *dataCollector) argument(arg string) error {
 		if first, _, _ := strings.Cut(filepath.ToSlash(rel), "/"); strings.HasPrefix(first, packagesDir) {
 			return fmt.Errorf("the directory %s of the binary is for the packages of %spath", first, c.dash)
 		}
-		if err := c.add(path, nil); err != nil {
+		if err := c.add(ctx, path, nil); err != nil {
 			return err
 		}
 	}
@@ -88,7 +89,7 @@ func (c *dataCollector) argument(arg string) error {
 
 // add adds the file at path, or the files of the folder there. parents are
 // the folders that led to it, without symbolic links.
-func (c *dataCollector) add(path string, parents []string) error {
+func (c *dataCollector) add(ctx context.Context, path string, parents []string) error {
 	resolved, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
@@ -113,7 +114,7 @@ func (c *dataCollector) add(path string, parents []string) error {
 			if e.Name() == "__pycache__" || e.Name() == ".DS_Store" {
 				continue
 			}
-			if err := c.add(filepath.Join(path, e.Name()), parents); err != nil {
+			if err := c.add(ctx, filepath.Join(path, e.Name()), parents); err != nil {
 				return err
 			}
 		}
@@ -133,7 +134,7 @@ func (c *dataCollector) add(path string, parents []string) error {
 	if c.seen[name] {
 		return nil
 	}
-	data, info, err := ReadFile(path)
+	data, info, err := ReadFile(ctx, path)
 	if err != nil {
 		return err
 	}

@@ -27,7 +27,7 @@ func TestOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{file, link} {
-		if data, info, err := ReadFile(path); string(data) != "content" || err != nil || info.Size() != 7 {
+		if data, info, err := ReadFile(t.Context(), path); string(data) != "content" || err != nil || info.Size() != 7 {
 			t.Errorf("%s: %q, %v", path, data, err)
 		}
 	}

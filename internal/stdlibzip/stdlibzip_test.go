@@ -26,14 +26,14 @@ func TestWrite(t *testing.T) {
 		{Name: "encodings/__init__.py", Data: nil},
 	}
 	var first, second bytes.Buffer
-	if err := Write(&first, files); err != nil {
+	if err := Write(t.Context(), &first, files); err != nil {
 		t.Fatal(err)
 	}
 	reversed := make([]File, len(files))
 	for i, f := range files {
 		reversed[len(files)-1-i] = f
 	}
-	if err := Write(&second, reversed); err != nil {
+	if err := Write(t.Context(), &second, reversed); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(first.Bytes(), second.Bytes()) {
@@ -74,7 +74,7 @@ func TestWrite(t *testing.T) {
 		{{Name: "/a.py"}},
 		{{Name: "../a.py"}},
 	} {
-		if err := Write(&bytes.Buffer{}, bad); err == nil {
+		if err := Write(t.Context(), &bytes.Buffer{}, bad); err == nil {
 			t.Errorf("Write(%v) succeeded", bad)
 		}
 	}
@@ -128,7 +128,7 @@ func TestWriteParallel(t *testing.T) {
 		}
 	}
 	var got bytes.Buffer
-	if err := Write(&got, files); err != nil {
+	if err := Write(t.Context(), &got, files); err != nil {
 		t.Fatal(err)
 	}
 	if want := serialWrite(t, entries); !bytes.Equal(got.Bytes(), want) {

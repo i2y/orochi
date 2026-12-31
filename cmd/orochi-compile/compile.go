@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/format"
@@ -365,12 +366,13 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 		return fmt.Errorf("%v, or write a package with -out", err)
 	}
 
+	ctx := context.Background() // Ctrl-C ends the process
 	collect := &progfiles.Collector{Name: "orochi-compile", Dash: "-", Log: cfg.stderr}
-	folders, err := collect.Folders(cfg.paths, prog.Root)
+	folders, err := collect.Folders(ctx, cfg.paths, prog.Root)
 	if err != nil {
 		return err
 	}
-	embedded, size, err := collect.Program(prog.Root, folders)
+	embedded, size, err := collect.Program(ctx, prog.Root, folders)
 	if err != nil {
 		return err
 	}
@@ -385,11 +387,11 @@ func buildBinary(cfg *config, prog *aot.Program, gen []aot.GenModule) error {
 	if err != nil {
 		return err
 	}
-	data, dataSize, err := collect.Data(cfg.data, prog.Root, binary, embedded)
+	data, dataSize, err := collect.Data(ctx, cfg.data, prog.Root, binary, embedded)
 	if err != nil {
 		return err
 	}
-	zipData, err := progfiles.Zip(all, data)
+	zipData, err := progfiles.Zip(ctx, all, data)
 	if err != nil {
 		return err
 	}
