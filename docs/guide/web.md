@@ -391,17 +391,17 @@ In a Go program there is one more rule for websockets: `http.Server.Shutdown` do
 
 ## Speed
 
-FastAPI answers 14 to 48% more requests on orochi than on CPython with the fastest setup of uvicorn, and takes more memory. These are requests per second on an Apple M4 Max, from a client on the same machine that keeps 64 connections busy (medians of three rounds):
+FastAPI answers 1.3 to 2.8 times as many requests on orochi as on CPython with the fastest setup of uvicorn, and takes more memory. These are requests per second on an Apple M4 Max, from a client on the same machine that keeps 64 connections busy (medians of three rounds):
 
 | | orochi.serve, 1 interpreter | uvicorn, 1 worker | orochi.serve, 4 interpreters | uvicorn, 4 workers |
 |---|---:|---:|---:|---:|
-| FastAPI, `async def` | 27,700 | 19,000 | 104,000 | 72,400 |
-| FastAPI, `def` | 12,400 | 10,900 | 37,300 | 29,900 |
-| FastAPI, `POST` of a model | 26,400 | 17,800 | 96,900 | 67,100 |
-| ASGI without a framework | 118,000 | 66,400 | 117,000 | 99,200 |
-| Memory after the load | 172 MB | 65 MB | 472 MB | 309 MB |
+| FastAPI, `async def` | 29,000 | 18,900 | 95,700 | 72,200 |
+| FastAPI, `def` | 20,400 | 11,000 | 82,000 | 29,600 |
+| FastAPI, `POST` of a model | 27,700 | 17,700 | 92,600 | 67,000 |
+| ASGI without a framework | 111,000 | 64,300 | 114,000 | 96,800 |
+| Memory after the load | 172 MB | 65 MB | 473 MB | 309 MB |
 
-uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 120,000 requests per second, the client is the limit.
+uvicorn 0.38.0 ran on CPython 3.14.6 with its optional C parts, httptools 0.9.0 and uvloop 0.24.0, and with the original pydantic-core. Without these two parts, it answered about half as many requests to FastAPI. Around 115,000 requests per second, the client is the limit.
 
 `orochi.serve` gains where Go does the work: it reads the request and writes the answer beside the interpreter. Python code of large libraries takes longer in orochi than in CPython (see [Performance](../benchmarks.md)), so an endpoint that spends its time there can be faster with uvicorn on CPython.
 
@@ -411,10 +411,10 @@ For WSGI, a view of Django 3.2.4 that returns JSON:
 
 | | orochi.serve | uvicorn, WSGI mode | gunicorn |
 |---|---:|---:|---:|
-| 1 interpreter or worker | 15,700 | 14,300 | 3,200 |
-| 4 interpreters or workers | 55,200 | 34,900 | 7,600 |
-| Memory after the load, 1 and 4 | 145 and 364 MB | 57 and 276 MB | 78 and 163 MB |
+| 1 interpreter or worker | 16,000 | 14,000 | 3,100 |
+| 4 interpreters or workers | 55,600 | 34,700 | 7,700 |
+| Memory after the load, 1 and 4 | 146 and 366 MB | 57 and 277 MB | 77 and 162 MB |
 
 gunicorn 27.0.1 ran with its default worker, which closes the connection after each answer. With threads, which keep the connections, it answered about as many.
 
-`orochi.serve` runs with `GOGC=200` unless you set `GOGC` yourself. A higher value gives more requests and takes more memory. In a Go program these settings belong to the program: `debug.SetGCPercent` and `GOMEMLIMIT`, with Go's default of 100.
+`orochi.serve` runs with `GOGC=200` unless you set `GOGC` yourself. A higher value gives more requests and takes more memory. With `GOGC=300`, one interpreter on one processor answers 7 to 13% more requests and takes 22 to 25% more memory, 30 to 80 MB in our measurements. On many processors it answers at most 2% more, as Go's garbage collector runs beside it. In a Go program these settings belong to the program: `debug.SetGCPercent` and `GOMEMLIMIT`, with Go's default of 100.
