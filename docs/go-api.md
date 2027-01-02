@@ -253,6 +253,16 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
   module. `New` fails when two modules have one package, and for a package with the name of a
   module of the standard library. `Module.Packages()` returns the names of the packages. See
   [Extension modules in Go](guide/extensions.md#a-module-with-python-files).
+- `NewPerInterpreter(create)` makes a `*PerInterpreter[T]`, a Go value of which every interpreter has
+  its own: the state of a module, such as its open connections. `Get(t)` returns the value of the
+  interpreter of `t`.
+  - The first `Get` calls `create`. Other threads that ask meanwhile wait without the GIL, until the
+    value is there or the `ctx` of their Run is done. After an error of `create`, which `Get`
+    returns, the next `Get` calls it again. `create` cannot call `Get` of its own value.
+  - The value may hold `Object`s. It is freed with the interpreter. Nothing is called then: what must
+    be closed is for a function that the module registers with `atexit`.
+  - There is no way from a `Thread` to its `*Interpreter`. An interpreter of the orochi command, or
+    one that Python code made, has none that a program could `Run` or `Close`.
 - The orochi command can have such modules too: `command.Main(modules...)` (package `command`) is
   the command with modules added, and `orochi-build` builds a program that calls it. See
   [Extension modules in Go](guide/extensions.md).

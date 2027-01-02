@@ -136,6 +136,28 @@ A function holds the GIL while it runs, as a C function does, so no other Python
 
 A call of a Go function takes between two and nine times as long as a call of a Python function: least for a method of a `Class`, a little more for `Func`, most for `FuncOf`, which converts the arguments by their Go types. So give each call a whole piece of work, a list and not one of its elements. Large numeric data goes back and forth fastest as an `array.array` or a `memoryview`, whose [memory your function uses without a copy](go-python.md#large-data-without-a-copy).
 
+## Keep something for each interpreter
+
+A variable of your Go package is shared by all interpreters of the process, and an `Object` belongs to one of them. What each interpreter should have for itself, such as its open connections, goes into a `PerInterpreter`:
+
+```go
+type pool struct{ conns map[string]net.Conn }
+
+var pools = orochi.NewPerInterpreter(func(t *orochi.Thread) (*pool, error) {
+	return &pool{conns: map[string]net.Conn{}}, nil
+})
+
+func send(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+	p, err := pools.Get(t)
+	if err != nil {
+		return orochi.Object{}, err
+	}
+	// p is the pool of the interpreter that made this call.
+}
+```
+
+The first `Get` in an interpreter makes the value, once, also when several threads ask at the same time. It may hold `Object`s. Nothing is called when the interpreter ends: let the Python part of your package register a function with `atexit` for what has to be closed.
+
 ## A module with Python files
 
 Many extensions are a Python package with a part in Go. Give the module a dotted name, and the Python files with `WithFiles`:
