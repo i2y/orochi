@@ -307,6 +307,8 @@ driver asyncpg, and about 4 MB is TLS, which
 (about 60 MB), and the build tags `orochi_nosqlite`, `orochi_nossl`,
 `orochi_nopydantic`, `orochi_noserve`, `orochi_noasyncpg`, `orochi_nogreenlet`,
 `orochi_nocryptography` and `orochi_norpds` leave the parts out.
+`orochi_nobytecode` leaves out the compiled bytecode: imports then compile the
+sources once, into the user's cache directory.
 
 The command takes the options of CPython's `python3` command, and
 `orochi --help` prints them:

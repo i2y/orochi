@@ -1732,7 +1732,7 @@ backends and compares the `Result`s byte for byte, except `Duration` and `Proces
   ensurepip's pip wheel) with its license, deflated in a zip: `stdlib/lib.zip` is 4.9 MB for 13.3 MB of files. In
   release commits it also embeds orochi's compiled `.pyc` files, made by `go generate`, in a second
   zip, `stdlib/bytecode/lib-pyc.zip`, which stores their 13.1 MB uncompressed (see "The embedded
-  standard library" and "Making a release").
+  standard library" and "Making a release"). The build tag `orochi_nobytecode` leaves that zip out.
   - Embedders who bring a library of their own, in `Path` or in another `fs.FS`, do not pay for
     it in binary size, and
     `cmd/orochi-stdlib` writes a package with only the modules that a program needs (see "A

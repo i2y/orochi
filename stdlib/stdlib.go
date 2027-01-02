@@ -11,14 +11,16 @@
 // ignored by git and committed only in a release commit: during
 // development the importer compiles the embedded sources on first import
 // and, when the embedder gives a cache directory, keeps the result there.
-// See "Making a release" in docs/go-api.md.
+// See "Making a release" in docs/go-api.md. The build tag orochi_nobytecode
+// leaves the bytecode out of a program that is to be small: every commit then
+// works as those of the development do.
 //
 //go:generate go run -buildvcs=false ../tools/gen-stdlib-code
 
 package stdlib
 
 import (
-	"embed"
+	_ "embed"
 	"errors"
 	"io"
 	"io/fs"
@@ -32,12 +34,6 @@ import (
 //go:embed lib.zip
 var libZip string
 
-// bytecode holds bytecode/lib-pyc.zip in release commits, and a README,
-// which the pattern needs when the zip is absent.
-//
-//go:embed all:bytecode
-var bytecode embed.FS
-
 // FS is CPython 3.15.3's pure-Python standard library, rooted as Lib is:
 // "os.py", "encodings/__init__.py" and so on. It does not include the test
 // suites, idlelib, tkinter or turtledemo. Its one file that is not Python
@@ -45,7 +41,7 @@ var bytecode embed.FS
 var FS fs.FS = newFS()
 
 // newFS returns lib.zip's files, with those of lib-pyc.zip over them when
-// the package has it.
+// the package has it (bytecode.go).
 func newFS() fs.FS {
 	sources, err := openZip(strings.NewReader(libZip), int64(len(libZip)), libZip, true)
 	if err != nil {

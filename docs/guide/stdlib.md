@@ -45,7 +45,7 @@ orochi is a large package, and the library is large as well. A Go program that m
 An empty `main` is 1.2 MB. A program that already uses `net/http` shares Go's network and TLS code with orochi: `net/http` alone is 5.6 MB on darwin/arm64, and with orochi and `stdlib.FS` it is 53.1 MB (55.5 MB on linux/amd64).
 
 !!! info "A release, or another commit"
-    `stdlib.FS` holds the library's sources, 4.9 MB deflated. A release (a tag such as `v0.24.0`, which `go get github.com/i2y/orochi@latest` gives you) also holds their compiled bytecode, in `stdlib/bytecode/lib-pyc.zip`: 13.1 MB, stored uncompressed so that an import reads it directly. Other commits of `main` do not have that file. A program built from one is about 13 MB smaller (38.6 MB with `stdlib.FS` on darwin/arm64), and its interpreters compile each module the first time it is imported, keeping the result in `StdlibCacheDir` if you set one.
+    `stdlib.FS` holds the library's sources, 4.9 MB deflated. A release (a tag such as `v0.24.0`, which `go get github.com/i2y/orochi@latest` gives you) also holds their compiled bytecode, in `stdlib/bytecode/lib-pyc.zip`: 13.1 MB, stored uncompressed so that an import reads it directly. Other commits of `main` do not have that file. A program built from one is as if it had been built with [`orochi_nobytecode`](#leave-out-the-bytecode).
 
 ## Only the modules a program needs
 
@@ -74,6 +74,24 @@ It compiles the bytecode of the modules it chooses, unless you pass `-pyc=false`
 
 !!! warning "Only for code you know when you build"
     Do not trim the library for code that you do not know in advance: the code that an AI agent writes, which `Executor`, `RunCode` and the `mcpserver` package run (their library is `ExecOptions.Stdlib`, and in a child process the argument of `ChildMain`), or scripts that your users write. Such code may import any module, and an import of a module you left out fails with `ModuleNotFoundError`. Give it `stdlib.FS`.
+
+## Leave out the bytecode
+
+The build tag `orochi_nobytecode` leaves the compiled bytecode out of `stdlib.FS`, and out of the `orochi` command. All modules are still there:
+
+```console
+$ go build -tags orochi_nobytecode ./...
+```
+
+The program of the table above is then 13.2 MB smaller, 38.6 MB on darwin/arm64, and its interpreters compile a module when it is first imported. This is how long it takes to start an interpreter and run one line (darwin/arm64, the median of 15 runs):
+
+| | `pass` | `import asyncio` |
+|---|---|---|
+| with the bytecode | 4 ms | 26 ms |
+| `orochi_nobytecode` | 7 ms | 364 ms |
+| `orochi_nobytecode`, with a `StdlibCacheDir` that has the modules | 4 ms | 60 ms |
+
+So set `StdlibCacheDir` for such a program: it then compiles each module only once on a machine. The `orochi` command has a cache directory of its own. The tag changes nothing for a package from `orochi-stdlib`, which has `-pyc=false` for this.
 
 ## Leave out SQLite or TLS
 

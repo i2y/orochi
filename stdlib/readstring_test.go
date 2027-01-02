@@ -2,6 +2,7 @@ package stdlib
 
 import (
 	"bytes"
+	"embed"
 	"io/fs"
 	"os"
 	"testing"
@@ -66,15 +67,18 @@ func TestOverlayReadString(t *testing.T) {
 	}
 }
 
+//go:embed bytecode/README.md
+var embeddedReadme embed.FS
+
 // TestEmbeddedData: the bytes of a file of an embed.FS are found without a
 // copy, which a change of package embed would end.
 func TestEmbeddedData(t *testing.T) {
 	const name = "bytecode/README.md"
-	want, err := bytecode.ReadFile(name)
+	want, err := embeddedReadme.ReadFile(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := bytecode.Open(name)
+	f, err := embeddedReadme.Open(name)
 	if err != nil {
 		t.Fatal(err)
 	}
