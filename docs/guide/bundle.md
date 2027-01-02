@@ -119,8 +119,8 @@ The executable is a copy of the `orochi` command that runs `orochi.bundle`, so i
 
 ```console
 $ orochi -VV
-Python 3.15.3 (orochi v0.24.0) [Go go1.27.5]
-$ GOOS=linux GOARCH=amd64 go install github.com/i2y/orochi/cmd/orochi@v0.24.0
+Python 3.15.3 (orochi v0.25.0) [Go go1.27.5]
+$ GOOS=linux GOARCH=amd64 go install github.com/i2y/orochi/cmd/orochi@v0.25.0
 $ orochi -m orochi.bundle --runtime ~/go/bin/linux_amd64/orochi -o server -m orochi.serve main:app
 ```
 

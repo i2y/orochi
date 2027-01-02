@@ -19,7 +19,7 @@ Python 3.15.3
 
 ```console
 $ orochi -VV
-Python 3.15.3 (orochi v0.24.0) [Go go1.27.5]
+Python 3.15.3 (orochi v0.25.0) [Go go1.27.5]
 ```
 
 Without Go, `pip` installs the same command, on macOS with Apple silicon and on Linux:
@@ -52,7 +52,7 @@ You can check which Python you are talking to:
 ```pycon
 >>> import sys
 >>> sys.version
-'3.15.3 (orochi v0.24.0) [Go go1.27.5]'
+'3.15.3 (orochi v0.25.0) [Go go1.27.5]'
 >>> sys.implementation.name
 'orochi'
 ```
