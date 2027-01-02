@@ -106,7 +106,7 @@ With `--certfile` and `--keyfile`, the server gets the certificate and its key, 
 
 `orochi.install`, `orochi.sync` and `orochi.bundle` do not run in the sandbox.
 
-**Two checks.** orochi checks each operation, from before the first line of any package runs: the code in `.pth` files is in the sandbox too. The operating system then confines the process as well (Landlock and seccomp on Linux, a Seatbelt profile on macOS). Where it cannot, as in a container without Landlock, orochi stops with an error. `--confine none` runs the program with orochi's own checks alone.
+**Two checks.** orochi checks each operation, from before the first line of any package runs: the code in `.pth` files is in the sandbox too. The operating system then confines the process as well (Landlock and seccomp on Linux, a Seatbelt profile on macOS). Where it cannot, as in a container without Landlock, orochi stops with an error. `--confine none` runs the program with orochi's own checks alone. They do not see what the Go code of an extension module does: it can then open any file that you can, unless it [asks for the permissions](extensions.md#files-and-connections-in-a-sandbox) of the Python code.
 
 [Running untrusted code](safety.md#the-sandbox-of-the-command) says what the sandbox does not protect, and [A malicious package](malicious-package.md) shows it at work. It works on macOS and Linux.
 
