@@ -136,6 +136,45 @@ def write(p):
         return f.write('x')
 `
 
+// TestSandboxPermissions checks what the Go code of an extension module learns from
+// Thread.Permissions in the sandbox of the command, where the program's directory is
+// readable for code only, and that it has a value of its own (PerInterpreter).
+// A directory opens, and the error of reading it is one of Go.
+func TestSandboxPermissions(t *testing.T) {
+	t.Parallel()
+	const app = sandboxTry + `
+import fastgeo
+for name in 'app.py', 'pkg', '.env', 'link.py', 'none.py', 'none.env', '../data/in.txt', '../data/none', '../home/.ssh/id':
+    t(name, lambda: (fastgeo.may_read(name), len(fastgeo.read(name)) > 0))
+t('message', lambda: fastgeo.may_read(sys.executable))
+try:
+    fastgeo.read('.env')
+except PermissionError as e:
+    print(e)
+print(fastgeo.count(), fastgeo.count())
+`
+	sandboxModes(t, func(t *testing.T, confined bool, flags ...string) {
+		p := newSandboxProgram(t, app)
+		out, stderr, status := p.run(t, append(flags, "--allow-read=../data", "app.py")...)
+		if status != 0 || stderr != "" {
+			t.Errorf("status %d: %s", status, stderr)
+		}
+		checkOutput(t, "output", out, `app.py (True, True)
+pkg RuntimeError
+.env PermissionError 13
+link.py PermissionError 13
+none.py FileNotFoundError 2
+none.env FileNotFoundError 2
+../data/in.txt (True, True)
+../data/none FileNotFoundError 2
+../home/.ssh/id PermissionError 13
+message False
+[Errno 13] Permission denied by the sandbox: '.env'
+1 2
+`)
+	})
+}
+
 // TestSandboxCommand checks what a program can do in the sandbox of the
 // command, with the default and with entries.
 func TestSandboxCommand(t *testing.T) {

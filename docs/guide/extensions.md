@@ -158,6 +158,50 @@ func send(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
 
 The first `Get` in an interpreter makes the value, once, also when several threads ask at the same time. It may hold `Object`s. Nothing is called when the interpreter ends: let the Python part of your package register a function with `atexit` for what has to be closed.
 
+## Files and connections in a sandbox
+
+orochi's [sandbox](safety.md) checks what Python code does, not what your Go code does. When Python code gives your function a path or an address, open it with the permissions of that code:
+
+```go
+func load(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+	var path string
+	if err := args.Unpack("load", &path); err != nil {
+		return orochi.Object{}, err
+	}
+	p := t.Permissions()
+	var data []byte
+	var err error
+	t.Detach(func() { // p needs no GIL
+		var f *os.File
+		if f, err = p.Open(path); err != nil {
+			return
+		}
+		defer f.Close()
+		data, err = io.ReadAll(f)
+	})
+	if err != nil {
+		return orochi.Object{}, err
+	}
+	return t.NewBytes(data), nil
+}
+```
+
+Where the sandbox does not allow the file, `load` raises what Python's own `open` raises:
+
+```text
+PermissionError: [Errno 13] Permission denied by the sandbox: '/etc/passwd'
+```
+
+| Method | What it does |
+|---|---|
+| `Open(path)`, `OpenFile(path, flag, perm)` | open a file, or a folder to list it, as `os.Open` and `os.OpenFile` do |
+| `DialContext(ctx, network, address)` | connects over TCP or UDP. It fits `http.Transport.DialContext` |
+| `MayRead(path)`, `MayWrite(path)`, `MayConnect("host:port")` | return `nil` or the error, and open nothing |
+
+Any number of goroutines can use the value of `t.Permissions()` at the same time, also after your function has returned. Without a sandbox, everything is allowed.
+
+Prefer the methods that open. Between `MayRead` and an `os.Open` of your own, the Python code can put a link in the place of the file. `MayConnect` looks up no name, so it cannot know that a name leads to an address that the sandbox refuses, such as `127.0.0.1`; `DialContext` checks the address right before it connects. The `May` methods are for libraries that open files themselves, and for an early error. To remove or rename a file, ask `MayWrite` for its folder.
+
 ## A module with Python files
 
 Many extensions are a Python package with a part in Go. Give the module a dotted name, and the Python files with `WithFiles`:
@@ -276,7 +320,7 @@ e, err := orochi.NewExecutor(orochi.ExecOptions{
 ```
 
 !!! warning "The sandbox does not hold your Go code"
-    orochi's sandbox checks what Python code does. A Go function of an extension can open any file that the process can. With `ChildProcess`, and so with `--allow-module`, the operating system confines the whole process to the sandbox, which holds Go code too, but the limits on tool calls do not count the calls of an extension. Give an agent functions that compute as extension modules, and functions that reach outside as [tools](agents.md).
+    orochi's sandbox checks what Python code does. A Go function of an extension can open any file that the process can, unless it [asks for the permissions](#files-and-connections-in-a-sandbox) of the code. With `ChildProcess`, and so with `--allow-module`, the operating system confines the whole process to the sandbox, which holds Go code too, but the limits on tool calls do not count the calls of an extension. Give an agent functions that compute as extension modules, and functions that reach outside as [tools](agents.md).
 
 ## Good to know
 

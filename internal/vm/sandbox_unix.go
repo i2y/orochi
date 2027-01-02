@@ -1614,6 +1614,61 @@ func (sb *Sandbox) exists(path string, follow bool) error {
 	return sb.Stat(path, follow, &st)
 }
 
+// CheckPath checks path for Go code of the host that is to open it itself: a
+// Write entry when write is true, else what the code may read or list. Links are
+// followed, as Open follows them. What is not there has the permission of the
+// directory that is to hold it. An error that is no refusal is the one that an
+// open would have: a ".." after a directory that is not there, a link into one, a
+// file where a directory should be.
+func (sb *Sandbox) CheckPath(path string, write bool) error {
+	if path == sandboxDevNull {
+		return nil
+	}
+	need, flags := sbCode, sbFollow|sbNoTerminalSlash
+	if write {
+		need = sbWrite
+		flags |= sbWriting
+	}
+	onlyCode := false // the path ends where only code may be read
+	check := func(at *sbAt) error {
+		if err := sbNeed(at.perm, need); err != nil {
+			return err
+		}
+		onlyCode = at.perm == sbCode
+		var st unix.Stat_t
+		err := sbRetry(func() error { return unix.Fstatat(at.dirfd, at.name, &st, unix.AT_SYMLINK_NOFOLLOW) })
+		switch {
+		case err == unix.ENOENT && !onlyCode:
+			return nil
+		case err != nil:
+			return err
+		case st.Mode&unix.S_IFMT == unix.S_IFLNK:
+			return sbCheckSymlink(at.dirfd, at.name, unix.ELOOP)
+		case onlyCode && st.Mode&unix.S_IFMT != unix.S_IFDIR && !sbCodeName(at.name):
+			return errSandboxDenied
+		}
+		return nil
+	}
+	lstat := func(at *sbAt) error {
+		var st unix.Stat_t
+		return sbRetry(func() error { return unix.Fstatat(at.dirfd, at.name, &st, unix.AT_SYMLINK_NOFOLLOW) })
+	}
+	for {
+		err := sb.walk(path, flags, check)
+		if err != unix.ENOENT || onlyCode {
+			return err
+		}
+		// A directory of the path is not there: ask for that one. But a link at
+		// the end, to what is not there, could lead anywhere later.
+		p := strings.TrimRight(path, "/")
+		i := strings.LastIndexByte(p, '/')
+		if i <= 0 || p[i+1:] == ".." || sb.walk(p, sbQuiet, lstat) != unix.ENOENT {
+			return err
+		}
+		path = p[:i]
+	}
+}
+
 // SQLiteFile checks a database file before SQLite opens it for a
 // connection, ATTACH or VACUUM INTO (sqlite3sandbox.go): a Read entry for
 // the file when write is false (mode=ro), else a Write entry for the file

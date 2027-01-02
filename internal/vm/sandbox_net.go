@@ -269,6 +269,12 @@ func (r *sandboxNetRule) sandboxLocal(addr netip.Addr) bool {
 	return addr.IsPrivate()
 }
 
+// leads reports whether r, an entry that a name matches, allows the address addr
+// of the name.
+func (n *sandboxNet) leads(r *sandboxNetRule, addr netip.Addr) bool {
+	return sandboxGlobal(addr) || n.private && r.sandboxLocal(addr)
+}
+
 // HasNet reports whether the sandbox has a Net entry.
 func (sb *Sandbox) HasNet() bool { return len(sb.net.rules) > 0 }
 
@@ -395,9 +401,8 @@ func (sb *Sandbox) Learn(name string, addrs []netip.Addr) {
 	defer n.mu.Unlock()
 	for _, a := range addrs {
 		a = sandboxAddr(a)
-		global := sandboxGlobal(a)
 		for _, r := range rules {
-			if !global && !(n.private && r.sandboxLocal(a)) {
+			if !n.leads(r, a) {
 				continue
 			}
 			m := n.learned[a]

@@ -185,6 +185,8 @@ err = interp.Run(ctx, func(t *orochi.Thread) error {
   Go code blocks (see "Blocking in Go code: Detach").
 - Budget: `SetMaxSteps(n)` and `Steps()`, the step budget of the Run and the steps it has taken
   (see "Cancellation and budgets").
+- Sandbox: `Permissions()`, what the code of the interpreter may reach, for Go code that opens files
+  and connections for it (see "Permissions: the sandbox for Go code").
 
 ### Object
 
@@ -239,9 +241,11 @@ mod := orochi.NewModule("host", orochi.Members{"add": add, "VERSION": "1.0"})
     The common built-in types are variables of the package, and `NewErrorType("mod.Name", base)`
     makes a new one, which each interpreter gets as a type of its own. It can be a member of a host
     module. `errors.Is(err, orochi.LookupError)` looks at the base types too;
+  - an error of `Permissions` as the `OSError` that Python's own `open` raises, with `errno`,
+    `strerror` and `filename` (see "Permissions: the sandbox for Go code");
   - every other error as `RuntimeError`.
 
-  Once the `ctx` of the Run is done, the interrupt of the Run is raised instead of the last two, so
+  Once the `ctx` of the Run is done, the interrupt of the Run is raised instead of the last three, so
   a function that waits can return `ctx.Err()`: see "Cancellation and budgets".
 - Host modules import like built-in modules (`PyImport_AppendInittab`).
 - `Module.WithFiles(files, dir)` returns a module like it that comes with Python files, for a
@@ -1317,7 +1321,8 @@ a descriptor with a descriptor of the host, which must give `EBADF`.
 What the sandbox does not cover:
 
 - Go code: host functions and modules, `Options.Audit`, the files of `Options.Stdlib`, the file
-  that `RunFile` runs (the host opens it), and `Thread.Detach`.
+  that `RunFile` runs (the host opens it), and `Thread.Detach`. A host function can keep to the
+  sandbox by itself: see the next section.
 - The descriptors that a child process, outside the sandbox anyway, inherits: a child of
   `subprocess` inherits the standard streams of the process (0, 1 and 2) when the code gives it
   none, and a child of `os.system`, `os.execv` and the others every inheritable descriptor of the
@@ -1346,6 +1351,42 @@ limits: they cover Go code and every descriptor, and do not depend on orochi bei
 Landlock and seccomp, or Seatbelt (see "The ChildProcess backend"). The
 sandbox gives an embedding a narrower interpreter in its own process, whose refusals are Python
 exceptions the code can handle.
+
+### Permissions: the sandbox for Go code
+
+`Thread.Permissions()` returns a `*Permissions`: what the code of the interpreter may reach, for a
+host function that opens a file or a connection which the code has named. It is taken with the
+Thread, and needs none afterwards: any number of goroutines may use it at once, without the GIL.
+Without a sandbox it allows everything. After the end of an interpreter with a sandbox it refuses
+everything.
+
+- `Open(path)` and `OpenFile(path, flag, perm)` open the file as the sandbox does for `os.open`: a
+  link cannot lead out of the entries, whoever puts it there and when. They open directories too, to
+  list them. The code cannot use the descriptor.
+- `DialContext(ctx, network, address)` connects by TCP or UDP. A name needs an entry before it is
+  looked up, and the address that it leads to is checked right before the connection, as that of
+  `socket.connect` is: an address that is not global needs an entry of its own.
+- `MayRead(path)`, `MayWrite(path)` and `MayConnect(address)` return nil or the error and open
+  nothing. They are for code that cannot open through the sandbox, and for errors before the work
+  begins.
+  - The code can change what a path leads to between the check and the use, if an entry that it may
+    write holds a link that leads out.
+  - For a file or directories that are not there yet, they answer for the directory that is to hold
+    them. A path that goes on with `..` after a directory that is not there is an error, as for
+    `open`, and so is a link into one.
+  - They follow a link at the end of the path. To remove or rename a name, ask for its directory.
+  - `MayConnect` takes `"host:port"` and looks up no name. For a name, nil means that the code may
+    look it up and that an entry allows the port.
+
+A refusal is `PermissionError` for Python code, with the `errno`, `strerror` and `filename` that
+`open` gives it; for a connection, `filename` is the address. The other errors of files are raised as
+`open` raises them too, such as `FileNotFoundError`. In Go, `errors.Is(err, orochi.PermissionError)`
+and `errors.Is(err, fs.ErrPermission)` hold. An error that wraps one is raised with its type and the
+message of the whole error.
+
+These methods raise no audit event (`Options.Audit`), as they are calls of the host.
+`TestPermissionsFiles` opens each of its paths with `Permissions` and with `os.open` in a sandbox and
+compares the results.
 
 ### Running code from AI agents: Executor and RunCode
 

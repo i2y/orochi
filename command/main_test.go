@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -31,6 +32,9 @@ var counterClass = orochi.NewClass(orochi.ClassDef[*testCounter]{
 	},
 })
 
+// testCounts has a number for each interpreter.
+var testCounts = orochi.NewPerInterpreter(func(*orochi.Thread) (*int64, error) { return new(int64), nil })
+
 // testModules are the extension modules of the command that the test binary
 // runs as.
 var testModules = []*orochi.Module{
@@ -44,6 +48,38 @@ var testModules = []*orochi.Module{
 		"slurp": orochi.FuncOf("slurp", func(path string) (string, error) {
 			data, err := os.ReadFile(path)
 			return string(data), err
+		}),
+		// read reads a file as the code of the interpreter may.
+		"read": orochi.Func("read", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+			var path string
+			if err := args.Unpack("read", &path); err != nil {
+				return orochi.Object{}, err
+			}
+			f, err := t.Permissions().Open(path)
+			if err != nil {
+				return orochi.Object{}, err
+			}
+			defer f.Close()
+			data, err := io.ReadAll(f)
+			if err != nil {
+				return orochi.Object{}, err
+			}
+			return t.FromGo(string(data))
+		}),
+		"may_read": orochi.Func("may_read", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+			var path string
+			if err := args.Unpack("may_read", &path); err != nil {
+				return orochi.Object{}, err
+			}
+			return t.FromGo(t.Permissions().MayRead(path) == nil)
+		}),
+		"count": orochi.Func("count", func(t *orochi.Thread, args orochi.Args) (orochi.Object, error) {
+			n, err := testCounts.Get(t)
+			if err != nil {
+				return orochi.Object{}, err
+			}
+			*n++
+			return t.NewInt(*n), nil
 		}),
 		// inner runs code in an interpreter of its own and returns its output.
 		"inner": orochi.FuncOf("inner", func(ctx context.Context, code string) (string, error) {

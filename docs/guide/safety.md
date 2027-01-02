@@ -173,7 +173,7 @@ Python code cannot remove this hook.
 
 Know the limits before you rely on them:
 
-- **Your Go functions.** The sandbox checks orochi's own code. A host function that you give to Python can do anything that Go can, so check its arguments yourself.
+- **Your Go functions.** The sandbox checks orochi's own code. A host function that you give to Python can do anything that Go can, so check its arguments yourself. When it opens files or connections that the code names, [`Thread.Permissions`](extensions.md#files-and-connections-in-a-sandbox) opens them as the sandbox allows.
 - **Amounts of resources.** The sandbox decides *which* files and hosts, not *how much*: disk space, the number of connections or threads.
 - **The depth of the stack.** Code that recurses too deeply gets `RecursionError`, in Python functions and in built-in ones, before Go's stack is full. You cannot set a lower limit yet: that is on the [roadmap](../project/roadmap.md).
 - **Windows** has no sandbox yet.

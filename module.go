@@ -246,8 +246,9 @@ type HostFunction struct {
 // calls): a call of SQLite that it is in would stay in the middle, with its locks.
 //
 // An error of fn is raised as RuntimeError with the error's text, an error of an
-// ErrorType as an exception of that type, and an *Exception as itself. When the ctx
-// of the Run is done, the interrupt of the Run is raised instead of the first two.
+// ErrorType as an exception of that type, one of Permissions as the OSError that it
+// stands for, and an *Exception as itself. When the ctx of the Run is done, the
+// interrupt of the Run is raised instead of the first three.
 func Func(name string, fn func(*Thread, Args) (Object, error)) *HostFunction {
 	if name == "" {
 		panic("orochi: Func name is empty")
@@ -312,10 +313,10 @@ func (i *Interpreter) invokeHostFunction(ts *vm.ThreadState, hf *HostFunction, s
 }
 
 // raiseHostError raises err, the error that the host's Go code what
-// returned to Python code: the Python exception of an *Exception, an exception of
-// the type of an ErrorType, else a RuntimeError with err's message. When the ctx of
-// the Run is done, which is why most functions return an error then, the interrupt
-// comes instead of the last two.
+// returned to Python code: the Python exception of an *Exception, the OSError of a
+// *fileError, an exception of the type of an ErrorType, else a RuntimeError with
+// err's message. When the ctx of the Run is done, which is why most functions return
+// an error then, the interrupt comes instead of the last three.
 func (t *Thread) raiseHostError(err error, what string) {
 	i := t.interp
 	if pyerr, ok := err.(*Exception); ok && pyerr != nil && pyerr.Object.valid() {
@@ -337,6 +338,9 @@ func (t *Thread) raiseHostError(err error, what string) {
 		return
 	}
 	if vm.PyThreadState_CheckContext(t.ts) != 0 {
+		return
+	}
+	if e, ok := err.(*fileError); ok && vm.PyErr_SetFromFileError(t.ts, e, e.err.Path) {
 		return
 	}
 	msg := err.Error() // the host's too
